@@ -312,9 +312,9 @@ def pick_windows_asset(release: dict) -> dict | None:
     return max(assets, key=score) if assets else None
 
 
-def latest_release(include_prerelease: bool = False) -> dict:
+def latest_release(include_prerelease: bool = False, timeout: float = 30) -> dict:
     """Latest openEMS release with a Windows zip: {tag, name, url, size, published, page}."""
-    rels = _http_json(RELEASES_API + "?per_page=15")
+    rels = _http_json(RELEASES_API + "?per_page=15", timeout=timeout)
     for rel in rels:
         if rel.get("draft") or (rel.get("prerelease") and not include_prerelease):
             continue
@@ -323,6 +323,31 @@ def latest_release(include_prerelease: bool = False) -> dict:
             return {"tag": rel["tag_name"], "name": a["name"], "url": a["browser_download_url"], "size": a.get("size", 0),
                     "published": rel.get("published_at", ""), "page": rel.get("html_url", RELEASES_PAGE)}
     raise RuntimeError("nessuna release openEMS con zip per Windows trovata")
+
+
+def version_tuple(v: str) -> tuple:
+    """'0.37.0_msvc', 'v0.37.0', '0.0.36-93' -> (0, 37, 0, ...): numeric parts for comparison"""
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)(?:-(\d+))?", v or "")
+    return tuple(int(x) for x in m.groups(default="0")) if m else ()
+
+
+def newer_release(installed: str, max_age_h: float = 24.0, fetch=None) -> dict | None:
+    """The latest openEMS release if it is newer than `installed`, else None. Asked to GitHub at most once a day
+    (cached in the FeedLab settings); offline or rate-limited -> None, silently."""
+    if fetch is None and os.environ.get("FEEDLAB_NO_UPDATE_CHECK"):
+        return None
+    s = load_settings()
+    cached = s.get("openems_latest") or {}
+    rel = cached.get("release")
+    if not rel or time.time() - float(cached.get("t", 0)) > max_age_h * 3600:
+        try:
+            rel = fetch() if fetch else latest_release(timeout=5)
+            save_settings(openems_latest={"t": time.time(), "release": rel})
+        except Exception:
+            if not rel:
+                return None
+    mine, new = version_tuple(installed), version_tuple(rel.get("tag", ""))
+    return rel if mine and new and new > mine else None
 
 
 def download(url: str, dest: Path, progress=None, chunk: int = 1 << 16) -> Path:

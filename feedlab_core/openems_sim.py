@@ -95,6 +95,18 @@ def geometry_payload(geo: FeedGeometry) -> dict:
             "outer_radius": float(geo.outer_radius), "r_aperture": float(geo.r_aperture)}
 
 
+CELL_PRESETS = [12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150]
+
+
+def suggested_cells(f_ghz: float, max_err_mm: float = 0.1) -> int:
+    """Cells per λ suggested for a band: the geometry off the mesh lines rounds by up to half a cell, so the cell is
+    kept <= 2 x max_err_mm (±0.1 mm, the machining tolerance below 30 GHz), never coarser than 30 c/λ and at most 150.
+    10 GHz -> 150, 24 GHz -> 80, 47 GHz -> 40, 76 GHz and up -> 30."""
+    need = (299.792458 / f_ghz) / (2 * max_err_mm)
+    need = min(max(need, 30), 150)
+    return next(c for c in CELL_PRESETS if c >= need - 0.5)
+
+
 def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
     """Rough size/time/RAM of the run (same mesh rules as the script, uniform-cell approximation)."""
     c = cfg.resolved(geo.f_ghz)
