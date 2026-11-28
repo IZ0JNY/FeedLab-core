@@ -269,6 +269,7 @@ def advice(r: Result, base: Result | None, sc: Scenario, objective: str, kind: s
     if base is not None:
         d = r.snr_delta(base, objective)
         if abs(d) >= 0.05:
-            tips.insert(0, f"Rispetto al progetto di partenza: {'+' if d > 0 else ''}{d:.2f} dB di S/N "
-                           f"({OBJECTIVES[objective]}).")
+            from . import i18n
+            tips.insert(0, i18n.tr("Rispetto al progetto di partenza: {d} dB di S/N ({o}).").format(
+                d=f"{'+' if d > 0 else ''}{d:.2f}", o=i18n.tr(OBJECTIVES[objective])))
     return tips

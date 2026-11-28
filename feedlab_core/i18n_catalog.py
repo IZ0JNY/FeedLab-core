@@ -1675,4 +1675,14 @@ ENTRIES = [
     ('feed a simmetria di rotazione eccitati in TE11: il mezzo modello dimezza RAM e tempo con lo stesso risultato (entro 0.1 punti di efficienza); il quarto li divide per 4 ma la parete PMC sposta il risultato di circa mezzo punto', 'rotationally symmetric feeds excited in TE11: the half model halves RAM and time with the same result (within 0.1 efficiency points); the quarter model divides them by 4 but the PMC wall shifts the result by about half a point'),
     ('Stima openEMS: {m:.1f} M celle, RAM ≈ {r:.1f} GB, durata ≈ {t} su un PC desktop tipico (feed a {c} celle/λ, aria graduata a 20 celle/λ).', 'openEMS estimate: {m:.1f} M cells, RAM ≈ {r:.1f} GB, run time ≈ {t} on a typical desktop PC (feed at {c} cells/λ, air graded to 20 cells/λ).'),
 
+    ('**Feed:** {name} a {f:g} GHz · apertura Ø{d:.2f} mm · lunghezza {l:.1f} mm — quote dalla scheda *Progetto feed* / *Laboratorio*.', '**Feed:** {name} at {f:g} GHz · aperture Ø{d:.2f} mm · length {l:.1f} mm — dimensions from the *Feed design* / *Laboratory* tab.'),
+    ('Banda S11 < −15 dB: {b15} · < −20 dB: {b20} · minimo {m:.1f} dB a {f:.3f} GHz', 'S11 band < −15 dB: {b15} · < −20 dB: {b20} · minimum {m:.1f} dB at {f:.3f} GHz'),
+    ('svasatura {s} profonda {k:.2f} mm in una piastrina di {t:.2f} mm: usa viti più piccole o aumenta lo spessore della piastrina', '{s} countersink {k:.2f} mm deep in a {t:.2f} mm plate: use smaller screws or increase the plate thickness'),
+    ('lamatura {s} profonda {k:.2f} mm in una piastrina di {t:.2f} mm: usa viti più piccole o aumenta lo spessore della piastrina', '{s} counterbore {k:.2f} mm deep in a {t:.2f} mm plate: use smaller screws or increase the plate thickness'),
+    ('Rispetto al progetto di partenza: {d} dB di S/N ({o}).', 'Compared with the starting design: {d} dB of S/N ({o}).'),
+    ('unico dual-mode adatto a f/D > 0.9 (apertura 2-6 λ)', 'the only dual-mode feed suited to f/D > 0.9 (aperture 2-6 λ)'),
+    ('gli script per i simulatori coprono i feed a simmetria di rotazione (non la tromba rettangolare)', 'the simulator scripts cover rotationally symmetric feeds (not the rectangular horn)'),
+    ('non è un file di progetto FeedLab', 'not a FeedLab project file'),
+    ('Perdita a ±t (dB)', 'Loss at ±t (dB)'),
+    ('ΔS11 a ±t (dB)', 'ΔS11 at ±t (dB)'),
 ]

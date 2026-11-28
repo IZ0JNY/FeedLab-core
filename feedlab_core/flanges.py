@@ -406,8 +406,12 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
         if eng < 1.5 * d_major:
             m.warnings.append(f"{screw} × {L_lab}: filetto nel feed di soli {eng:.1f} mm (< 1.5 d)")
         if cs_k > plate_t - (0.5 if head == "flat" else 0.8):
-            m.warnings.append(f"{'svasatura' if head == 'flat' else 'lamatura'} {screw} profonda {cs_k:.2f} mm in una "
-                              f"piastrina di {plate_t:.2f} mm: usa viti più piccole o aumenta lo spessore della piastrina")
+            from . import i18n
+            tpl = ("svasatura {s} profonda {k:.2f} mm in una piastrina di {t:.2f} mm: usa viti più piccole o aumenta "
+                   "lo spessore della piastrina") if head == "flat" else \
+                  ("lamatura {s} profonda {k:.2f} mm in una piastrina di {t:.2f} mm: usa viti più piccole o aumenta "
+                   "lo spessore della piastrina")
+            m.warnings.append(i18n.tr(tpl).format(s=screw, k=cs_k, t=plate_t))
     # hole in the feed (IZ0JNY): even whole millimetres; the thread must reach the screw end and stops
     # 3 pitches (≥ 1 mm) before the bottom of the blind hole (tap lead)
     lead = max(1.0, 3 * PITCH.get(screw, 0.5))
