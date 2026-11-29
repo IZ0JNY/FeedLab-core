@@ -115,24 +115,40 @@ CATALOG: list[DishModel] = [
               {}, "40", "acciaio 0.7 mm", "Triax TDS PRO leaflet (alltrade)"),
     DishModel("Triax", "TDA 64", "offset", 600, 650, None, None, None, None, "", 26.0, None, None,
               {11.7: 35.8}, "40", "Alu", "Triax TDA 64 datasheet (zajadacz.de)", "F/D non pubblicato"),
-    # --- Kathrein (focale/f/D non pubblicati nei datasheet: misurare) ---
-    DishModel("Kathrein", "CAS 60 (20010006)", "offset", 570, 570, None, None, None, None, "", None, None, None,
+    # --- Kathrein. Solo la CAS 120 pubblica larghezza e altezza del riflettore (1234 × 1335 mm): per gli altri
+    #     modelli il datasheet dà solo il "diametro" (= larghezza, asse corto) e l'asse lungo è stimato con lo
+    #     stesso rapporto 1335/1234 = 1.082. Focale CAS 120 stimata dagli assi con la regola del bordo inferiore
+    #     sull'asse (vedi Channel Master 243): inclinazione del bordo θ = acos(L/H) = 22.4°, f = L/(4·tan θ). ---
+    DishModel("Kathrein", "CAS 60 (20010006)", "offset", 570, 617, None, None, None, None, "", None, None, None,
               {11.2: 34.9, 12.1: 35.5, 12.625: 35.9}, "", "Alu verniciato a polvere",
               "Kathrein CAS 60 Produktinformation, Art.-Nr. 20010006 (PDF fornito dall'utente)",
-              "diametro 57 cm; HPBW < 2.8° a centro banda; G/T 14.7/15.7 dB/K (UAS 571/572/584/585, feed centrale) "
-              "a 11.3/12.5 GHz; elevazione 5–45°; ingombro 599 × 759 × 528 mm con supporto (altezza riflettore non "
-              "data). Focale, f/D e angolo di offset non pubblicati: misura assi e profondità"),
-    DishModel("Kathrein", "CAS 90", "offset", 900, 900, None, None, None, None, "", None, None, None,
-              {}, "", "Alu", "Kathrein CAS 90 datasheet (diametro e banda)", "F/D/focale non pubblicati: misurare"),
-    DishModel("Kathrein", "CAS 120", "offset", 1200, 1200, None, None, None, None, "", None, None, None,
-              {11.2: 41.5, 12.1: 42.15, 12.6: 42.5}, "", "Alu", "Kathrein CAS 120/G datasheet (radiomuseum/zajadacz)",
-              "HPBW < 1.43°; F/D/focale non pubblicati: misurare"),
-    DishModel("Kathrein", "CAS 180 (216235)", "offset", 1800, 1800, None, None, None, None, "", None, None, None,
+              "diametro 57 cm (larghezza); HPBW < 2.8° a centro banda; G/T 14.7/15.7 dB/K (UAS 571/572/584/585, "
+              "feed centrale) a 11.3/12.5 GHz; elevazione 5–45°; ingombro 599 × 759 × 528 mm con supporto. Altezza "
+              "del riflettore non pubblicata: asse lungo 617 mm stimato con il rapporto della CAS 120 (1335/1234). "
+              "Focale, f/D e angolo di offset non pubblicati: misura assi e profondità"),
+    DishModel("Kathrein", "CAS 90 (20010033 / 21610032)", "offset", 987, 1068, None, None, None, None, "", None, None,
+              None, {11.2: 38.6, 12.1: 39.2, 12.625: 39.6}, "", "Alu verniciato a polvere",
+              "Kathrein CAS 90 Technische Daten (manualslib.de) + istruzioni CAS 90/HD DE/GB 06/2020 (kluxen.de)",
+              "diametro 987 mm (larghezza); HPBW < 1.9° a centro banda; cross-pol > 27 dB; ingombro 987 × 1030 × "
+              "880 mm (larghezza, altezza max, sporgenza dal palo). Altezza del riflettore non pubblicata: asse "
+              "lungo 1068 mm stimato con il rapporto della CAS 120 (1335/1234). Focale, f/D e angolo di offset non "
+              "pubblicati: misura assi e profondità"),
+    DishModel("Kathrein", "CAS 120 / 120/G / 120/R", "offset", 1234, 1335, None, None, None, 747,
+              "stimata dagli assi 1234 × 1335 mm (bordo inclinato 22.4°, bordo inferiore sull'asse)", 22.4, None, None,
+              {11.2: 41.5, 12.1: 42.15, 12.6: 42.5}, "", "Alu",
+              "Kathrein CAS 120 / 120/G / 120/R istruzioni, Technical data (estratto fornito dall'utente) + datasheet "
+              "CAS 120/G (radiomuseum/zajadacz)",
+              "riflettore 1234 mm larghezza × 1335 mm altezza (datasheet); HPBW < 1.43°. Focale e offset non "
+              "pubblicati: f ≈ 747 mm (f/D 0.61 sulla larghezza) e offset 22.4° sono stimati dagli assi, "
+              "supponendo il bordo inferiore sull'asse della paraboloide madre (acos(1234/1335) = 22.4°, "
+              "f = 1234/(4·tan 22.4°)). Per conferma misura la profondità"),
+    DishModel("Kathrein", "CAS 180 (216235)", "offset", 1800, 1947, None, None, None, None, "", None, None, None,
               {11.2: 44.5, 12.1: 45.15, 12.625: 45.5}, "", "Alu verniciato a polvere, riscaldabile",
               "Kathrein CAS 180 product information, order no. 216235 (PDF fornito dall'utente)",
-              "diametro 1.8 m; HPBW 0.9°; cross-pol > 30 dB; elevazione 5–50°; ingombri 1980 mm larghezza, 1511 mm "
-              "altezza, 1900 mm sporgenza; supporto feed ZAS 181C. Focale, f/D e angolo di offset non pubblicati: "
-              "misura assi e profondità"),
+              "diametro 1.8 m (larghezza); HPBW 0.9°; cross-pol > 30 dB; elevazione 5–50°; ingombri 1980 mm "
+              "larghezza, 1511 mm altezza, 1900 mm sporgenza; supporto feed ZAS 181C. Altezza del riflettore non "
+              "pubblicata: asse lungo 1947 mm stimato con il rapporto della CAS 120 (1335/1234). Focale, f/D e "
+              "angolo di offset non pubblicati: misura assi e profondità"),
     # --- Fuba (fuba.de). La DAA 850 pubblica f/D 0.63 e fuoco 531.3 mm: con offset 21.5° corrisponde alla
     #     paraboloide col bordo inferiore sull'asse (atan(1/(4·0.63)) = 21.6°); stessa regola usata per stimare
     #     la focale di DAA 650 e DAA 780 dal loro angolo di offset. ---

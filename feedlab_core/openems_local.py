@@ -239,6 +239,90 @@ def py_tag(python: str) -> str:
         return ""
 
 
+MIN_PYTHON = (3, 10)        # FeedLab itself (pyproject requires-python)
+
+
+def py_info(python: str) -> dict:
+    """Version tag (cp313), full version and bits (32/64) of an interpreter; empty dict if it does not run."""
+    try:
+        r = subprocess.run([python, "-c", "import sys, struct;print('cp%d%d' % sys.version_info[:2], "
+                            "'%d.%d.%d' % sys.version_info[:3], struct.calcsize('P') * 8)"],
+                           capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
+        tag, ver, bits = r.stdout.split()
+        return {"tag": tag, "version": ver, "bits": int(bits)}
+    except Exception:
+        return {}
+
+
+def tag_version(tag: str) -> tuple | None:
+    """'cp313' -> (3, 13)."""
+    m = re.fullmatch(r"cp(\d)(\d+)", tag or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _dotted(tag: str) -> str:
+    v = tag_version(tag)
+    return f"{v[0]}.{v[1]}" if v else tag
+
+
+def python_support(info: dict | str, inst: OpenEMSInstall | None = None) -> dict:
+    """Can openEMS' wheels go into this Python? `info` is py_info() or just a tag like 'cp313'.
+
+    status: ok · too_old · too_new · missing (in the range but no wheel) · bits32 · feedlab_old (below 3.10) ·
+    unknown (the interpreter does not run) · no_wheels (openEMS ships no wheels: e.g. compiled on Linux,
+    nothing to compare with). `need` is the Python version to install when the status is not ok."""
+    info = {"tag": info} if isinstance(info, str) else dict(info or {})
+    tag = info.get("tag", "")
+    v = tag_version(tag)
+    tags = sorted((t for t in (inst.wheel_tags() if inst else []) if tag_version(t)), key=tag_version)
+    out = {"tag": tag, "python": _dotted(tag), "available": [_dotted(t) for t in tags], "need": "",
+           "bits": info.get("bits")}
+    newest = _dotted(tags[-1]) if tags else ""
+    if not v:
+        return {**out, "status": "unknown", "ok": False, "need": newest}
+    if v < MIN_PYTHON:
+        return {**out, "status": "feedlab_old", "ok": False, "need": newest or "%d.%d" % MIN_PYTHON}
+    if not tags:
+        return {**out, "status": "no_wheels", "ok": True}
+    if tag not in tags:
+        st = "too_old" if v < tag_version(tags[0]) else "too_new" if v > tag_version(tags[-1]) else "missing"
+        return {**out, "status": st, "ok": False, "need": newest}
+    amd64 = any("amd64" in Path(w).name or "x86_64" in Path(w).name for w in inst.wheels)
+    if info.get("bits") == 32 and amd64:
+        return {**out, "status": "bits32", "ok": False, "need": out["python"]}
+    return {**out, "status": "ok", "ok": True}
+
+
+SUPPORT_TEXTS = {
+    "ok": "Python {py} compatibile con le wheel di {oe}.",
+    "no_wheels": "Python {py}: {oe} non include wheel Python, la compatibilità si vede solo dall'importazione.",
+    "unknown": "Questo Python non si avvia: impossibile leggerne la versione.",
+    "feedlab_old": "Python {py} è troppo vecchio: FeedLab richiede Python 3.10 o più recente. "
+                   "Installa Python {need} (64 bit) da python.org.",
+    "too_old": "Python {py} è troppo vecchio per le wheel di {oe} (disponibili per Python {av}). "
+               "Installa Python {need} (64 bit) da python.org: FeedLab lo trova da solo e ci installa i binding.",
+    "too_new": "Python {py} è troppo recente per le wheel di {oe} (disponibili fino a Python {need}). "
+               "Aggiorna openEMS all'ultima versione; se non basta, installa Python {need} (64 bit) da python.org.",
+    "missing": "Per Python {py} non c'è una wheel di {oe} (disponibili per Python {av}). "
+               "Installa Python {need} (64 bit) da python.org: FeedLab lo trova da solo e ci installa i binding.",
+    "bits32": "Python {py} è a 32 bit: le wheel di {oe} sono solo a 64 bit. Installa Python {need} a 64 bit da python.org.",
+}
+
+
+def support_message(sup: dict, version: str = "") -> str:
+    """One line, in the interface language, on what is wrong and what to do."""
+    from . import i18n
+    t = SUPPORT_TEXTS.get(sup.get("status"), "")
+    return i18n.tr(t).format(py=sup.get("python", ""), need=sup.get("need", ""),
+                             oe=f"openEMS {version}" if version else "openEMS",
+                             av=", ".join(sup.get("available") or []) or "—") if t else ""
+
+
+def supported_pythons(inst: OpenEMSInstall) -> list[str]:
+    """Interpreters on this PC that openEMS' wheels can go into."""
+    return [p for p in python_candidates() if python_support(py_info(p), inst)["status"] == "ok"]
+
+
 _CHECK = ("import sys, os\n"
           "r = os.environ.get('OPENEMS_INSTALL_PATH')\n"
           "if r and hasattr(os, 'add_dll_directory'):\n"
@@ -284,7 +368,12 @@ def matching_wheels(inst: OpenEMSInstall, tag: str) -> list[str]:
 
 def install_bindings(python: str, inst: OpenEMSInstall, log=print) -> bool:
     """pip-install the openEMS/CSXCAD wheels shipped with openEMS (matching this Python) plus h5py."""
-    tag = py_tag(python)
+    info = py_info(python)
+    tag = info.get("tag", "")
+    sup = python_support(info, inst)
+    if sup["status"] not in ("ok", "no_wheels"):
+        log(support_message(sup, inst.version))
+        return False
     wh = matching_wheels(inst, tag)
     if not wh:
         log(f"Nessuna wheel per {tag} in {inst.root}\\python (disponibili: {', '.join(inst.wheel_tags()) or 'nessuna'}).")
@@ -466,6 +555,8 @@ def guided_install(target: str | Path | None = None, zip_path: str | Path | None
         inst = find_install(root)
         st.set(step="bindings", steps_done=INSTALL_STEPS[:4], progress=0.75)
         st.log(f"Wheel Python incluse: {', '.join(inst.wheel_tags()) or 'nessuna'}")
+        if python:
+            st.log(support_message(python_support(py_info(python), inst), inst.version))
         ok = False
         if python:
             chk = check_bindings(python, inst)
@@ -476,7 +567,7 @@ def guided_install(target: str | Path | None = None, zip_path: str | Path | None
                 ok = install_bindings(python, inst, st.log)
         if not ok:
             for p in python_candidates():
-                if p != python and matching_wheels(inst, py_tag(p)):
+                if p != python and python_support(py_info(p), inst)["status"] == "ok":
                     st.log(f"Provo con {p}")
                     if install_bindings(p, inst, st.log):
                         python, ok = p, True
@@ -484,8 +575,10 @@ def guided_install(target: str | Path | None = None, zip_path: str | Path | None
         st.set(step="verify", steps_done=INSTALL_STEPS[:5], progress=0.85)
         chk = check_bindings(python, inst) if python else {"ok": False, "error": "nessun Python"}
         if not chk["ok"]:
-            raise RuntimeError("i binding Python di openEMS non si importano: " + chk.get("error", "") +
-                               f" — servono Python {', '.join(inst.wheel_tags())} (64 bit)")
+            sup = python_support(py_info(python), inst) if python else {}
+            hint = support_message(sup, inst.version) if sup and not sup["ok"] else \
+                f"servono Python {', '.join(_dotted(t) for t in inst.wheel_tags())} (64 bit)"
+            raise RuntimeError("i binding Python di openEMS non si importano: " + chk.get("error", "") + " — " + hint)
         save_settings(python=python)
         st.log(f"openEMS {chk['openems']} / CSXCAD {chk['csxcad']} importati con {python}")
         if run_test:
@@ -840,7 +933,9 @@ def preview_geometry(script: str | Path, python: str, inst: OpenEMSInstall | Non
 def summary() -> dict:
     inst = find_install()
     py = find_working_python(inst) if inst.found else None
+    own = own_python()
     return {"install": asdict(inst), "wheel_tags": inst.wheel_tags(), "python_ok": py,
+            "own_support": python_support(py_info(own), inst) if own else None,
             "own_python": own_python(), "own_tag": py_tag(own_python()) if own_python() else "",
             "work_dir": str(work_dir()), "default_dir": str(default_install_dir())}
 
