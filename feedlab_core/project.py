@@ -18,7 +18,8 @@ SCHEMA = 1
 AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date for EMELab
 
 INPUT_KEYS = ["f_ghz", "feed_kind", "material", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg", "mount_ui",
-              "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario"]
+              "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario",
+              "measurements"]
 
 
 def _clean(o):
@@ -199,6 +200,7 @@ def apply(S, p: dict) -> None:
     i = p["inputs"]
     d = i["dish"]
     S["dish"] = Dish(d["kind"], d["D_mm"], d["fD"], d.get("f_mm"), d.get("note", ""))
+    S["measurements"] = {}                 # measurements belong to the project being opened
     for k in INPUT_KEYS:
         if i.get(k) is not None:
             S[k] = i[k]
