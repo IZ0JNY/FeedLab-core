@@ -6,6 +6,14 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
+    ('🩺 Info diagnostica', '🩺 Diagnostic info'),
+    ('versione, sistema, pacchetti, openEMS e ultimi errori: da copiare in una segnalazione', 'version, system, packages, openEMS and latest errors: to copy into a bug report'),
+    ('Copia questo testo (icona 📋 in alto a destra nel riquadro) e incollalo nella segnalazione su GitHub o in una e-mail: aiuta a capire subito il problema. FeedLab non invia nulla da solo.', 'Copy this text (📋 icon at the top right of the box) and paste it into the GitHub issue or an e-mail: it helps to understand the problem straight away. FeedLab sends nothing by itself.'),
+    ('💾 Salva come file', '💾 Save as a file'),
+    ('📂 Apri la cartella dei log', '📂 Open the log folder'),
+    ('File di log: {p}', 'Log file: {p}'),
+    ('Info diagnostica:', 'Diagnostic info:'),
+    ('incolla qui il testo del pulsante 🩺 Info diagnostica (barra laterale)', 'paste here the text of the 🩺 Diagnostic info button (sidebar)'),
     ('ottimizzato con openEMS per f/D 0.4: 83.5 % con S11 ≤ −21 dB (f0 ± 2 %)', 'optimised with openEMS for f/D 0.4: 83.5 % with S11 ≤ −21 dB (f0 ± 2 %)'),
     ('8 scanalature assiali, testa corta: si lavora al tornio', '8 axial slots, short head: made on the lathe'),
     ('simulazione rapida non disponibile: verificato con openEMS a 10 e 24 GHz', 'fast simulation not available: checked with openEMS at 10 and 24 GHz'),
