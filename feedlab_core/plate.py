@@ -153,6 +153,11 @@ def plate_solid(p: MatchingPlate):
 
 def mesh(p: MatchingPlate, tol: float = 0.02):
     """Triangle mesh (vertices Nx3, faces Mx3) of the plate for the 3D preview."""
+    from .cad import _memo
+    return _memo("plate", _plate_mesh, p, tol)
+
+
+def _plate_mesh(p, tol):
     import numpy as np
     shape = plate_solid(p).val()
     verts, tris = shape.tessellate(tol, 0.2)
