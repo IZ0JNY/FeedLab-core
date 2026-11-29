@@ -1,12 +1,39 @@
 """CAD export (STEP / STL) and 3D mesh for preview, using CadQuery (OpenCascade)."""
 from __future__ import annotations
 
+import hashlib
 import math
+import pickle
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
 
 from .geometry import FeedGeometry, RectHornGeometry
+
+
+# ------------------------------------------------------------------ mesh cache
+# OpenCascade booleans and tessellation take from a fraction of a second to several seconds, and Streamlit runs
+# the whole page again at every click: the meshes of the 3D previews are kept for the last geometries seen.
+_MESH_CACHE: "OrderedDict[str, tuple]" = OrderedDict()
+MESH_CACHE_SIZE = 24
+
+
+def _memo(tag: str, fn, obj, *args):
+    """fn(obj, *args) computed once per (tag, content of obj, args); the content is hashed through pickle."""
+    try:
+        key = tag + hashlib.sha1(pickle.dumps((obj, args), protocol=4)).hexdigest()
+    except Exception:                     # not picklable: no cache
+        return fn(obj, *args)
+    hit = _MESH_CACHE.get(key)
+    if hit is not None:
+        _MESH_CACHE.move_to_end(key)
+        return hit
+    out = fn(obj, *args)
+    _MESH_CACHE[key] = out
+    while len(_MESH_CACHE) > MESH_CACHE_SIZE:
+        _MESH_CACHE.popitem(last=False)
+    return out
 
 
 def _cq():
@@ -78,6 +105,10 @@ def export_stl(geo, path: str | Path, tol: float | None = None) -> Path:
 
 def mesh_base(geo, above_mm: float = 4.0, tol: float | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Mesh of the feed base only (z from 0 to flange thickness + above_mm): holes and counterbores at a glance."""
+    return _memo("base", _mesh_base, geo, above_mm, tol)
+
+
+def _mesh_base(geo, above_mm, tol):
     cq = _cq()
     tol = tol or max(0.02, geo.lam / 80)
     t = float(geo.params.get("flange_thickness", 3.0))
@@ -91,6 +122,10 @@ def mesh_base(geo, above_mm: float = 4.0, tol: float | None = None) -> tuple[np.
 def mesh(geo, tol: float | None = None, cut: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """Triangle mesh (vertices Nx3, faces Mx3) for 3D preview: the real solid, holes, counterbores and square
     base included. cut=True removes the x>0, y>0 quarter to show the inside."""
+    return _memo("mesh", _mesh, geo, tol, cut)
+
+
+def _mesh(geo, tol, cut):
     cq = _cq()
     tol = tol or max(0.02, geo.lam / 60)
     body = solid(geo)

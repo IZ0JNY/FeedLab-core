@@ -71,6 +71,17 @@ def tr(s, lang: str | None = None):
     lang = lang or _lang
     if lang == "it" or not isinstance(s, str) or not s.strip():
         return s
+    if len(s) < 4000:                             # the same texts come back at every rerun of the page
+        return _tr_cached(s, lang)
+    return _tr(s, lang)
+
+
+@functools.lru_cache(maxsize=50000)
+def _tr_cached(s: str, lang: str) -> str:
+    return _tr(s, lang)
+
+
+def _tr(s: str, lang: str) -> str:
     if lang not in _tables:
         _tables[lang] = _build(lang)
     m, rx, exact = _tables[lang]
