@@ -295,3 +295,24 @@ def diagonal_horn_side(f_ghz: float, bw10_full_deg: float) -> Design:
     d = 101.0 * lam / bw10_full_deg
     return Design("Diagonal horn, Love", f_ghz, {"side": d, "bw3_full_deg": 58.5 * lam / d},
                   "A.W. Love / W1GHZ 6.5.3", ["flare < 30° full", "45° plane sidelobes (cross-pol)"])
+
+
+def diagonal_feedhorn_love(f_ghz: float, fD: float, side_in_lambda: float = 0.65, flare_half_deg: float = 10.0) -> Design:
+    """Diagonal horn (A.W. Love 1962, W1GHZ Antenna Book 6.5.3) designed for a dish of given f/D:
+    the full -10 dB beamwidth equals the dish opening angle, side = 101 lambda / BW10 (deg).
+    Input: square guide of side 0.5-0.707 lambda (TE10 and TE01 propagate, TE11/TM11 do not), excited along
+    the diagonal. FeedLab's aperture model (m = 1 harmonic) puts the efficiency optimum within ~5 % of this side."""
+    lam = wavelength_mm(f_ghz)
+    psi0 = 2 * math.degrees(math.atan(1 / (4 * fD)))           # dish half-angle
+    side = 101.0 * lam / (2 * psi0)
+    s_in = side_in_lambda * lam
+    notes = []
+    if side < s_in * 1.05:
+        notes.append(f"apertura quasi uguale alla guida d'ingresso: tromba diagonale poco adatta sotto f/D ≈ {fD:.2f}")
+    L = max(0.5 * (side - s_in) / math.tan(flare_half_deg * DEG), 0.5 * lam)
+    return Design("Diagonal horn, Love", f_ghz,
+                  {"side": side, "side_in": s_in, "axial_length": L, "flare_half_deg": flare_half_deg},
+                  "A.W. Love 1962 / W1GHZ Antenna Book 6.5.3",
+                  notes + ["polarizzazione lungo la diagonale del quadrato (lineare; circolare con polarizzatore)",
+                           "lobi E/H quasi uguali; lobi cross-polari a −15…−20 dB nei piani dei lati",
+                           "semplice da lamiera o da stampa 3D metallizzata"])

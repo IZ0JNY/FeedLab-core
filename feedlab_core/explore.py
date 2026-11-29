@@ -39,12 +39,14 @@ TUNABLE = {
     "conical": [("D", "Ø apertura", 0.3), ("alpha", "Semiangolo flare", 0.5)],
     "rect_horn": [("aperture_H", "Apertura piano H", 0.25), ("aperture_E", "Apertura piano E", 0.25),
                   ("axial_length", "Lunghezza", 0.4)],
+    "diagonal_horn": [("side", "Lato dell'apertura", 0.25), ("axial_length", "Lunghezza", 0.4)],
 }
 
 PARAM_FROM_GEOM = {  # override key -> key in geometry.params
     "diam": "diam", "length": "length", "B": "B_aperture", "C": "C_phasing", "alpha": "flare_half_deg",
     "A": "A_input", "Dap": "D_aperture", "flare_length": "flare_length", "Ds": "Ds_step", "D": "D_aperture",
-    "aperture_H": "aperture_H", "aperture_E": "aperture_E", "axial_length": "axial_length",
+    "aperture_H": "aperture_H", "aperture_E": "aperture_E", "axial_length": "axial_length", "side": "side",
+    "side_in": "side_in",
     "Dm": "Dm", "Lp": "Lp", "L1": "L1", "L2": "L2", "Ls": "Ls", "a1": "cone1_half_deg", "a2": "cone2_half_deg",
 }
 
@@ -91,9 +93,9 @@ class Result:
 
 
 def _geo(kind, f, fD, overrides, wall):
-    if kind == "rect_horn":
+    if kind in geometry.RECT_KINDS:
         from .wizard import _wg_for
-        return geometry.build_rect(f, fD, _wg_for(f), wall=wall, **overrides)
+        return geometry.build_rect_kind(kind, f, fD, _wg_for(f), wall=wall, **overrides)
     return geometry.build(kind, f, fD=fD, wall=wall, **overrides)
 
 
@@ -110,11 +112,7 @@ def evaluate(kind: str, f_ghz: float, sc: Scenario, overrides: dict | None = Non
     s11 = None
     modes = {}
     if isinstance(geo, geometry.RectHornGeometry):
-        p = geo.params
-        RH = math.hypot(p["axial_length"], (p["aperture_H"] - p["a"]) / 2) * p["aperture_H"] / max(p["aperture_H"] - p["a"], 1e-6)
-        RE = math.hypot(p["axial_length"], (p["aperture_E"] - p["b"]) / 2) * p["aperture_E"] / max(p["aperture_E"] - p["b"], 1e-6)
-        pat = patterns.rectangular_aperture_pattern(p["aperture_H"] / lam, p["aperture_E"] / lam, RH / lam, RE / lam,
-                                                    n=48, n_theta=181)
+        pat = geometry.rect_pattern(geo, n=48, n_theta=181)
     else:
         secs = geo.staircase(lam / (20 if fast else 40))
         r = modematch.simulate(secs, [f_ghz], n_modes=10 if fast else 16)

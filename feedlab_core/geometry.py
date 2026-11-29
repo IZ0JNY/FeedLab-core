@@ -5,7 +5,7 @@ Rotationally symmetric feeds are described by
     increasing toward the aperture), piecewise linear, vertical segments = steps;
   * a list of *metal polygons* in the (r, z) half-plane, to be revolved around the z axis
     (used for CAD/STEP, openEMS AddRotPoly, the 3D preview and the drawing).
-Rectangular (pyramidal) horns are handled by `RectHornGeometry`.
+Rectangular (pyramidal) and diagonal horns are handled by `RectHornGeometry`.
 All lengths in mm.
 """
 from __future__ import annotations
@@ -32,9 +32,12 @@ FEED_TYPES = {
     "chaparral": "Chaparral 3 anelli",
     "axial_corrugated": "Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL",
     "rect_horn": "Tromba rettangolare, G3RPE",
+    "diagonal_horn": "Tromba diagonale, Love",
     "iz0jny": "Dual-Flare, IZ0JNY",
 }
 
+# pyramidal horns with a rectangular/square section (RectHornGeometry): no revolved profile
+RECT_KINDS = {"rect_horn", "diagonal_horn"}
 # feeds built as axial-corrugated heads (8 axial slots on a stepped face): same drawing, editing and CAD rules
 CORRUGATED_KINDS = {"axial_corrugated"}
 # choke-ring feeds (horn + coaxial rings): same drawing and editing rules
@@ -781,3 +784,40 @@ def build_rect(f_ghz: float, fD: float, wg: str = "WR-90", wall: float | None = 
          "axial_length": kw.get("axial_length", max(des.dims_mm["axial_length"], 0.5 * wavelength_mm(f_ghz))),
          "input_length": kw.get("input_length", wavelength_mm(f_ghz)), "wall": t}
     return RectHornGeometry("rect_horn", f_ghz, p, des.notes)
+
+
+def build_diagonal(f_ghz: float, fD: float, wall: float | None = None, **kw) -> RectHornGeometry:
+    """Diagonal horn (Love): square pyramidal horn fed by a square guide, field along the diagonal.
+    Overrides: side (aperture side), side_in (input square guide side), axial_length, input_length."""
+    lam = wavelength_mm(f_ghz)
+    des = horns.diagonal_feedhorn_love(f_ghz, fD)
+    t = wall if wall is not None else wall_default(f_ghz)
+    s_in = float(kw.get("side_in", des.dims_mm["side_in"]))
+    side = max(float(kw.get("side", des.dims_mm["side"])), s_in)
+    p = {"a": s_in, "b": s_in, "side_in": s_in, "side": side,
+         "aperture_H": side, "aperture_E": side,
+         "axial_length": float(kw.get("axial_length", des.dims_mm["axial_length"])),
+         "input_length": float(kw.get("input_length", lam)), "wall": t}
+    notes = list(des.notes)
+    if not 0.5 * lam < s_in < 0.707 * lam:
+        notes.append("guida quadrata d'ingresso fuori da 0.5-0.707λ: TE10/TE01 sotto taglio o TE11/TM11 propaganti")
+    return RectHornGeometry("diagonal_horn", f_ghz, p, notes)
+
+
+def build_rect_kind(kind: str, f_ghz: float, fD: float, wg: str = "WR-90", wall: float | None = None, **kw) -> RectHornGeometry:
+    """Rectangular or diagonal horn by kind (RECT_KINDS)."""
+    if kind == "diagonal_horn":
+        return build_diagonal(f_ghz, fD, wall=wall, **kw)
+    return build_rect(f_ghz, fD, wg, wall=wall, **kw)
+
+
+def rect_pattern(geo: RectHornGeometry, n: int = 64, n_theta: int = 361):
+    """Aperture-integration pattern of a rectangular (TE10) or diagonal (TE10 + TE01) horn."""
+    from . import patterns
+    p, lam = geo.params, geo.lam
+    a, b, AH, AE, L = p["a"], p["b"], p["aperture_H"], p["aperture_E"], p["axial_length"]
+    RH = math.hypot(L, (AH - a) / 2) * AH / max(AH - a, 1e-6)
+    RE = math.hypot(L, (AE - b) / 2) * AE / max(AE - b, 1e-6)
+    if geo.kind == "diagonal_horn":
+        return patterns.diagonal_aperture_pattern(AH / lam, RH / lam, n=n, n_theta=n_theta)
+    return patterns.rectangular_aperture_pattern(AH / lam, AE / lam, RH / lam, RE / lam, n=n, n_theta=n_theta)

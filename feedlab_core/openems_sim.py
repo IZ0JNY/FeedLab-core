@@ -142,7 +142,7 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
 def make_deep_script(geo: FeedGeometry, out_dir: str | Path, cfg: DeepConfig | None = None,
                      name: str | None = None) -> Path:
     if not hasattr(geo, "polygons"):
-        raise ValueError("lo script full-wave copre i feed a simmetria di rotazione (non la tromba rettangolare)")
+        raise ValueError("lo script full-wave copre i feed a simmetria di rotazione (non le trombe rettangolare e diagonale)")
     cfg = (cfg or DeepConfig()).resolved(geo.f_ghz)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

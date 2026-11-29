@@ -78,6 +78,14 @@ class Candidate:
 
 def _quick_eta(geo, fD_dish, block_ratio):
     """Mode-matching + aperture model efficiency at the dish f/D (only for circular-guide feeds)."""
+    if geo.kind == "diagonal_horn":              # aperture model (TE10 + TE01), fast
+        try:
+            p = geometry.rect_pattern(geo, n=40, n_theta=181)
+            pc, _ = efficiency.phase_center_by_efficiency(p, fD_dish, span_lambda=0.6, step=0.05, block_diam_ratio=block_ratio)
+            e = efficiency.dish_efficiency(p.shifted(pc), fD_dish, block_ratio).total
+            return e, efficiency.best_fD(p.shifted(pc), np.arange(0.25, 2.0, 0.01)).fD
+        except Exception:
+            return None, None
     if geo.kind not in geometry.MODEMATCH_OK:
         return None, None
     try:
@@ -93,6 +101,7 @@ def _quick_eta(geo, fD_dish, block_ratio):
 DESIGN_GUIDE_ETA = {   # typical calculated efficiencies from W1GHZ/OE2IGL simulations (incl. xpol/phase)
     "ve4ma": 0.77, "chaparral": 0.77, "skobelev": 0.79, "pickett_potter": 0.79, "w2imu_oe2igl": 0.78, "iz0jny": 0.785,
     "large_w2imu": 0.78, "w2imu": 0.76, "open_circular": 0.65, "conical": 0.62, "rect_horn": 0.70,
+    "diagonal_horn": 0.70,
 }
 
 
@@ -109,8 +118,8 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
 
     def add(kind, why, warn=(), **kw):
         try:
-            geo = geometry.build(kind, f_ghz, fD=fD_feed, **kw) if kind != "rect_horn" else \
-                geometry.build_rect(f_ghz, fD_feed, kw.get("wg", "WR-90"))
+            geo = geometry.build(kind, f_ghz, fD=fD_feed, **kw) if kind not in geometry.RECT_KINDS else \
+                geometry.build_rect_kind(kind, f_ghz, fD_feed, kw.get("wg", "WR-90"))
         except Exception as ex:  # outside the validity range
             return
         blk = geo.blockage_diameter() if dish.kind == "prime" else 0.0
@@ -155,6 +164,10 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
         if D_l > 40:
             for c in cands:
                 c.warnings.append("parabola > 40λ: valutare Cassegrain con feed dual-mode (vedi modulo Cassegrain)")
+    if 0.4 <= fD_feed <= 1.2:
+        add("diagonal_horn", ["tromba quadrata semplice (lamiera o stampa 3D), lobi E/H quasi uguali",
+                              "A.W. Love / W1GHZ: lato = 101λ / ampiezza a −10 dB"],
+            ["lobi cross-polari a −15…−20 dB nei piani dei lati: qualche punto sotto i dual-mode"])
     # Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL, v1.4: 10-76 GHz, prime f/D 0.33-0.9, offset-equivalent 0.33-0.8
     if 10 <= f_ghz <= 76 and 0.33 <= fD_feed <= (0.9 if dish.kind == "prime" else 0.8):
         add("axial_corrugated", ["Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL, 8 scalini: 81-86% (foglio di calcolo v1.4, openEMS), ampio campo di f/D",
@@ -174,7 +187,7 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
         if hi_freq and c.kind in geometry.CHOKE_KINDS:
             c.score -= 0.05
             c.warnings.append("anelli sottili difficili oltre 70 GHz (OE2IGL: cavity feed o Pickett-Potter)")
-        if tools == "sheet" and c.kind not in ("rect_horn", "open_circular", "w2imu"):
+        if tools == "sheet" and c.kind not in ("rect_horn", "diagonal_horn", "open_circular", "w2imu"):
             c.score -= 0.03
             c.warnings.append("richiede tornio")
         if priority == "gt" and c.kind in ("large_w2imu", "skobelev", "pickett_potter"):
@@ -183,7 +196,7 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
             if c.kind in ("iz0jny", "large_w2imu", "axial_corrugated", "skobelev", "pickett_potter"):
                 c.score += 0.02
                 c.reasons.append("lobi laterali e posteriori bassi: poco rumore dal terreno (RX)")
-            elif c.kind in ("open_circular", "rect_horn"):
+            elif c.kind in ("open_circular", "rect_horn", "diagonal_horn"):
                 c.score -= 0.03
                 c.warnings.append("lobo posteriore alto: più rumore dal terreno in RX")
     if dish.kind == "prime" and fD < 0.3:

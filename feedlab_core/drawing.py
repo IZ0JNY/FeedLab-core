@@ -389,8 +389,11 @@ def SCREW_MAJOR(screw: str) -> float:
 def _rect_views(fig, geo: RectHornGeometry):
     p = geo.params
     L0, L = p["input_length"], p["axial_length"]
-    for j, (lab, w0, w1) in enumerate((("Piano H (vista dall'alto)", p["a"], p["aperture_H"]),
-                                        ("Piano E (vista laterale)", p["b"], p["aperture_E"]))):
+    views = ((("Piano H (vista dall'alto)", p["a"], p["aperture_H"]), ("Piano E (vista laterale)", p["b"], p["aperture_E"]))
+             if geo.kind != "diagonal_horn" else
+             (("Vista dall'alto (sezione quadrata, campo E lungo la diagonale)", p["a"], p["aperture_H"]),
+              ("Vista laterale", p["b"], p["aperture_E"])))
+    for j, (lab, w0, w1) in enumerate(views):
         ax = fig.add_axes([0.05, 0.6 - j * 0.34, 0.55, 0.32]); ax.set_axis_off(); ax.set_aspect("equal")
         t = p["wall"]
         for s in (1, -1):

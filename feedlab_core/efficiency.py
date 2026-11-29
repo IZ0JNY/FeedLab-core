@@ -42,8 +42,14 @@ def _normalise(p: Pattern):
     t = p.theta_deg * DEG
     A, B = p.E, p.H
     ptot = math.pi * _trap((np.abs(A) ** 2 + np.abs(B) ** 2) * np.sin(t), t)
-    s = math.sqrt(4 * math.pi / ptot)
+    # patterns that are not a body of revolution (diagonal horn) carry only their m = 1 harmonic: the power
+    # in the other harmonics is radiated too, so the m = 1 part is scaled down by its power fraction
+    s = math.sqrt(4 * math.pi * _m1_fraction(p) / ptot)
     return t, A * s, B * s
+
+
+def _m1_fraction(p: Pattern) -> float:
+    return float(min(max((p.meta or {}).get("m1_power_fraction", 1.0), 1e-6), 1.0))
 
 
 def dish_efficiency(p: Pattern, fD: float, block_diam_ratio: float = 0.0) -> Efficiency:
@@ -63,12 +69,13 @@ def dish_efficiency(p: Pattern, fD: float, block_diam_ratio: float = 0.0) -> Eff
     total = abs(num_blk) ** 2 / (4 * math.pi ** 2 * tan2)
     # decomposition
     p_in = math.pi * _trap((np.abs(AA) ** 2 + np.abs(BB) ** 2) * np.sin(tt), tt)      # power on dish
-    spill = p_in / (4 * math.pi)
+    frac = _m1_fraction(p)
+    spill = p_in / (4 * math.pi * frac)
     # co-pol and x-pol (Ludwig-3) power on dish, phi-integrated:
     # co = pi/4*(3|A|^2+3|B|^2+2Re(AB*)), x = pi/4*|A-B|^2
     cop = (math.pi / 4) * _trap((3 * np.abs(AA) ** 2 + 3 * np.abs(BB) ** 2 + 2 * np.real(AA * np.conj(BB))) * np.sin(tt), tt)
     xp = (math.pi / 4) * _trap(np.abs(AA - BB) ** 2 * np.sin(tt), tt)
-    pol = cop / (cop + xp) if cop + xp > 0 else 1.0
+    pol = (cop / (cop + xp) if cop + xp > 0 else 1.0) * frac    # power outside m = 1 -> cross-pol
     num_amp = math.pi * _trap(np.abs(co) * w, tt)
     phase = abs(num_full) ** 2 / num_amp ** 2 if num_amp > 0 else 1.0
     illum = (num_amp ** 2 / (4 * math.pi ** 2 * tan2)) / (spill * pol) if spill * pol > 0 else 0.0

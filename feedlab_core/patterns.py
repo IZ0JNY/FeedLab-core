@@ -245,3 +245,44 @@ def rectangular_aperture_pattern(a_lambda: float, b_lambda: float,
     E = Ix0 * Iy * (1 + g * ct)
     H = Iy0 * Ix * (ct + g)
     return Pattern(np.linspace(0, 180, n_theta), E, H, name or f"rect {a_lambda:.2f}x{b_lambda:.2f}λ")
+
+
+def diagonal_aperture_pattern(side_lambda: float, R_lambda: float | None = None, n: int = 64, n_theta: int = 361,
+                              n_phi: int = 72, name: str = "") -> Pattern:
+    """Diagonal horn (A.W. Love 1962): square aperture of side s with TE10 + TE01 in phase,
+    E_y = cos(pi x/s), E_x = cos(pi y/s), polarised along the diagonal; quadratic phase from the slant length R.
+    The field is not a body of revolution: the full far field is integrated on theta x phi and only its
+    phi-harmonic m = 1 (the part a reflector turns into co-polar gain) is kept; the power fraction it carries
+    goes in meta["m1_power_fraction"], and the efficiency counts the rest (the m = 3 harmonic, i.e. the
+    cross-polar lobes in the side planes) as cross-polar loss. E-plane = along the diagonal of the polarisation, H-plane = the other diagonal."""
+    k = 2 * math.pi
+    xg, wg = np.polynomial.legendre.leggauss(n)
+    x = 0.5 * side_lambda * xg; w = 0.5 * side_lambda * wg
+    q = np.exp(-1j * k * x ** 2 / (2 * R_lambda)) if R_lambda else np.ones_like(x)
+    fu = q * w                                    # uniform along the field lines
+    fc = np.cos(math.pi * x / side_lambda) * q * w   # cosine across them
+    theta = np.linspace(0, 180, n_theta) * DEG
+    php = np.arange(n_phi) * (2 * math.pi / n_phi)      # angle from the polarisation (diagonal)
+    phi = php + math.pi / 4                             # angle from the horn side x
+    st, ct = np.sin(theta)[:, None], np.cos(theta)[:, None]
+    u = st * np.cos(phi)[None, :]; v = st * np.sin(phi)[None, :]
+
+    def ft(f, t):                                 # 1-D transform sum_i f_i exp(j k x_i t); f is even in x
+        return (np.cos(k * t.reshape(-1, 1) * x) @ f).reshape(t.shape)
+
+    Fx = ft(fu, u) * ft(fc, v)                    # E_x = cos(pi y/s): uniform in x, cosine in y
+    Fy = ft(fc, u) * ft(fu, v)
+    g = math.sqrt(max(1 - (1 / (2 * side_lambda)) ** 2, 0.0))
+    cp, sp = np.cos(phi)[None, :], np.sin(phi)[None, :]
+    Eth = (Fx * cp + Fy * sp) * (1 + g * ct)
+    Eph = (-Fx * sp + Fy * cp) * (ct + g)
+    dphi = 2 * math.pi / n_phi
+    A = (Eth * np.cos(php)[None, :]).sum(axis=1) * dphi / math.pi
+    B = -(Eph * np.sin(php)[None, :]).sum(axis=1) * dphi / math.pi
+    t = theta
+    trap = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
+    p_tot = trap(((np.abs(Eth) ** 2 + np.abs(Eph) ** 2).sum(axis=1) * dphi) * np.sin(t), t)
+    p_m1 = math.pi * trap((np.abs(A) ** 2 + np.abs(B) ** 2) * np.sin(t), t)
+    frac = float(p_m1 / p_tot) if p_tot > 0 else 1.0
+    return Pattern(np.linspace(0, 180, n_theta), A, B, name or f"diagonal {side_lambda:.2f}λ",
+                   {"m1_power_fraction": frac})
