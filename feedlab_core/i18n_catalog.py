@@ -1267,6 +1267,7 @@ ENTRIES = [
     ('Spessore', 'Thickness'),
     ('Z0 intermedia', 'Intermediate Z0'),
     ('Disegno PDF piastrina', 'Plate PDF drawing'),
+    ('📄 Disegno PDF piastrina', '📄 Plate PDF drawing'),   # whole label: «📄 Disegno PDF» alone matched first
     ('Scarica PDF', 'Download PDF'),
     ('STEP piastrina', 'Plate STEP'),
     ('Vista frontale (lato feed)', 'Front view (feed side)'),
