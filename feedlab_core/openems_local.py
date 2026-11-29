@@ -246,8 +246,9 @@ _CHECK = ("import sys, os\n"
           "    except OSError: pass\n"
           "import numpy, CSXCAD, openEMS\n"
           "import h5py\n"
+          "from openEMS import openEMS as _O\n"
           "print('OK', 'cp%d%d' % sys.version_info[:2], getattr(openEMS, '__version__', '?'), "
-          "getattr(CSXCAD, '__version__', '?'))\n")
+          "getattr(CSXCAD, '__version__', '?'), int(hasattr(_O, 'AddCircWaveGuidePort')))\n")
 
 
 def check_bindings(python: str, inst: OpenEMSInstall | None = None, timeout: float = 60) -> dict:
@@ -261,7 +262,9 @@ def check_bindings(python: str, inst: OpenEMSInstall | None = None, timeout: flo
     out = (r.stdout + r.stderr).strip()
     if r.returncode == 0 and out.startswith("OK"):
         parts = out.split()
-        return {"ok": True, "python": python, "tag": parts[1], "openems": parts[2], "csxcad": parts[3]}
+        # openEMS 0.0.36 and older have no AddCircWaveGuidePort: the scripts of the round feeds need it
+        return {"ok": True, "python": python, "tag": parts[1], "openems": parts[2], "csxcad": parts[3],
+                "circ_port": len(parts) < 5 or parts[4] == "1"}
     last = out.splitlines()[-1] if out else f"exit {r.returncode}"
     return {"ok": False, "python": python, "error": last, "tag": py_tag(python)}
 
@@ -590,7 +593,7 @@ def _slug(s: str) -> str:
 
 
 def create_job(geo, cfg, label: str = "", study: str = "", project: dict | None = None) -> Path:
-    from .openems_sim import make_deep_script
+    from .openems_sim import make_deep_script, mesh_estimate
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = _slug(f"{stamp}_{geo.kind}_{geo.f_ghz:g}GHz_{label}")
     jd = work_dir() / name
@@ -605,6 +608,10 @@ def create_job(geo, cfg, label: str = "", study: str = "", project: dict | None 
     meta = {"label": label or geo.kind, "study": study, "kind": geo.kind, "f_ghz": geo.f_ghz, "created": time.time(),
             "script": script.name, "params": {k: v for k, v in geo.params.items() if isinstance(v, (int, float))},
             "cells_per_lambda": cfg.cells_per_lambda, "project": project or {}}
+    try:
+        meta["est_time_s"] = 60.0 * float(mesh_estimate(geo, cfg)["time_min"])     # uncalibrated, for calibration
+    except Exception:
+        pass
     (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
     return jd
 
@@ -679,6 +686,23 @@ def read_json(p: str | Path, default=None, tries: int = 20):
     return {} if default is None else default
 
 
+ACTIVE_WINDOW_S = 180.0
+
+
+def recently_active(jd: str | Path, window_s: float = ACTIVE_WINDOW_S) -> bool:
+    """The job wrote its log or status in the last few minutes. Used next to the PID check, which on some
+    Windows set-ups cannot see the detached processes: a job is called interrupted only once it has gone quiet."""
+    jd = Path(jd)
+    now = time.time()
+    for f in ("run.log", "status.json", "runner.json"):
+        try:
+            if now - (jd / f).stat().st_mtime < window_s:
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def job_state(jd: str | Path) -> dict:
     jd = Path(jd)
     meta = read_json(jd / "job.json")
@@ -695,7 +719,7 @@ def job_state(jd: str | Path) -> dict:
     elif stt.get("stage") == "error":
         state = "error"
     elif state in ("running", "queued"):
-        alive = pid_alive(run.get("pid")) or pid_alive(run.get("runner_pid"))
+        alive = pid_alive(run.get("pid")) or pid_alive(run.get("runner_pid")) or recently_active(jd)
         if not alive:
             state = "stopped" if (jd / "STOP").exists() else "interrotto"
     log = _tail(jd / "run.log")
@@ -721,6 +745,28 @@ def job_state(jd: str | Path) -> dict:
             "energy_db": -e_db if en else None, "speed_mcs": float(sp[-1]) if sp else None,
             "elapsed_s": elapsed, "eta_s": eta, "error": stt.get("error", ""), "summary": stt,
             "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:]}
+
+
+def time_calibration(jobs: list[dict] | None = None, last: int = 10) -> tuple[float, int]:
+    """(factor, n): median of real / estimated duration of the last `last` completed simulations on this PC
+    (their folder is local), so that the estimate of new runs follows this machine. (1.0, 0) without data."""
+    jobs = list_jobs() if jobs is None else jobs
+    ratios = []
+    for j in jobs:
+        if j["state"] != "done":
+            continue
+        est = read_json(Path(j["dir"]) / "job.json").get("est_time_s")
+        real = (j.get("summary") or {}).get("total_s")
+        if est and real and est > 0 and real > 0:
+            ratios.append(float(real) / float(est))
+        if len(ratios) >= last:
+            break
+    if not ratios:
+        return 1.0, 0
+    ratios.sort()
+    m = len(ratios) // 2
+    med = ratios[m] if len(ratios) % 2 else 0.5 * (ratios[m - 1] + ratios[m])
+    return min(20.0, max(0.05, med)), len(ratios)
 
 
 def list_jobs() -> list[dict]:
@@ -768,11 +814,26 @@ def open_folder(path: str | Path) -> None:
         subprocess.Popen(["xdg-open", str(path)])
 
 
-def preview_geometry(script: str | Path, python: str, inst: OpenEMSInstall | None = None) -> subprocess.Popen:
-    """Open the model in AppCSXCAD (no simulation)."""
+def preview_geometry(script: str | Path, python: str, inst: OpenEMSInstall | None = None,
+                     wait_s: float = 45.0) -> dict:
+    """Open the model in AppCSXCAD (no simulation). The script builds the model, starts AppCSXCAD and exits:
+    wait for it and return {"ok", "rc", "log", "error"} so that a failure (old openEMS, missing API, wrong
+    Python) is shown in FeedLab instead of nothing happening. The full output is kept in preview.log."""
     script = Path(script)
-    return subprocess.Popen([python, str(script), "--preview"], cwd=str(script.parent), env=sim_env(inst),
-                            creationflags=NO_WINDOW)
+    logf = script.parent / "preview.log"
+    with open(logf, "w", encoding="utf-8", errors="replace") as out:
+        p = subprocess.Popen([python, "-u", str(script), "--preview"], cwd=str(script.parent), env=sim_env(inst),
+                             stdout=out, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+        try:
+            rc = p.wait(timeout=wait_s)
+        except subprocess.TimeoutExpired:
+            rc = None                                    # still building: AppCSXCAD will open by itself
+    log = _tail(logf, 20000)
+    err = ""
+    if rc not in (0, None):
+        lines = [x for x in log.strip().splitlines() if x.strip()]
+        err = lines[-1] if lines else f"exit {rc}"
+    return {"ok": rc in (0, None), "rc": rc, "log": log, "error": err, "log_path": str(logf)}
 
 
 # ------------------------------------------------------------------ status summary / CLI

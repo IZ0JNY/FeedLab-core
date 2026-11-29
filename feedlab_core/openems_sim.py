@@ -107,6 +107,18 @@ def suggested_cells(f_ghz: float, max_err_mm: float = 0.1) -> int:
     return next(c for c in CELL_PRESETS if c >= need - 0.5)
 
 
+def convergence_cells(f_ghz: float) -> list[int]:
+    """Default mesh-convergence set: half, suggested and 1.5 x suggested cells per λ, each snapped to a preset
+    (the selector only accepts CELL_PRESETS: 10 GHz suggests 150, and 150 // 2 = 75 is not one of them)."""
+    sug = suggested_cells(f_ghz)
+    lo = max([c for c in CELL_PRESETS if c <= max(20, sug // 2)], default=CELL_PRESETS[0])
+    hi = min([c for c in CELL_PRESETS if c >= min(150, sug * 3 // 2)], default=CELL_PRESETS[-1])
+    out = {lo, sug, hi}
+    if len(out) < 3:                                     # 150 suggested: no finer preset, add the one below it
+        out.add(max(c for c in CELL_PRESETS if c < sug))
+    return sorted(out)
+
+
 def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
     """Rough size/time/RAM of the run (same mesh rules as the script, uniform-cell approximation)."""
     c = cfg.resolved(geo.f_ghz)
