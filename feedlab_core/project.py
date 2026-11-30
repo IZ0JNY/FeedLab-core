@@ -194,16 +194,69 @@ def load_auto() -> dict | None:
         return None
 
 
+# Session keys of the open design that are not saved in the project file: widgets (dimension fields, mounting
+# options, laboratory sliders, measurements, dish chosen in the wizard…) and results computed for that design.
+# Opening another project drops them, so nothing of the previous design survives in the new one.
+DESIGN_KEYS = ("wall_in", "base_t_in", "mount_sys", "base_shape_band", "base_prev", "band_sel", "f_other",
+               "material_sel", "dish_src", "dish_maker", "cands", "fullwave", "ill_info", "opt",
+               "pdf", "step", "stl", "plate_pdf", "plate_step", "cmp_cur_data", "cmp_cur_sig")
+DESIGN_PREFIXES = ("in_", "adv_", "mount_scheme_", "lab_", "meas_", "wr_wg_", "dish_model_", "plate_w_")
+
+
+def reset_design(S) -> None:
+    """Forget the open design: its inputs, its widgets and its results (the session starts clean)."""
+    for k in [k for k in list(S.keys()) if k in INPUT_KEYS or k in DESIGN_KEYS or k == "overrides"
+              or str(k).startswith(DESIGN_PREFIXES)]:
+        del S[k]
+
+
+def _seed_widgets(S) -> None:
+    """Put the restored mounting, plate and laboratory settings back in their widgets, so the tabs show
+    (and keep) the values of the project just opened instead of their defaults."""
+    mu = S.get("mount_ui") or {}
+    wg = S.get("wr_wg")
+    if mu.get("system"):
+        S["mount_sys"] = mu["system"]
+    if wg and mu.get("scheme"):
+        k_ = f"{mu['scheme']}_{wg}_{mu.get('system', 'metric')}"
+        for w, f in (("thread", "thread"), ("bdia", "hole_dia"), ("cb", "cbore"), ("cbd", "cb_dia"), ("cbk", "cb_depth"),
+                     ("ptap", "plate_tap"), ("pdia", "plate_hole_dia"), ("psz", "plate_screw"), ("ph", "plate_head"),
+                     ("pins", "pins")):
+            if mu.get(f) is not None:
+                S[f"adv_{w}_{k_}"] = mu[f]
+        if "plate_screw" in mu:
+            S[f"adv_ps_{k_}"] = bool(mu["plate_screw"])
+        for w, f in (("outer", "outer_mm"), ("outr", "outer_r"), ("pt", "plate_t")):
+            if mu.get(f) is not None:
+                S[f"adv_{w}_{wg}"] = mu[f]
+    rf = S.get("plate_rf")
+    if rf:
+        pol, dcirc, rr, opt = rf
+        S["plate_w_pol"] = "Verticale" if pol == "V" else "Orizzontale"
+        S["plate_w_dcirc"], S["plate_w_rr"], S["plate_w_opt"] = float(dcirc), float(rr), bool(opt)
+    sc = S.get("lab_scenario") or {}
+    for w, f in (("elev", "elev_deg"), ("nf", "nf_db"), ("line", "line_loss_db"), ("rms", "rms_mm"), ("azen", "zenith_db")):
+        if sc.get(f) is not None:
+            S[f"lab_sc_{w}"] = int(round(sc[f])) if w == "elev" else float(sc[f])
+
+
 def apply(S, p: dict) -> None:
-    """Restore a project in FeedLab's session (dish, feed, dimensions, material, illumination, mounting)."""
+    """Restore a project in FeedLab's session (dish, feed, dimensions, material, illumination, mounting).
+    The session starts clean: what the file does not contain goes back to the default, it is never kept
+    from the design that was open before."""
     from .wizard import Dish
     i = p["inputs"]
     d = i["dish"]
+    reset_design(S)
     S["dish"] = Dish(d["kind"], d["D_mm"], d["fD"], d.get("f_mm"), d.get("note", ""))
     S["measurements"] = {}                 # measurements belong to the project being opened
     for k in INPUT_KEYS:
         if i.get(k) is not None:
             S[k] = i[k]
+    for k in ("f_ghz", "feed_kind", "material", "wall"):     # always present in the session (app defaults)
+        S.setdefault(k, None)
+    if isinstance(S.get("plate_rf"), list):                   # JSON turns the tuple into a list
+        S["plate_rf"] = tuple(S["plate_rf"])
     from .geometry import LEGACY_KINDS
     kind, over = i["feed_kind"], dict(i.get("overrides") or {})
     if kind in LEGACY_KINDS:            # feed type no longer in the list: its base type with its dimensions
@@ -211,3 +264,4 @@ def apply(S, p: dict) -> None:
         kind, over = base, {**dims(float(i["f_ghz"])), **over}
         S["feed_kind"] = kind
     S["overrides"] = {kind: over}
+    _seed_widgets(S)
