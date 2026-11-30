@@ -325,6 +325,15 @@ def plate_pdf(S, proj, work: Path) -> bytes | None:
     return Path(plate.drawing_pdf(pl, work / "plate.pdf", proj["inputs"].get("material") or "")).read_bytes()
 
 
+def plate_step(S, proj, work: Path) -> bytes | None:
+    """STEP model of the λ/4 plate (with its holes), None when no plate is designed."""
+    from . import plate, project
+    pl = project.plate_obj(S, proj["inputs"]["f_ghz"])
+    if pl is None:
+        return None
+    return Path(plate.export_step(pl, work / "plate.step")).read_bytes()
+
+
 def data_csv(proj) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
