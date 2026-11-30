@@ -61,6 +61,7 @@ IT
   2) Carica results.json in FeedLab, scheda Full-wave openEMS > Risultati.
   Geometria e impostazioni sono dentro lo script (copia leggibile in feed.json): non serve FeedLab.
   Banda {f_lo:.4g}-{f_hi:.4g} GHz, {cells} celle per lambda, lobi a {ffs} GHz.
+  Modello: {model_it}.
 
 EN
   Needs openEMS with its Python bindings (CSXCAD + openEMS), https://openems.de
@@ -69,15 +70,17 @@ EN
   2) Load results.json in FeedLab, tab Full-wave openEMS > Results.
   Geometry and settings are inside the script (readable copy in feed.json): FeedLab is not needed.
   Band {f_lo:.4g}-{f_hi:.4g} GHz, {cells} cells per lambda, patterns at {ffs} GHz.
+  Model: {model_en}.
 """
 
 
 def openems_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: int = 3,
-                sphere: bool = True, end_db: float = 40.0) -> bytes:
+                sphere: bool = True, end_db: float = 40.0, plate: dict | None = None) -> bytes:
+    """plate: openems_sim.plate_payload(...) to simulate the whole stack WR | λ/4 plate | feed (TE10 port in the WR)."""
     _check(geo)
     f_lo, f_hi, ffs = _freqs(geo.f_ghz, band_pct, n_ff)
     cfg = openems_sim.DeepConfig(f_lo=f_lo, f_hi=f_hi, cells_per_lambda=int(cells_per_lambda), ff_freqs=ffs,
-                                 sphere=bool(sphere), end_db=float(end_db), label=geo.kind)
+                                 sphere=bool(sphere), end_db=float(end_db), label=geo.kind, plate=dict(plate or {}))
     buf = io.BytesIO()
     with tempfile.TemporaryDirectory() as td, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         p = openems_sim.make_deep_script(geo, td, cfg)
@@ -85,7 +88,11 @@ def openems_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: 
         z.write(Path(td) / "feed.json", "feed.json")
         z.writestr("LEGGIMI_README.txt", _OEMS_README.format(
             title=_title(geo), script=p.name, f_lo=f_lo, f_hi=f_hi, cells=int(cells_per_lambda),
-            ffs=", ".join(f"{x:.4g}" for x in ffs)))
+            ffs=", ".join(f"{x:.4g}" for x in ffs),
+            model_it=(f"guida {plate['wg']} con porta TE10 + piastrina lambda/4 + base e feed (S11 visto dalla guida WR)"
+                      if plate else "solo il feed, porta TE11 nella guida circolare d'ingresso"),
+            model_en=(f"{plate['wg']} waveguide with TE10 port + lambda/4 plate + base and feed (S11 seen from the WR)"
+                      if plate else "feed alone, TE11 port in the circular input guide")))
     return buf.getvalue()
 
 
