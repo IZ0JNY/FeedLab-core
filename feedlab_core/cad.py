@@ -72,20 +72,78 @@ def solid(geo) -> "object":
 
 
 def _rect_solid(geo: RectHornGeometry):
+    """Pyramidal or diagonal horn. With a standard waveguide (params "wg") the base is that guide's real
+    flange (square UBR/UG or round MIL UG-383/385/387, Flann/MIL-DTL-3922 hole pattern, dowel holes on the round
+    ones); a diagonal horn with a WR guide gets the flange rotated 45° with the WR aperture through the base, a
+    step transition WR -> square guide (field along the diagonal). Without a guide: plain square plate."""
     cq = _cq()
     p = geo.params
     a, b, t = p["a"], p["b"], p["wall"]
     Lin, L = p["input_length"], p["axial_length"]
     AH, AE = p["aperture_H"], p["aperture_E"]
+    fl, rot = rect_flange(geo)
+    tf = flange_thickness(geo)
     outer_wg = cq.Workplane("XY").rect(a + 2 * t, b + 2 * t).extrude(Lin)
-    inner_wg = cq.Workplane("XY").rect(a, b).extrude(Lin)
     outer_h = (cq.Workplane("XY").workplane(offset=Lin).rect(a + 2 * t, b + 2 * t)
                .workplane(offset=L).rect(AH + 2 * t, AE + 2 * t).loft())
     inner_h = (cq.Workplane("XY").workplane(offset=Lin).rect(a, b)
                .workplane(offset=L).rect(AH, AE).loft())
-    flange = cq.Workplane("XY").rect(a + 2 * t + 2 * max(8.0, 0.3 * geo.lam), b + 2 * t + 2 * max(8.0, 0.3 * geo.lam)).extrude(max(2.0, 0.1 * geo.lam))
-    body = outer_wg.union(outer_h).union(flange).cut(inner_wg).cut(inner_h)
+    if fl is None:
+        m = max(8.0, 0.3 * geo.lam)
+        flange = cq.Workplane("XY").rect(a + 2 * t + 2 * m, b + 2 * t + 2 * m).extrude(tf)
+    elif fl.shape == "square":
+        flange = cq.Workplane("XY").rect(fl.A, fl.A).extrude(tf)
+    else:
+        flange = cq.Workplane("XY").circle(fl.A / 2).extrude(tf)
+    if fl is not None and rot:
+        flange = flange.rotate((0, 0, 0), (0, 0, 1), rot)
+    body = outer_wg.union(outer_h).union(flange)
+    if geo.kind == "diagonal_horn" and fl is not None:          # WR aperture (rotated 45°) through the flange,
+        from .waveguide import RECT_WG                         # then the square input guide: step transition
+        w = RECT_WG[p["wg"]]
+        wr = cq.Workplane("XY").rect(w.a_mm, w.b_mm).extrude(tf).rotate((0, 0, 0), (0, 0, 1), rot)
+        inner_wg = cq.Workplane("XY").workplane(offset=tf).rect(a, b).extrude(Lin - tf)
+        body = body.cut(wr).cut(inner_wg).cut(inner_h)
+    else:
+        inner_wg = cq.Workplane("XY").rect(a, b).extrude(Lin)
+        body = body.cut(inner_wg).cut(inner_h)
+    for x, y, d, depth in rect_flange_holes(geo):
+        body = body.cut(cq.Workplane("XY").center(x, y).circle(d / 2).extrude(depth))
     return body
+
+
+def rect_flange(geo: RectHornGeometry):
+    """(standard flange or None, rotation in degrees) of a pyramidal / diagonal horn's base."""
+    from .flanges import FLANGES
+    fl = FLANGES.get(geo.params.get("wg") or "")
+    if fl is None:
+        return None, 0.0
+    return fl, (45.0 if geo.kind == "diagonal_horn" else 0.0)
+
+
+def flange_thickness(geo: RectHornGeometry) -> float:
+    fl, _ = rect_flange(geo)
+    return max(3.0, 0.1 * geo.lam) if fl is not None else max(2.0, 0.1 * geo.lam)
+
+
+def rect_flange_holes(geo: RectHornGeometry) -> list[tuple[float, float, float, float]]:
+    """Holes (x, y, diameter, depth) of the standard flange on the horn base: the 4 screw holes through and,
+    on round MIL flanges, the 4 dowel holes (3 mm deep)."""
+    from .flanges import DOWEL_HOLE_ROUND, flange_hole
+    fl, rot = rect_flange(geo)
+    if fl is None:
+        return []
+    tf = flange_thickness(geo)
+    if fl.shape == "square":
+        pts = [(sx * fl.F, sy * fl.E, flange_hole(fl.wg), tf) for sx in (1, -1) for sy in (1, -1)]
+    else:
+        r = fl.pcd / 2
+        pts = [(r * math.cos(math.radians(a_)), r * math.sin(math.radians(a_)), flange_hole(fl.wg), tf)
+               for a_ in (0, 90, 180, 270)]
+        pts += [(r * math.cos(math.radians(a_)), r * math.sin(math.radians(a_)), DOWEL_HOLE_ROUND, min(3.0, tf))
+                for a_ in (45, 135, 225, 315)]
+    c, s_ = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+    return [(x * c - y * s_, x * s_ + y * c, d, k) for x, y, d, k in pts]
 
 
 def export_step(geo, path: str | Path) -> Path:
@@ -131,7 +189,11 @@ def _mesh(geo, tol, cut):
     body = solid(geo)
     if cut:
         L = float(getattr(geo, "z_aperture", 0) or geo.length) + 2.0
-        R = float(getattr(geo, "outer_radius", 0) or 50.0) * 1.6 + 5.0
+        R = float(getattr(geo, "outer_radius", 0) or 0.0) * 1.6 + 5.0
+        if isinstance(geo, RectHornGeometry):          # pyramidal / diagonal horn: no outer radius, use the
+            R = max(R, geo.blockage_diameter() + 60.0)  # aperture diagonal (flange and its holes included)
+        elif R < 10.0:
+            R = 85.0
         body = body.cut(cq.Workplane("XY").workplane(offset=-1.0).center(R / 2, R / 2).rect(R, R).extrude(L + 2.0))
     shape = body.val()
     verts, tris = shape.tessellate(tol, 0.2)

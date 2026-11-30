@@ -94,7 +94,8 @@ def w2imu_oe2igl(f_ghz: float, opening_angle_deg: float) -> Design:
                   {"input_diam_A": A, "aperture_diam_B": B, "length_C": C, "flare_half_deg": alpha,
                    "f_min_ghz": 1.15 * fc, "f_max_ghz": 1.57 * fc},
                   "OE2IGL DualModeHorn-design-guide 2024",
-                  ["η 77% (f/D 0.5) … 80% (f/D 0.8)", "usa l'angolo di apertura completo della parabola, non l'f/D"])
+                  ["η 77% (f/D 0.5) … 80% (f/D 0.8)",
+                   f"progettato per l'angolo di apertura completo della parabola: {th:.1f}°"])
 
 
 def large_w2imu_30deg(f_ghz: float, B_lambda: float = 1.78) -> Design:

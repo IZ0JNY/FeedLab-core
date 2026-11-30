@@ -406,3 +406,18 @@ def _rect_views(fig, geo: RectHornGeometry):
         _dim_h(ax, L0, L0 + L, w1 / 2 + t + 2, f"{L:.2f}")
         _dim_v(ax, L0 + L + 2, -w1 / 2, w1 / 2, f"{w1:.2f}")
         _dim_v(ax, -1, -w0 / 2, w0 / 2, f"{w0:.2f}")
+    from . import cad as _cad, i18n
+    fl, rot = _cad.rect_flange(geo)
+    if fl is not None:
+        holes = _cad.rect_flange_holes(geo)
+        scr = [h for h in holes if h[2] > 2.0]
+        pins = [h for h in holes if h[2] <= 2.0]
+        txt = i18n.tr("Base: flangia {name} della {wg}, {shape} {A:.2f} mm, spessore {t:.1f} mm, {n} fori Ø{d:g} "
+                      "passanti").format(name=fl.name, wg=fl.wg, A=fl.A, t=_cad.flange_thickness(geo), n=len(scr),
+                                         d=scr[0][2], shape="Ø" if fl.shape == "round" else i18n.tr("lato del quadrato"))
+        if pins:
+            txt += " · " + i18n.tr("{n} fori pin Ø{d:g} prof. {k:g} mm").format(n=len(pins), d=pins[0][2], k=pins[0][3])
+        if rot:
+            txt += "\n" + i18n.tr("Flangia ruotata di 45°: l'apertura della {wg} attraversa la base ed entra a gradino "
+                                  "nella guida quadrata").format(wg=fl.wg)
+        fig.text(0.05, 0.06, txt, fontsize=7.5, va="bottom")

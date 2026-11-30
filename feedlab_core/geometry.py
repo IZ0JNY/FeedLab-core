@@ -728,7 +728,7 @@ def _axial_corrugated(f_ghz, opening_deg, t, kw):
               "opening_deg": opening_deg, "eta_guide_pct": d["eta_pct"], "wall": t}
     notes = [f"efficienza secondo la design guide OE2IGL: {d['eta_pct']:.1f}% (spillover {d['spill_pct']:.1f}%, "
              f"illuminazione {d['illum_pct']:.1f}%)", *des.notes,
-             "usa l'angolo di apertura della parabola, non l'f/D (OE2IGL)",
+             f"progettato per l'angolo di apertura completo della parabola: {opening_deg:.1f}°",
              "simulazione rapida non disponibile (scalini assiali): verifica con openEMS"]
     if not z_f == las:
         notes.append(f"guida d'ingresso portata a {z_f:.2f} mm per contenere lo scalino più profondo")
@@ -786,9 +786,12 @@ def build_rect(f_ghz: float, fD: float, wg: str = "WR-90", wall: float | None = 
     return RectHornGeometry("rect_horn", f_ghz, p, des.notes)
 
 
-def build_diagonal(f_ghz: float, fD: float, wall: float | None = None, **kw) -> RectHornGeometry:
+def build_diagonal(f_ghz: float, fD: float, wall: float | None = None, wg: str | None = None,
+                   **kw) -> RectHornGeometry:
     """Diagonal horn (Love): square pyramidal horn fed by a square guide, field along the diagonal.
-    Overrides: side (aperture side), side_in (input square guide side), axial_length, input_length."""
+    wg: rectangular guide that feeds it (its flange, rotated 45°, becomes the base; the WR aperture through the
+    base steps into the square guide). Overrides: side (aperture side), side_in (input square guide side),
+    axial_length, input_length."""
     lam = wavelength_mm(f_ghz)
     des = horns.diagonal_feedhorn_love(f_ghz, fD)
     t = wall if wall is not None else wall_default(f_ghz)
@@ -798,17 +801,19 @@ def build_diagonal(f_ghz: float, fD: float, wall: float | None = None, **kw) -> 
          "aperture_H": side, "aperture_E": side,
          "axial_length": float(kw.get("axial_length", des.dims_mm["axial_length"])),
          "input_length": float(kw.get("input_length", lam)), "wall": t}
+    if wg:
+        p["wg"] = wg
     notes = list(des.notes)
     if not 0.5 * lam < s_in < 0.707 * lam:
         notes.append("guida quadrata d'ingresso fuori da 0.5-0.707λ: TE10/TE01 sotto taglio o TE11/TM11 propaganti")
     return RectHornGeometry("diagonal_horn", f_ghz, p, notes)
 
 
-def build_rect_kind(kind: str, f_ghz: float, fD: float, wg: str = "WR-90", wall: float | None = None, **kw) -> RectHornGeometry:
+def build_rect_kind(kind: str, f_ghz: float, fD: float, wg: str | None = None, wall: float | None = None, **kw) -> RectHornGeometry:
     """Rectangular or diagonal horn by kind (RECT_KINDS)."""
     if kind == "diagonal_horn":
-        return build_diagonal(f_ghz, fD, wall=wall, **kw)
-    return build_rect(f_ghz, fD, wg, wall=wall, **kw)
+        return build_diagonal(f_ghz, fD, wall=wall, wg=wg, **kw)
+    return build_rect(f_ghz, fD, wg or "WR-90", wall=wall, **kw)
 
 
 def rect_pattern(geo: RectHornGeometry, n: int = 64, n_theta: int = 361):
