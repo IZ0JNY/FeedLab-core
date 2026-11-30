@@ -311,10 +311,10 @@ def assembly_pdf(proj, S) -> bytes:
 
 
 def feed_pdf(proj, geo, work: Path) -> bytes:
-    """Feed drawing (the PDF of the Drawing tab) followed by its simulation pages."""
+    """Feed drawing: the PDF of the Drawing tab (the simulations are a separate document, sims_pdf)."""
     from . import drawing
     path = drawing.drawing_pdf(geo, work / "feed_drawing.pdf", proj["inputs"].get("material") or "", None)
-    return _merge([Path(path).read_bytes(), sims_pdf(proj)])
+    return Path(path).read_bytes()
 
 
 def plate_pdf(S, proj, work: Path) -> bytes | None:
@@ -332,6 +332,15 @@ def plate_step(S, proj, work: Path) -> bytes | None:
     if pl is None:
         return None
     return Path(plate.export_step(pl, work / "plate.step")).read_bytes()
+
+
+def plate_stl(S, proj, work: Path) -> bytes | None:
+    """STL mesh of the λ/4 plate (with its holes), None when no plate is designed."""
+    from . import plate, project
+    pl = project.plate_obj(S, proj["inputs"]["f_ghz"])
+    if pl is None:
+        return None
+    return Path(plate.export_stl(pl, work / "plate.stl")).read_bytes()
 
 
 def data_csv(proj) -> str:

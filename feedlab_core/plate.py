@@ -170,6 +170,12 @@ def export_step(p: MatchingPlate, path):
     return path
 
 
+def export_stl(p: MatchingPlate, path, tol: float = 0.02):
+    import cadquery as cq
+    cq.exporters.export(plate_solid(p), str(path), exportType="STL", tolerance=tol, angularTolerance=0.1)
+    return path
+
+
 def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
     import matplotlib
     matplotlib.use("Agg")
