@@ -1,0 +1,588 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
+"""3D detail of the bolted stack  external waveguide flange | λ/4 plate | feed base.
+
+Shows, in one plotly figure, the three parts as they are assembled (or pulled apart along the axis), cut in
+half through a chosen pair of holes, with the screws, the alignment pins and the THREADS: the tapped holes
+get a real helical thread surface (ISO 60° profile, true pitch) and so do the screw shanks, so it is easy to
+see where every screw is threaded. `hole_check` compares the holes of the three parts position by position.
+
+Coordinates: feed base from z = 0 (face against the plate) up; plate from −T to 0; waveguide flange below.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PITCH, SCREWS, _rot, hole_role
+
+COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#3a9a3a"}
+# colours by role: what fixes feed + plate to the external waveguide (orange threads, steel screws) and what
+# holds the plate on the feed (magenta threads, purple screws, as in the cross-section sketch)
+ROLE_COL = {"flange": {"thread": "#f08c00", "screw": "#56606e", "head": "#353d48", "axis": "#f08c00"},
+            "plate": {"thread": "#e64980", "screw": "#9c36b5", "head": "#5f1f70", "axis": "#9c36b5"},
+            "pin": {"axis": "#2f9e44"}}
+ROLE_LEG = {"flange": ("Filetti feed → guida esterna", "Viti feed → guida esterna"),
+            "plate": ("Filetti piastrina → feed", "Viti piastrina → feed")}
+ROLE_NAME = {"flange": "Foro della flangia", "plate": "Vite piastrina → feed", "pin": "Pin di allineamento"}
+
+
+# ------------------------------------------------------------------ the stack
+@dataclass
+class Screw:
+    name: str                 # thread, e.g. "M3", "4-40 UNC"
+    x: float
+    y: float
+    z_bear: float             # z of the bearing face under the head
+    z_tip: float              # z of the screw end
+    head: str                 # "allen" | "flat"
+    role: str                 # "flange" | "plate"
+    shift: str                # which part it moves with when the view is exploded: "feed" | "guide" | "plate"
+
+
+@dataclass
+class Thread:                 # a tapped hole
+    name: str
+    x: float
+    y: float
+    z0: float
+    z1: float
+    part: str                 # "feed" | "plate" | "guide"
+    role: str = "flange"      # "flange" (feed + plate onto the external waveguide) | "plate" (plate → feed)
+
+
+def guide_thickness(screw: str) -> float:
+    """Thickness drawn for the external waveguide flange (enough for the tapped holes of its screws)."""
+    return round(max(4.0, 1.6 * SCREWS[screw][0]), 1)
+
+
+def guide_holes(wg: str, pol: str, screw: str, tapped: bool) -> list[tuple[float, float, float, str]]:
+    """Holes of the standard waveguide flange: (x, y, diameter, kind) with kind "tap" | "clear" | "dowel",
+    from the flange table (independent of the plate and feed holes, so the check below means something)."""
+    fl = FLANGES[wg]
+    if fl.shape == "square":
+        xy = [(sx * fl.F, sy * fl.E) for sx in (1, -1) for sy in (1, -1)]
+        dw = []
+    else:
+        r = fl.pcd / 2
+        xy = [(r * math.cos(math.radians(a)), r * math.sin(math.radians(a))) for a in (0, 90, 180, 270)]
+        dw = [(r * math.cos(math.radians(a)), r * math.sin(math.radians(a))) for a in (45, 135, 225, 315)]
+    out = []
+    for x, y in xy:
+        x, y = _rot(x, y, pol)
+        out.append((x, y, SCREWS[screw][1] if tapped else (fl.hole or MIL_HOLE), "tap" if tapped else "clear"))
+    for x, y in dw:
+        x, y = _rot(x, y, pol)
+        out.append((x, y, 1.65, "dowel"))
+    return out
+
+
+def stack(plv, gfeed) -> dict:
+    """Parts, screws, tapped holes and pins of the assembly (all in the assembly frame)."""
+    pm = plv.mount
+    fm = getattr(gfeed, "mount", None)
+    T = float(plv.body_t or plv.thickness)
+    tb = float(gfeed.params.get("flange_thickness", 3.0))
+    out = {"T": T, "tb": tb, "screws": [], "threads": [], "pins": [], "guide": None, "pm": pm, "fm": fm}
+    if pm is None or fm is None:
+        return out
+    wg, pol = plv.wg, plv.polarization
+    plate_tap = any(h.kind == "tap" for h in pm.plate_holes if hole_role(h) == "flange")
+    base_tap = fm.base_holes == "tap"
+    feed_side = not plate_tap and not base_tap            # screws from the feed side, threaded in the waveguide flange
+    g_screw = fm.thread if base_tap else fm.screw
+    G = guide_thickness(fm.screw)
+    out["guide"] = {"wg": wg, "pol": pol, "G": G, "screw": fm.screw,
+                    "holes": guide_holes(wg, pol, fm.screw, tapped=feed_side)}
+    zg = -T - G                                           # bottom face of the waveguide flange
+    d = SCREWS[g_screw][0]
+    for h in fm.feed_holes:
+        role = hole_role(h)
+        if role == "flange":
+            if feed_side:
+                bear = tb - (h.cb_depth if h.kind == "cbore_back" else 0.0)
+                tip = -T - min(G - 0.5, max(4.0, 1.5 * d))
+                out["screws"].append(Screw(g_screw, h.x, h.y, bear, tip, "allen", role, "feed"))
+                out["threads"].append(Thread(g_screw, h.x, h.y, zg, -T, "guide"))
+            elif base_tap:
+                out["screws"].append(Screw(g_screw, h.x, h.y, zg, tb - 0.3, "allen", role, "guide"))
+                out["threads"].append(Thread(g_screw, h.x, h.y, 0.0, tb, "feed"))
+            else:                                         # the waveguide screws into the plate
+                out["screws"].append(Screw(g_screw, h.x, h.y, zg, -0.3, "allen", role, "guide"))
+                out["threads"].append(Thread(g_screw, h.x, h.y, -T, 0.0, "plate"))
+        elif role == "plate" and h.kind == "tap":
+            ps = fm.plate_screw or pm.plate_screw
+            ph = next((p for p in pm.plate_holes if abs(p.x - h.x) < 1e-6 and abs(p.y - h.y) < 1e-6), None)
+            tap_len = fm.tap_depth or (h.depth or tb)
+            out["threads"].append(Thread(ps, h.x, h.y, 0.0, min(tap_len, h.depth or tb, tb), "feed", "plate"))
+            if ph is not None:
+                flat = ph.kind == "csk"
+                bear = -T if flat else -T + ph.cb_depth
+                L = fm.screw_len or pm.screw_len
+                tip = bear + L if L else bear + (T - ph.cb_depth) + (fm.engagement or 2 * SCREWS[ps][0])
+                tip = min(tip, (h.depth or tb) - 0.2)
+                out["screws"].append(Screw(ps, h.x, h.y, bear, tip, "flat" if flat else "allen", role, "plate"))
+        elif role == "pin":
+            depth = h.depth or tb
+            z0 = -T - (min(3.0, G - 0.5) if h.kind == "dowel" else 0.0)
+            out["pins"].append((h.x, h.y, h.dia, z0, depth - 0.2))
+    return out
+
+
+# ------------------------------------------------------------------ hole check
+def _desc(h, name: str = "", tap_len: float | None = None) -> str:
+    if h is None:
+        return "—"
+    if h.kind == "tap":
+        return f"{name} filettato" + (" passante" if tap_len is None else f" prof. {tap_len:.1f}")
+    if h.kind in ("dowel", "pin"):
+        return f"Ø{h.dia:g} pin"
+    s = f"Ø{h.dia:g} passante"
+    if h.kind == "csk":
+        s += f", svasatura Ø{h.cb_dia:g}"
+    elif h.cb_dia and h.cb_depth:
+        s += f", lamatura Ø{h.cb_dia:g}"
+    return s
+
+
+def hole_check(plv, gfeed) -> tuple[list[dict], float, list[str]]:
+    """Rows (one per hole position) comparing waveguide flange, plate and feed base; the largest position
+    offset (mm) and the problems found (holes missing in a part, through holes too small for the screw)."""
+    st = stack(plv, gfeed)
+    pm, fm = st["pm"], st["fm"]
+    if pm is None or fm is None:
+        return [], 0.0, []
+    rows, problems, worst = [], [], 0.0
+    guide = st["guide"]["holes"] if st["guide"] else []
+    screws = {(round(s.x, 3), round(s.y, 3)): s for s in st["screws"]}
+
+    def near(lst, x, y, key=lambda h: (h.x, h.y)):
+        best = min(lst, key=lambda h: math.hypot(key(h)[0] - x, key(h)[1] - y), default=None)
+        if best is None:
+            return None, math.inf
+        bx, by = key(best)
+        return best, math.hypot(bx - x, by - y)
+
+    for ph in pm.plate_holes:
+        role = hole_role(ph)
+        fh, df = near(fm.feed_holes, ph.x, ph.y)
+        if df > 0.5:
+            fh = None
+        off = df if fh is not None else math.inf
+        gh = None
+        if role in ("flange", "pin"):
+            gh, dg = near(guide, ph.x, ph.y, key=lambda g: (g[0], g[1]))
+            if dg > 0.5:
+                gh = None
+            else:
+                off = max(off, dg)
+        sc = screws.get((round(ph.x, 3), round(ph.y, 3)))
+        name = sc.name if sc else ""
+        ok = fh is not None and (role == "plate" or gh is not None) and off < 0.01
+        why = ""
+        if fh is None or (role != "plate" and gh is None):
+            why = "manca il foro corrispondente"
+        elif off >= 0.01:
+            why = f"fori spostati di {off:.2f} mm"
+        elif sc is not None:
+            dmaj = SCREWS[sc.name][0]
+            # every through hole the screw crosses must be larger than its thread
+            crossed = [h for h in (ph, fh) if h.kind not in ("tap", "dowel", "pin")]
+            if role == "flange" and gh is not None and gh[3] == "clear":
+                crossed.append(type(ph)(gh[0], gh[1], gh[2], "clear", ""))
+            small = [h.dia for h in crossed if h.dia <= dmaj]
+            if small:
+                ok, why = False, f"foro Ø{min(small):g} troppo piccolo per la vite {sc.name}"
+        if not ok:
+            problems.append(why)
+        worst = max(worst, off if math.isfinite(off) else 0.0)
+        g_txt = "—"
+        if gh is not None:
+            g_txt = (f"{st['guide']['screw']} filettato passante" if gh[3] == "tap" else
+                     f"Ø{gh[2]:g} pin" if gh[3] == "dowel" else f"Ø{gh[2]:g} passante")
+        f_name = (fm.thread if fm.base_holes == "tap" else "") if role == "flange" else (fm.plate_screw or "")
+        f_len = None if (fh is None or fh.depth is None) else (fm.tap_depth or fh.depth)
+        rows.append({"Foro": ROLE_NAME[role], "x (mm)": round(ph.x, 2), "y (mm)": round(ph.y, 2),
+                     "Flangia della guida": g_txt if role != "plate" else "—",
+                     "Piastrina": _desc(ph, fm.screw),
+                     "Base del feed": _desc(fh, f_name, f_len),
+                     "Vite": name or "—",
+                     "Esito": "✓ coincidono" if ok else "⚠ " + why})
+    return rows, worst, problems
+
+
+# ------------------------------------------------------------------ meshes
+class _Acc:
+    """Triangles collected per group (one plotly trace each)."""
+
+    def __init__(self):
+        self.v, self.f, self.n = [], [], 0
+
+    def add(self, v, f):
+        if len(f) == 0:
+            return
+        self.v.append(np.asarray(v, float))
+        self.f.append(np.asarray(f, int) + self.n)
+        self.n += len(v)
+
+    def arrays(self):
+        if not self.v:
+            return None
+        return np.vstack(self.v), np.vstack(self.f)
+
+
+def _grid_faces(nz, nt, wrap):
+    """Quads of an nz × nt vertex grid (row-major), split in triangles; wrap closes the θ seam."""
+    cols = nt if wrap else nt - 1
+    f = []
+    for i in range(nz - 1):
+        for j in range(cols):
+            a, b = i * nt + j, i * nt + (j + 1) % nt
+            c, d = a + nt, b + nt
+            f += [(a, b, d), (a, d, c)]
+    return np.array(f, int).reshape(-1, 3)
+
+
+def _thread_r(theta, z, pitch, r_hi, r_lo, internal):
+    """ISO-like 60° thread: radius between r_lo and r_hi along a helix of the given pitch (right hand)."""
+    u = np.mod(z / pitch - theta / (2 * math.pi), 1.0)
+    tri = 1.0 - np.abs(2 * u - 1.0)
+    s = np.clip((tri - 0.125) / 0.75, 0.0, 1.0)            # flats at crest and root
+    return r_hi - (r_hi - r_lo) * s if internal else r_lo + (r_hi - r_lo) * s
+
+
+def _revolve(acc, cx, cy, z0, z1, rfun, cut, nz, nth=48, solid=True, r_out=None, caps=True):
+    """Surface r = rfun(θ, z) around (cx, cy) between z0 and z1. cut = φ (radians) keeps only the half
+    sin(θ − φ) ≤ 0 and closes it with the section faces in the cut plane: through the axis for a solid,
+    between r and r_out for an annular part (internal thread). cut None: whole surface."""
+    if cut is None:
+        th = np.linspace(0, 2 * math.pi, nth, endpoint=False)
+        wrap = True
+    else:
+        th = np.linspace(cut - math.pi, cut, nth // 2 + 1)
+        wrap = False
+    zz = np.linspace(z0, z1, max(nz, 2))
+    Z, TH = np.meshgrid(zz, th, indexing="ij")
+    R = rfun(TH, Z)
+    V = np.stack([cx + R * np.cos(TH), cy + R * np.sin(TH), Z], -1).reshape(-1, 3)
+    acc.add(V, _grid_faces(len(zz), len(th), wrap))
+    nt = len(th)
+    if cut is not None:                                    # section faces in the cut plane
+        for j in (0, nt - 1):
+            r_in = R[:, j]
+            ang = th[j]
+            if solid:
+                continue
+            ro = np.full_like(r_in, r_out)
+            P = np.concatenate([np.stack([cx + r_in * math.cos(ang), cy + r_in * math.sin(ang), zz], -1),
+                                np.stack([cx + ro * math.cos(ang), cy + ro * math.sin(ang), zz], -1)])
+            n = len(zz)
+            acc.add(P, np.array([(i, i + 1, n + i + 1) for i in range(n - 1)] + [(i, n + i + 1, n + i) for i in range(n - 1)]))
+        if solid:                                          # strip across the axis: left edge to right edge
+            rl, rr = R[:, 0], R[:, -1]
+            P = np.concatenate([np.stack([cx + rl * math.cos(th[0]), cy + rl * math.sin(th[0]), zz], -1),
+                                np.stack([cx + rr * math.cos(th[-1]), cy + rr * math.sin(th[-1]), zz], -1)])
+            n = len(zz)
+            acc.add(P, np.array([(i, i + 1, n + i + 1) for i in range(n - 1)] + [(i, n + i + 1, n + i) for i in range(n - 1)]))
+    if solid and caps:                                     # end discs (fans from the axis)
+        for k in (0, len(zz) - 1):
+            ring = np.stack([cx + R[k] * np.cos(th), cy + R[k] * np.sin(th), np.full(nt, zz[k])], -1)
+            P = np.vstack([[cx, cy, zz[k]], ring])
+            m = nt if wrap else nt - 1
+            acc.add(P, np.array([(0, 1 + j, 1 + (j + 1) % nt) for j in range(m)]))
+
+
+def _clip(pts, cut):
+    """Part of a convex polygon on the visible side of the cut plane (through the z axis)."""
+    if cut is None:
+        return pts
+    n = np.array([-math.sin(cut), math.cos(cut)])
+    out = []
+    for i in range(len(pts)):
+        a, b = pts[i], pts[(i + 1) % len(pts)]
+        da, db = float(n @ a), float(n @ b)
+        if da <= 0:
+            out.append(a)
+        if (da < 0 < db) or (db < 0 < da):
+            out.append(a + (b - a) * da / (da - db))
+    return np.array(out)
+
+
+def _polygon(acc, pts, z, cut=None):
+    """Flat convex polygon (fan) at height z, clipped by the cut plane."""
+    pts = _clip(np.asarray(pts, float), cut)
+    if len(pts) < 3:
+        return
+    c = np.mean(pts, axis=0)
+    P = np.vstack([[c[0], c[1], z], np.column_stack([pts, np.full(len(pts), z)])])
+    n = len(pts)
+    acc.add(P, np.array([(0, 1 + j, 1 + (j + 1) % n) for j in range(n)]))
+
+
+def _thread_dims(name):
+    d = SCREWS[name][0]
+    p = PITCH.get(name, 0.5)
+    return d / 2, d / 2 - 0.6134 * p, d / 2 - 0.5413 * p, p   # major, external minor, internal minor, pitch
+
+
+def _screw_mesh(sh, hd, sk, s: Screw, cut, dz):
+    r_maj, r_min, _, p = _thread_dims(s.name)
+    up = s.z_tip > s.z_bear                                # shank goes up from the head
+    z0, z1 = sorted((s.z_bear, s.z_tip))
+    nz = int(abs(z1 - z0) / p * 10) + 2
+    _revolve(sh, s.x, s.y, z0 + dz, z1 + dz, lambda th, z: _thread_r(th, z - dz, p, r_maj, r_min, False),
+             cut, nz, 40)
+    sgn = -1 if up else 1                                  # the head is on the other side of the bearing face
+    if s.head == "flat":
+        dk, k, _ = CSK.get(s.name, (2 * r_maj * 1.9, r_maj, 90))
+        zb, zt = s.z_bear, s.z_bear - sgn * k              # z_bear = surface of the countersink (head top)
+        lo, hi = sorted((zb, zt))
+        top = zb
+        _revolve(hd, s.x, s.y, lo + dz, hi + dz,
+                 lambda th, z: r_maj + (dk / 2 - r_maj) * (1 - np.abs(z - dz - top) / k) + 0 * th, cut, 6, 40)
+        face = top
+        w, a = 0.5 * dk, 0.12 * dk
+        for ang in (0.0, math.pi / 2):                     # Phillips cross
+            ca, sa = math.cos(ang), math.sin(ang)
+            pts = np.array([(-w / 2, -a / 2), (w / 2, -a / 2), (w / 2, a / 2), (-w / 2, a / 2)])
+            pts = np.column_stack([s.x + pts[:, 0] * ca - pts[:, 1] * sa, s.y + pts[:, 0] * sa + pts[:, 1] * ca])
+            _polygon(sk, pts, face + dz + sgn * 0.02, cut)
+        return
+    dh, kh = HEADS.get(s.name, (1.7 * 2 * r_maj, 2 * r_maj))
+    zf = s.z_bear + sgn * kh                               # free face of the head
+    lo, hi = sorted((s.z_bear, zf))
+    _revolve(hd, s.x, s.y, lo + dz, hi + dz, lambda th, z: dh / 2 + 0 * th, cut, 2, 40)
+    sw = 0.8 * 2 * r_maj / math.sqrt(3)                    # hex socket (across flats ≈ 0.8 d)
+    hexa = np.array([(s.x + sw * math.cos(math.pi / 6 + k * math.pi / 3), s.y + sw * math.sin(math.pi / 6 + k * math.pi / 3))
+                     for k in range(6)])
+    _polygon(sk, hexa, zf + dz + sgn * 0.02, cut)
+
+
+def _ang(x, y, a):
+    """Angle of (x, y) measured counter-clockwise from a, in [0, 2π)."""
+    return (math.atan2(y, x) - a) % (2 * math.pi)
+
+
+def _wall(cut, x, y):
+    """Local cut plane (φ for _revolve) of an item lying on a wall of the removed wedge, else None.
+    cut = (a, b): the wedge a < θ < b (counter-clockwise) is removed."""
+    if cut is None or math.hypot(x, y) < 1e-9:
+        return None
+    a, b = cut
+    da = _ang(x, y, a)
+    if min(da, 2 * math.pi - da) < 1e-6:
+        return a                                           # removed side: towards increasing angle
+    db = _ang(x, y, b)
+    if min(db, 2 * math.pi - db) < 1e-6:
+        return b + math.pi                                 # removed side: towards decreasing angle
+    return None
+
+
+def _keep(cut, x, y, r=0.0):
+    """True when an item at (x, y) is outside the removed wedge (or on one of its walls)."""
+    if cut is None or _wall(cut, x, y) is not None:
+        return True
+    a, b = cut
+    return not (0 < _ang(x, y, a) < (b - a) % (2 * math.pi))
+
+
+# ------------------------------------------------------------------ CAD parts (OpenCascade)
+def _wedge(cq, cut, R, z0, h):
+    """Prism removing the wedge a < θ < b around the z axis."""
+    a, b = cut
+    if b <= a:
+        b += 2 * math.pi
+    pts = [(0.0, 0.0)] + [(4 * R * math.cos(t), 4 * R * math.sin(t)) for t in np.linspace(a, b, 24)]
+    return cq.Workplane("XY").workplane(offset=z0).polyline(pts).close().extrude(h)
+
+
+def _parts(plv, gfeed, cut, above, tol):
+    """Meshes of feed base, plate and waveguide flange (tapped holes opened to the major diameter: the
+    thread is drawn as its own surface)."""
+    import cadquery as cq
+
+    from . import cad, plate as plate_mod
+    from .waveguide import RECT_WG
+    s = stack(plv, gfeed)
+    T, tb = s["T"], s["tb"]
+    R = max(plv.outer, 2 * float(getattr(gfeed, "outer_radius", 0) or 30.0)) + 20.0
+    # only the base and the first millimetres of the horn, no wider than the base (a corrugated horn's big
+    # flanges or chokes would otherwise hide the detail)
+    w = max(plv.outer, float(gfeed.params.get("flange_diam") or 0.0), float(gfeed.params.get("base_square") or 0.0)) + 2.0
+    feed = cad.solid(gfeed).intersect(cq.Workplane("XY").workplane(offset=-1.0).rect(w, w).extrude(tb + above + 1.0))
+    pl = plate_mod.plate_solid(plv).translate((0, 0, -T))
+    gd = None
+    if s["guide"]:
+        g = s["guide"]
+        fl = FLANGES[g["wg"]]
+        G = g["G"]
+        w = RECT_WG[g["wg"]]
+        a, b = (w.a_mm, w.b_mm) if g["pol"] == "V" else (w.b_mm, w.a_mm)
+        wall = max(1.0, 0.1 * w.a_mm)
+        z0 = -T - G
+        gd = (cq.Workplane("XY").workplane(offset=z0).circle(fl.A / 2) if fl.shape == "round" else
+              cq.Workplane("XY").workplane(offset=z0).rect(fl.A, fl.A)).extrude(G)
+        tube = cq.Workplane("XY").workplane(offset=z0 - 0.5 * w.a_mm).rect(a + 2 * wall, b + 2 * wall).extrude(0.5 * w.a_mm)
+        gd = gd.union(tube).cut(cq.Workplane("XY").workplane(offset=z0 - w.a_mm - 1).rect(a, b).extrude(w.a_mm + G + 2))
+        for x, y, dia, kind in g["holes"]:
+            dd = 2 * _thread_dims(g["screw"])[0] if kind == "tap" else dia
+            gd = gd.cut(cq.Workplane("XY").workplane(offset=z0 - 0.1).center(x, y).circle(dd / 2)
+                        .extrude(G + 0.2 if kind != "dowel" else 3.1))
+    for th in s["threads"]:                                # open the tapped holes to the major diameter
+        r = _thread_dims(th.name)[0]
+        cyl = cq.Workplane("XY").workplane(offset=th.z0 - 0.01).center(th.x, th.y).circle(r).extrude(th.z1 - th.z0 + 0.02)
+        if th.part == "feed":
+            feed = feed.cut(cyl)
+        elif th.part == "plate":
+            pl = pl.cut(cyl)
+        elif gd is not None:
+            gd = gd.cut(cyl)
+    out = {}
+    for key, body in (("feed", feed), ("plate", pl), ("guide", gd)):
+        if body is None:
+            continue
+        if cut is not None:
+            body = body.cut(_wedge(cq, cut, R, -T - 60.0, tb + above + 140.0))
+        v, f = body.val().tessellate(tol, 0.2)
+        out[key] = (np.array([(p.x, p.y, p.z) for p in v]), np.array(f, dtype=int))
+    return out
+
+
+def parts_mesh(plv, gfeed, cut=None, above=3.0, tol=None):
+    from .cad import _memo
+    tol = tol or max(0.02, min(0.08, plv.outer / 600))
+    return _memo("asm", lambda o, c, a, t: _parts(o[0], o[1], c, a, t), (plv, gfeed), cut, above, tol)
+
+
+# ------------------------------------------------------------------ figure
+CUT_AWAY = "Spaccato: fori della flangia + viti piastrina → feed o pin"
+CUT_FLANGE = "Sezione attraverso i fori della flangia"
+CUT_OTHER = "Sezione attraverso le viti piastrina → feed o i pin"
+
+
+def cut_angles(plv) -> dict:
+    """Cuts offered, label → removed wedge (a, b). The same three labels for every scheme (the widget keeps its
+    choice): a cut-away through a flange hole and a plate → feed screw (or a pin) at the same time, and half
+    sections through each kind of hole; a cut that does not exist for the scheme falls back to another one."""
+    m = plv.mount
+    pol = (math.pi / 2, 3 * math.pi / 2)
+    if m is None:
+        return {CUT_AWAY: pol, CUT_FLANGE: pol, CUT_OTHER: pol}
+    ang = {}
+    for role in ("flange", "plate", "pin"):
+        hs = [math.atan2(h.y, h.x) for h in m.plate_holes if hole_role(h) == role]
+        if hs:
+            ang[role] = hs
+    half = {r: (v[0], v[0] + math.pi) for r, v in ang.items()}
+    flange = half.get("flange", pol)
+    other = half.get("plate") or half.get("pin") or flange
+    away = None
+    if "flange" in ang:
+        a = ang["flange"][0]
+        # second wall: a screw/pin 80°…180° further on, so that the opening is wide enough to look in
+        opts = sorted(((t - a) % (2 * math.pi), t) for t in ang.get("plate", []) + ang.get("pin", []))
+        ok = [t for d, t in opts if math.radians(80) <= d <= math.pi + 1e-9]
+        if ok:
+            away = (a, ok[0])
+    return {CUT_AWAY: away or flange, CUT_FLANGE: flange, CUT_OTHER: other}
+
+
+def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guide: bool = True,
+                 explode: float = 0.0, height: int = 620, feed_color: str | None = None, below: bool = False):
+    import plotly.graph_objects as go
+
+    s = stack(plv, gfeed)
+    T = s["T"]
+    parts = parts_mesh(plv, gfeed, cut)
+    dz = {"feed": 0.0, "plate": -explode, "guide": -2.6 * explode}
+    fig = go.Figure()
+    light = dict(ambient=0.5, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
+    eye = _eye(cut)
+    if below:                                              # from the waveguide side: counterbores of the plate
+        eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3)
+    lpos = dict(x=1e4 * eye["x"], y=1e4 * eye["y"], z=1e4 * (eye["z"] + 0.8))     # light from the viewer, above
+    names = {"feed": "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
+    for key in ("feed", "plate", "guide"):
+        if key not in parts or (key == "guide" and not guide):
+            continue
+        v, f = parts[key]
+        col = feed_color if (key == "feed" and feed_color) else COL[key]
+        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2] + dz[key], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
+                                flatshading=True, lighting=light, lightposition=lpos, name=names[key], showlegend=True, hoverinfo="name"))
+    thr = {"flange": _Acc(), "plate": _Acc()}
+    sh = {"flange": _Acc(), "plate": _Acc()}
+    hd = {"flange": _Acc(), "plate": _Acc()}
+    sk, pins = _Acc(), _Acc()
+    for t in s["threads"]:
+        if t.part == "guide" and not guide:
+            continue
+        if not _keep(cut, t.x, t.y, 0):
+            continue
+        r_maj, _, r_in, p = _thread_dims(t.name)
+        c = _wall(cut, t.x, t.y)
+        o = dz[t.part]
+        _revolve(thr[t.role], t.x, t.y, t.z0 + o, t.z1 + o, lambda th, z, o=o: _thread_r(th, z - o, p, r_maj, r_in, True),
+                 c, int((t.z1 - t.z0) / p * 10) + 2, 40, solid=False, r_out=r_maj)
+    if screws:
+        for sc in s["screws"]:
+            if not _keep(cut, sc.x, sc.y, 0):
+                continue
+            c = _wall(cut, sc.x, sc.y)
+            o = {"feed": explode * 1.2, "guide": -3.8 * explode, "plate": -1.6 * explode}[sc.shift]
+            _screw_mesh(sh[sc.role], hd[sc.role], sk, sc, c, o)
+        for x, y, d, z0, z1 in s["pins"]:
+            if not _keep(cut, x, y, 0):
+                continue
+            c = _wall(cut, x, y)
+            _revolve(pins, x, y, z0 - explode, z1 - explode * 0.5, lambda th, z, d=d: d / 2 - 0.01 + 0 * th, c, 2, 32)
+    groups = []
+    for role in ("flange", "plate"):
+        groups += [(thr[role], ROLE_COL[role]["thread"], ROLE_LEG[role][0], role),
+                   (sh[role], ROLE_COL[role]["screw"], ROLE_LEG[role][1], role),
+                   (hd[role], ROLE_COL[role]["head"], ROLE_LEG[role][1], role + "_h")]
+    groups += [(sk, COL["socket"], None, None), (pins, COL["pin"], "Pin", None)]
+    shown = set()
+    for acc, col, name, grp in groups:
+        a = acc.arrays()
+        if a is None:
+            continue
+        v, f = a
+        leg = name is not None and name not in shown           # heads share the legend entry of their screws
+        shown.add(name)
+        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
+                                flatshading=True, lighting=light, lightposition=lpos, name=name or "", showlegend=leg,
+                                legendgroup=name or "", hoverinfo="skip" if name is None else "name"))
+    # hole axes: dashed lines through the whole stack, one per hole position of the plate
+    if s["pm"] is not None:
+        top = s["tb"] + 6.0 + (explode * 1.2 if screws else 0)
+        bot = -T - (s["guide"]["G"] if s["guide"] else 0) - 3.8 * explode - 6.0
+        first = True
+        for role in ("flange", "plate", "pin"):
+            xs, ys, zs = [], [], []
+            for h in s["pm"].plate_holes:
+                if hole_role(h) != role or not _keep(cut, h.x, h.y, 0):
+                    continue
+                xs += [h.x, h.x, None]
+                ys += [h.y, h.y, None]
+                zs += [bot, top, None]
+            if xs:
+                fig.add_trace(go.Scatter3d(x=xs, y=ys, z=zs, mode="lines", hoverinfo="skip", name="Assi dei fori",
+                                           legendgroup="axes", showlegend=first,
+                                           line=dict(color=ROLE_COL[role]["axis"], width=3, dash="dash")))
+                first = False
+    fig.update_layout(height=height, margin=dict(l=0, r=0, t=30, b=0),
+                      legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0, font=dict(size=11)),
+                      scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
+                                 camera=dict(eye=eye)))
+    return fig
+
+
+def _eye(cut):
+    """Camera looking into the removed wedge (along its bisector), a little from above."""
+    if cut is None:
+        return dict(x=1.3, y=-1.3, z=0.75)
+    a, b = cut
+    mid = a + ((b - a) % (2 * math.pi)) / 2
+    return dict(x=1.5 * math.cos(mid), y=1.5 * math.sin(mid), z=0.6)
