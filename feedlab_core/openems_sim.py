@@ -72,6 +72,8 @@ class DeepConfig:
     grading: float = 1.4                  # max ratio of neighbouring cells from the feed mesh to the air mesh
     min_cell_frac: float = 0.2            # merge mesh lines closer than this x feed cell (a tiny cell shrinks
                                           # the time step); 0.2 cell at 100 c/λ = λ/500, 0 = exact lines
+    plate: dict = field(default_factory=dict)   # λ/4 matching plate + WR input guide (plate_payload); empty = the
+                                          # feed alone, fed by its circular guide (TE11 port)
     openems_root: str = ""                # filled in by openems_local when known
     label: str = ""
 
@@ -93,6 +95,25 @@ def geometry_payload(geo: FeedGeometry) -> dict:
                                                                        for k, v in geo.params.items()},
             "polys": polys, "r_input": float(geo.r_input), "z_aperture": float(geo.z_aperture),
             "outer_radius": float(geo.outer_radius), "r_aperture": float(geo.r_aperture)}
+
+
+def plate_payload(p) -> dict:
+    """The λ/4 matching plate (feedlab.plate.MatchingPlate) and its WR guide, for the openEMS model of the whole
+    stack WR | plate | feed. In the model the WR broad wall runs along y, so TE10 is polarised along x like the
+    feed's TE11 (same symmetry walls); the real orientation (V/H) only rotates the whole stack."""
+    from .waveguide import RECT_WG
+    w = RECT_WG[p.wg]
+    # body_t is rounded to 0.01 mm: a plate without pocket can come out a hair thinner than its λ/4 thickness
+    return {"wg": p.wg, "wr_a": float(w.a_mm), "wr_b": float(w.b_mm), "a": float(p.a), "b": float(p.b),
+            "corner_r": float(p.corner_r), "thickness": float(p.thickness),
+            "body_t": float(p.body_t) if (p.body_t or 0) > p.thickness + 0.01 else float(p.thickness),
+            "circ_diam": float(p.circ_diam), "outer": float(p.outer), "shape": p.shape}
+
+
+def plate_guide_len(pl: dict, lam0: float, r_in: float) -> float:
+    """Length of the WR guide behind the plate, up to the back PML: room for the port and for the evanescent
+    modes of the plate step to die out."""
+    return max(1.25 * lam0, 3 * r_in, 1.5 * float(pl["wr_a"]))
 
 
 CELL_PRESETS = [12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150]
@@ -130,6 +151,11 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
     res_air = lam_min / air if 0 < air < c.cells_per_lambda else res
     pad = c.pad_lambda * lam0 + 10 * res_air
     z_back = -max(lam0, 3 * geo.r_input)
+    pl = c.plate or {}
+    t_pl = float(pl.get("body_t") or 0.0) if pl else 0.0
+    r_max = max(geo.outer_radius, 0.5 * float(pl.get("outer") or 0.0)) if pl else geo.outer_radius
+    if pl:
+        z_back = -t_pl - plate_guide_len(pl, lam0, geo.r_input)
     # fine through the feed, graded (1.4) to the air cell, air cells to the PML
     import math as _m
     gr = float(c.grading or 1.4)
@@ -137,8 +163,8 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
     grade_len = res * sum(gr ** k for k in range(int(n_grade)))
     def _n(fine_len, air_len):
         return fine_len / res + 2 * n_grade + max(0.0, air_len - 2 * grade_len) / res_air + 16
-    nxy = _n(2 * geo.outer_radius, 2 * pad)
-    nz = _n(geo.z_aperture, pad - z_back)
+    nxy = _n(2 * r_max, 2 * pad)
+    nz = _n(geo.z_aperture + t_pl, pad - z_back - t_pl)
     cells = nxy * nxy * nz / int(c.symmetry or 1)
     # Courant step of a uniform mesh, and the ~ pulse length + ringing: empirical 8-30k steps for feeds
     dt = res * 1e-3 / (C0 * 3 ** 0.5)
@@ -292,8 +318,22 @@ def build(sim_path):
     # wall of the input guide that runs into the back PML: at least two cells thick, with its own mesh lines
     # (a fixed 0.5 mm wall fell between the lines at 10 GHz, 1.3 mm cells, and the guide was open)
     w_in = max(1.0, 2.0 * res)
-    xy = sorted(set([-R_MAX - pad, R_MAX + pad, 0.0, -R_IN, R_IN, -(R_IN + w_in), R_IN + w_in]
-                    + [s * float(r) for p in POLYS for r in p[0] for s in (1, -1)]))
+    # optional λ/4 matching plate (z from -T_PL to 0, feed base at z = 0) and WR guide behind it (z < -T_PL):
+    # broad wall along y, so TE10 is polarised along x like the feed's TE11
+    PL = C.get("plate") or {}
+    xy_pl, z_pl = [], []
+    if PL:
+        T_PL, T_AP = float(PL["body_t"]), float(PL["thickness"])
+        WA, WB = float(PL["wr_a"]), float(PL["wr_b"])
+        z_back = -T_PL - max(1.25 * lam0, 3 * R_IN, 1.5 * WA)
+        R_MAX = max(R_MAX, 0.5 * float(PL["outer"]))
+        xy_pl = [0.5 * WA, 0.5 * WB, 0.5 * WA + w_in, 0.5 * WB + w_in, 0.5 * float(PL["a"]), 0.5 * float(PL["b"]),
+                 0.5 * float(PL["outer"])] + ([0.5 * float(PL["circ_diam"])] if T_PL - T_AP > 1e-6 else [])
+        z_pl = [-T_PL, -(T_PL - T_AP)]
+    xy = sorted(set([-R_MAX - pad, R_MAX + pad, 0.0]
+                    + ([] if PL else [-R_IN, R_IN, -(R_IN + w_in), R_IN + w_in])
+                    + [s * float(r) for p in POLYS for r in p[0] for s in (1, -1)]
+                    + [s * v for v in xy_pl for s in (1, -1)]))
     dmin = float(C.get("min_cell_frac") or 0.0) * res
 
     def merge(lines, keep=()):
@@ -330,28 +370,63 @@ def build(sim_path):
 
     m_f = 2 * res
     GR = float(C.get("grading") or 1.4)
-    half = graded([v for v in xy if v >= 0], 0.0, R_MAX + m_f, (0.0, R_MAX + pad), keep=(0.0, R_IN))
+    half = graded([v for v in xy if v >= 0], 0.0, R_MAX + m_f, (0.0, R_MAX + pad),
+                  keep=(0.0,) + ((0.5 * WA, 0.5 * WB) if PL else (R_IN,)))
     full = sorted(set([-v for v in half] + list(half)))       # mirror of the half mesh: identical cells either way
     mesh.SetLines("x", half if SYM else full)
     mesh.SetLines("y", half if SYM_Y else full)
-    zg = sorted(set([float(z) for p in POLYS for z in p[1]]))
+    zg = sorted(set([float(z) for p in POLYS for z in p[1]] + z_pl))
     zl = graded(zg + [z_back, Z_AP + pad], min(zg) - m_f, Z_AP + m_f, (z_back, Z_AP + pad), keep=(z_back,))
     mesh.SetLines("z", zl)
     x_lines, y_lines, z_lines = mesh.GetLines("x"), mesh.GetLines("y"), mesh.GetLines("z")
 
     metal = CSX.AddMetal("feed")
-    metal.AddRotPoly(points=np.array([[R_IN + w_in, R_IN + w_in, R_IN, R_IN], [z_back, 0.0, 0.0, z_back]]),
-                     norm_dir="x", elevation=0, rot_axis="z", angle=[0, 2 * np.pi], priority=10)
+    if PL:
+        # plate body (outline of the WR flange), WR walls, then the guide, the λ/4 aperture (b along x, a along
+        # y, rounded corners) and the feed-side pocket of a thicker plate cut out with air of higher priority
+        cut = CSX.AddMaterial("cut", epsilon=1.0)
+        ho = 0.5 * float(PL["outer"])
+        if PL.get("shape") == "round":
+            metal.AddCylinder([0, 0, -T_PL], [0, 0, 0], ho, priority=10)
+        else:
+            metal.AddBox([-ho, -ho, -T_PL], [ho, ho, 0], priority=10)
+        metal.AddBox([-(0.5 * WB + w_in), -(0.5 * WA + w_in), z_back], [0.5 * WB + w_in, 0.5 * WA + w_in, -T_PL],
+                     priority=10)
+        cut.AddBox([-0.5 * WB, -0.5 * WA, z_back], [0.5 * WB, 0.5 * WA, -T_PL], priority=20)
+        hx, hy = 0.5 * float(PL["b"]), 0.5 * float(PL["a"])
+        rc = min(float(PL.get("corner_r") or 0.0), 0.99 * hx, 0.99 * hy)
+        pts = []                                            # rounded rectangle, 9 points per corner arc
+        for sx, sy, a0 in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+            for k in range(9 if rc > 0 else 1):
+                ang = np.radians(a0 + 90.0 * k / 8)
+                pts.append((sx * (hx - rc) + rc * np.cos(ang), sy * (hy - rc) + rc * np.sin(ang)))
+        cut.AddLinPoly(points=np.array(pts).T, norm_dir="z", elevation=-T_PL, length=T_AP, priority=20)
+        if T_PL - T_AP > 1e-6:
+            cut.AddCylinder([0, 0, -(T_PL - T_AP)], [0, 0, 0], 0.5 * float(PL["circ_diam"]), priority=20)
+    else:
+        metal.AddRotPoly(points=np.array([[R_IN + w_in, R_IN + w_in, R_IN, R_IN], [z_back, 0.0, 0.0, z_back]]),
+                         norm_dir="x", elevation=0, rot_axis="z", angle=[0, 2 * np.pi], priority=10)
     for p in POLYS:
         metal.AddRotPoly(points=np.array(p), norm_dir="x", elevation=0, rot_axis="z",
                          angle=[0, 2 * np.pi], priority=10)
 
-    start = [0.0 if SYM else -R_IN, 0.0 if SYM_Y else -R_IN, z_lines[10]]
-    stop = [R_IN, R_IN, z_lines[10] + 0.25 * lam0]
-    # quarter model: the port box is the x, y >= 0 quarter, so the TE11 profile must be referred to the axis
-    # (default origin is the box centre, which would put the mode off-axis)
-    port = FDTD.AddCircWaveGuidePort(0, start, stop, "z", R_IN * unit, C["port_mode"], 0, 1,
-                                     **({"local_origin": [0.0, 0.0, start[2]]} if SYM else {}))
+    if PL:
+        # WR port: openEMS puts the port's 'a' along x and 'b' along y, so the WR TE10 polarised along x (broad
+        # wall WA along y) is the port's TE01 with a = WB, b = WA. The mode is referred to the corner of the whole
+        # guide, also when the half/quarter model only meshes part of it
+        start = [0.0 if SYM else -0.5 * WB, 0.0 if SYM_Y else -0.5 * WA, z_lines[10]]
+        stop = [0.5 * WB, 0.5 * WA, z_lines[10] + 0.25 * lam0]
+        if stop[2] > -T_PL - 0.05 * lam0:
+            raise RuntimeError("WR guide too short for the port (z %.2f > %.2f mm)" % (stop[2], -T_PL))
+        port = FDTD.AddRectWaveGuidePort(0, start, stop, "z", WB * unit, WA * unit, "TE01", 1,
+                                         local_origin=[-0.5 * WB, -0.5 * WA, start[2]])
+    else:
+        start = [0.0 if SYM else -R_IN, 0.0 if SYM_Y else -R_IN, z_lines[10]]
+        stop = [R_IN, R_IN, z_lines[10] + 0.25 * lam0]
+        # quarter model: the port box is the x, y >= 0 quarter, so the TE11 profile must be referred to the axis
+        # (default origin is the box centre, which would put the mode off-axis)
+        port = FDTD.AddCircWaveGuidePort(0, start, stop, "z", R_IN * unit, C["port_mode"], 0, 1,
+                                         **({"local_origin": [0.0, 0.0, start[2]]} if SYM else {}))
 
     nf_start = [x_lines[0] if SYM else x_lines[10], y_lines[0] if SYM_Y else y_lines[10], z_lines[10]]
     nf_stop = [x_lines[-11], y_lines[-11], z_lines[-11]]
