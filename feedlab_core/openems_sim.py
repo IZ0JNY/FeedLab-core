@@ -107,13 +107,18 @@ def plate_payload(p) -> dict:
     return {"wg": p.wg, "wr_a": float(w.a_mm), "wr_b": float(w.b_mm), "a": float(p.a), "b": float(p.b),
             "corner_r": float(p.corner_r), "thickness": float(p.thickness),
             "body_t": float(p.body_t) if (p.body_t or 0) > p.thickness + 0.01 else float(p.thickness),
-            "circ_diam": float(p.circ_diam), "outer": float(p.outer), "shape": p.shape}
+            "circ_diam": float(p.circ_diam), "outer": float(p.outer), "shape": p.shape,
+            "flange_t": WR_FLANGE_T}
+
+
+WR_FLANGE_T = 5.0       # mm, flange of the WR guide behind the plate (same outline as the plate): it closes the
+                        # plate's aperture, which is wider than the bare guide, so nothing leaks backwards
 
 
 def plate_guide_len(pl: dict, lam0: float, r_in: float) -> float:
     """Length of the WR guide behind the plate, up to the back PML: room for the port and for the evanescent
     modes of the plate step to die out."""
-    return max(1.25 * lam0, 3 * r_in, 1.5 * float(pl["wr_a"]))
+    return float(pl.get("flange_t") or WR_FLANGE_T) + max(1.25 * lam0, 3 * r_in, 1.5 * float(pl["wr_a"]))
 
 
 CELL_PRESETS = [12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150]
@@ -325,11 +330,12 @@ def build(sim_path):
     if PL:
         T_PL, T_AP = float(PL["body_t"]), float(PL["thickness"])
         WA, WB = float(PL["wr_a"]), float(PL["wr_b"])
-        z_back = -T_PL - max(1.25 * lam0, 3 * R_IN, 1.5 * WA)
+        FL_T = float(PL.get("flange_t") or 5.0)
+        z_back = -T_PL - FL_T - max(1.25 * lam0, 3 * R_IN, 1.5 * WA)
         R_MAX = max(R_MAX, 0.5 * float(PL["outer"]))
         xy_pl = [0.5 * WA, 0.5 * WB, 0.5 * WA + w_in, 0.5 * WB + w_in, 0.5 * float(PL["a"]), 0.5 * float(PL["b"]),
                  0.5 * float(PL["outer"])] + ([0.5 * float(PL["circ_diam"])] if T_PL - T_AP > 1e-6 else [])
-        z_pl = [-T_PL, -(T_PL - T_AP)]
+        z_pl = [-T_PL, -(T_PL - T_AP), -T_PL - FL_T]
     xy = sorted(set([-R_MAX - pad, R_MAX + pad, 0.0]
                     + ([] if PL else [-R_IN, R_IN, -(R_IN + w_in), R_IN + w_in])
                     + [s * float(r) for p in POLYS for r in p[0] for s in (1, -1)]
@@ -382,14 +388,15 @@ def build(sim_path):
 
     metal = CSX.AddMetal("feed")
     if PL:
-        # plate body (outline of the WR flange), WR walls, then the guide, the λ/4 aperture (b along x, a along
-        # y, rounded corners) and the feed-side pocket of a thicker plate cut out with air of higher priority
+        # plate body and the WR flange behind it (outline of the WR flange), WR walls, then the guide, the λ/4
+        # aperture (b along x, a along y, rounded corners) and the feed-side pocket of a thicker plate cut out
+        # with air of higher priority
         cut = CSX.AddMaterial("cut", epsilon=1.0)
         ho = 0.5 * float(PL["outer"])
         if PL.get("shape") == "round":
-            metal.AddCylinder([0, 0, -T_PL], [0, 0, 0], ho, priority=10)
+            metal.AddCylinder([0, 0, -T_PL - FL_T], [0, 0, 0], ho, priority=10)
         else:
-            metal.AddBox([-ho, -ho, -T_PL], [ho, ho, 0], priority=10)
+            metal.AddBox([-ho, -ho, -T_PL - FL_T], [ho, ho, 0], priority=10)
         metal.AddBox([-(0.5 * WB + w_in), -(0.5 * WA + w_in), z_back], [0.5 * WB + w_in, 0.5 * WA + w_in, -T_PL],
                      priority=10)
         cut.AddBox([-0.5 * WB, -0.5 * WA, z_back], [0.5 * WB, 0.5 * WA, -T_PL], priority=20)
@@ -416,7 +423,7 @@ def build(sim_path):
         # guide, also when the half/quarter model only meshes part of it
         start = [0.0 if SYM else -0.5 * WB, 0.0 if SYM_Y else -0.5 * WA, z_lines[10]]
         stop = [0.5 * WB, 0.5 * WA, z_lines[10] + 0.25 * lam0]
-        if stop[2] > -T_PL - 0.05 * lam0:
+        if stop[2] > -T_PL - FL_T - 0.05 * lam0:
             raise RuntimeError("WR guide too short for the port (z %.2f > %.2f mm)" % (stop[2], -T_PL))
         port = FDTD.AddRectWaveGuidePort(0, start, stop, "z", WB * unit, WA * unit, "TE01", 1,
                                          local_origin=[-0.5 * WB, -0.5 * WA, start[2]])
