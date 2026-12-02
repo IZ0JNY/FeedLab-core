@@ -1295,6 +1295,7 @@ ENTRIES = [
     ("Il feed a simmetria circolare irradia la polarizzazione lineare imposta dall'orientamento della guida WR: il campo E è parallelo al lato corto 'b'. Metodo: design guide OE2IGL (openEMS), ottimizzazione HB9PZK.", "The circularly symmetric feed radiates the linear polarisation set by the orientation of the WR guide: the E field is parallel to the short side 'b'. Method: OE2IGL design guide (openEMS), HB9PZK optimisation."),
     ("La tromba rettangolare si collega direttamente alla guida WR: piastrina non necessaria.", 'The rectangular horn connects directly to the WR guide: no plate needed.'),
     ('Guida rettangolare', 'Rectangular waveguide'),
+    ("Guida d'onda", 'Waveguide'),
     ('Guida circolare', 'Circular waveguide'),
     ('guida circolare', 'circular waveguide'),
     ('Verticale', 'Vertical'),
