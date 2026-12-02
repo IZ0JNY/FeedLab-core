@@ -503,7 +503,7 @@ def cut_angles(plv) -> dict:
 
 
 def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guide: bool = True,
-                 explode: float = 0.0, height: int = 760, feed_color: str | None = None, below: bool = False):
+                 explode: float = 0.0, height: int | None = None, feed_color: str | None = None, below: bool = False):
     import plotly.graph_objects as go
 
     s = stack(plv, gfeed)
@@ -585,13 +585,18 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                                            legendgroup="axes", showlegend=first,
                                            line=dict(color=ROLE_COL[role]["axis"], width=3, dash="dash")))
                 first = False
-    fig.update_layout(height=height, margin=dict(l=0, r=0, t=30, b=0),
+    from . import view3d
+    W_FRAME, TOP = 1040, 30                 # page width in a 1500 px window; legend strip above the scene
+    if height is None:                      # frame height follows the shape of the part: no empty bands
+        hr = view3d.shape_ratio(fig, (eye["x"], eye["y"], eye["z"]))
+        height = int(min(820, max(360, 0.75 * W_FRAME * hr / 0.8 + TOP)))
+    fig.update_layout(height=height, margin=dict(l=0, r=0, t=TOP, b=0),
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0, font=dict(size=11)),
                       # no axes: in this squat close-up the y and z tick labels fell on top of each other
                       scene=dict(aspectmode="data", xaxis_visible=False, yaxis_visible=False, zaxis_visible=False,
                                  camera=dict(eye=eye)))
-    from . import view3d                                   # 80 % of the frame (full page width ≈ 1.9 : 1), whole
-    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=1.3, fill=0.80)   # full width of a 1500 px window
+    # 80 % of the frame (Ivan: the detail a little smaller than the other views), whole
+    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=W_FRAME / (height - TOP), fill=0.80)
     return fig
 
 
