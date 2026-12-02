@@ -66,6 +66,9 @@ def fit(fig, direction, ratio: float, fill: float = 0.90):
         pu, pr = proj(hi_t, sh)
         sh = sh + ((pu.max() + pu.min()) / 2 * u + (pr.max() + pr.min()) / 2 * r) * hi_t
     e = d0 * hi_t + sh
+    for ax, a in zip("xyz", asp):                           # short sides (thin plates): few ticks, no overlap
+        if a < 0.35:
+            fig.update_layout({f"scene_{ax}axis_nticks": 3})
     fig.update_layout(scene_aspectmode="manual", scene_aspectratio=dict(x=asp[0], y=asp[1], z=asp[2]),
                       scene_camera_eye=dict(x=e[0], y=e[1], z=e[2]),
                       scene_camera_center=dict(x=sh[0], y=sh[1], z=sh[2]))
