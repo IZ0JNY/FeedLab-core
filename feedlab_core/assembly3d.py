@@ -589,8 +589,8 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0, font=dict(size=11)),
                       scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
                                  camera=dict(eye=eye)))
-    from . import view3d                                   # 90 % of the frame (full page width ≈ 1.9 : 1), whole
-    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=1.9)
+    from . import view3d                                   # 80 % of the frame (full page width ≈ 1.9 : 1), whole
+    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=1.9, fill=0.80)
     return fig
 
 
