@@ -6,6 +6,9 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
+    ('📁 Apri dai miei feed', '📁 Open from my feeds'),
+    ('Progetti salvati da FeedLab nella cartella output, i più recenti in cima.', 'Projects saved by FeedLab in the output folder, newest first.'),
+    ('Nessun progetto nella cartella output: i progetti compaiono qui dopo «⚙️ Genera».', 'No projects in the output folder yet: they appear here after «⚙️ Generate».'),
     ('1 file pronto.', '1 file ready.'),
     ('💾 1 file salvato in: `{p}`', '💾 1 file saved to: `{p}`'),
     ('💾 Salva anche nella cartella output', '💾 Also save to the output folder'),
@@ -782,6 +785,7 @@ ENTRIES = [
     ('Seleziona materiale', 'Select material'),
     ('Seleziona la frequenza (barra laterale) e la parabola.', 'Select the frequency (sidebar) and the dish.'),
     ('Per iniziare seleziona: {what}. Frequenza e materiale nella barra laterale, la parabola nella Procedura guidata, il tipo di feed in Progetto feed.', 'To start, select: {what}. Frequency and material in the sidebar, the dish in the Guided procedure, the feed type in Feed design.'),
+    ('Per iniziare seleziona: {m}.', 'To start, select: {m}.'),
     ('frequenza', 'frequency'),
     ('parabola', 'dish'),
     ('tipo di feed', 'feed type'),
