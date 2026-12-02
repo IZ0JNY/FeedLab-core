@@ -126,10 +126,10 @@ CELL_PRESETS = [12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150]
 
 def suggested_cells(f_ghz: float, max_err_mm: float = 0.1) -> int:
     """Cells per λ suggested for a band: the geometry off the mesh lines rounds by up to half a cell, so the cell is
-    kept <= 2 x max_err_mm (±0.1 mm, the machining tolerance below 30 GHz), never coarser than 30 c/λ and at most 150.
-    10 GHz -> 150, 24 GHz -> 80, 47 GHz -> 40, 76 GHz and up -> 30."""
+    kept <= 2 x max_err_mm (±0.1 mm, the machining tolerance below 30 GHz), never coarser than 100 c/λ (Ivan's rule:
+    every openEMS simulation at least 100 cells per λ) and at most 150.  10 GHz -> 150, 24 GHz and up -> 100."""
     need = (299.792458 / f_ghz) / (2 * max_err_mm)
-    need = min(max(need, 30), 150)
+    need = min(max(need, 100), 150)
     return next(c for c in CELL_PRESETS if c >= need - 0.5)
 
 
@@ -185,7 +185,7 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
 def make_deep_script(geo: FeedGeometry, out_dir: str | Path, cfg: DeepConfig | None = None,
                      name: str | None = None) -> Path:
     if not hasattr(geo, "polygons"):
-        raise ValueError("lo script full-wave copre i feed a simmetria di rotazione (non le trombe rettangolare e diagonale)")
+        raise ValueError("lo script full-wave copre i feed a simmetria di rotazione (non le trombe rettangolari e diagonali)")
     cfg = (cfg or DeepConfig()).resolved(geo.f_ghz)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -34,7 +34,7 @@ def supported(geo) -> bool:
 def _check(geo):
     if not supported(geo):
         raise ValueError("gli script per i simulatori coprono i feed a simmetria di rotazione "
-                         "(non le trombe rettangolare e diagonale)")
+                         "(non le trombe rettangolari e diagonali)")
 
 
 def _freqs(f0: float, band_pct: float, n_ff: int) -> tuple[float, float, list[float]]:
