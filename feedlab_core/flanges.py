@@ -43,8 +43,8 @@ FLANGES = {f.wg: f for f in [
     Flange("WR-51", "UBR 180", "square", 30.10, E=11.25, F=10.29, hole=4.085, imperial="6-32 UNC"),
     Flange("WR-42", "UBR 220 (UG-595/U)", "square", 22.41, E=8.51, F=8.13, hole=3.07, imperial="4-40 UNC"),
     Flange("WR-34", "UBR 260", "square", 22.10, E=7.90, F=7.50, hole=3.07, imperial="4-40 UNC"),
-    Flange("WR-28", "UG-599/U", "square", 33.30, E=12.14, F=12.63, hole=4.085, imperial="6-32 UNC",
-           note="Flann pubblica per il WR-28 gli stessi valori del WR-62: verifica sulla flangia reale prima di forare"),
+    # Flann "Waveguide and Flange Data" (12/2025): A 19.05, E 6.73, F 6.35, 4 × Ø2.98; Mi-Wave: 4-40 screws
+    Flange("WR-28", "UG-599/U", "square", 19.05, E=6.73, F=6.35, hole=2.98, imperial="4-40 UNC"),
     Flange("WR-22", "UG-383/U", "round", 28.55, pcd=23.81, imperial="4-40 UNC"),
     Flange("WR-19", "UG-383/U mod.", "round", 28.55, pcd=23.81, imperial="4-40 UNC"),
     Flange("WR-15", "UG-385/U", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
@@ -105,7 +105,8 @@ CBORE = {"M2": (4.4, 2.1), "M2.5": (5.5, 2.5), "M3": (6.5, 3.1), "M4": (8.0, 4.4
 # ISO 7046-1 (90°): head Ø dk, height k; UNC flat head 82° (ASME B18.6.3). Countersink Ø = dk + 0.2 mm.
 CSK = {"M2": (3.8, 1.2, 90), "M2.5": (4.7, 1.5, 90), "M3": (5.5, 1.65, 90), "M4": (8.4, 2.7, 90),
        "2-56 UNC": (4.37, 1.3, 82), "3-48 UNC": (5.05, 1.5, 82), "4-40 UNC": (5.72, 1.7, 82), "8-32 UNC": (8.43, 2.5, 82)}
-METRIC_FOR = {"4-40 UNC": "M3", "6-32 UNC": "M3", "8-32 UNC": "M4"}   # passes the standard's clearance holes (M3 on UG-595 as IZ0JNY)
+METRIC_FOR = {"4-40 UNC": "M3", "6-32 UNC": "M3", "8-32 UNC": "M4"}
+METRIC_MIN_CLEAR = 0.05       # a metric screw must be at least this much thinner than the flange hole, else M2.5   # passes the standard's clearance holes (M3 on UG-595 as IZ0JNY)
 DOWEL_HOLE_ROUND = 1.65          # MIL round flanges, for Ø1.549/1.562 pins
 DOWEL_PIN_SQUARE = 2.0           # alignment pins added by FeedLab on square flanges (Ø2 m6, holes Ø2 H7)
 
@@ -195,12 +196,21 @@ class Mount:
 
 
 def screw_for(wg: str, system: str = "metric") -> str:
-    """Thread in the plate for the waveguide's screws. Round MIL flanges come with captive 4-40 screws:
-    the plate must be threaded 4-40 whatever the user's preference."""
+    """Thread in the plate for the waveguide's screws: the UNC screw of the standard (the default in the app), or
+    its metric replacement. Round MIL flanges (4-40 in Ø3.05 holes) take M2.5: M3 would have only 0.05 mm of
+    clearance in the standard holes, and the hole pattern and diameters of the flange never change. Same rule
+    for every flange: the metric equivalent of the UNC screw (4-40 → M3, 6-32 → M3, 8-32 → M4), or M2.5 when the
+    standard hole leaves it less than 0.05 mm (round MIL Ø3.05, UG-599 Ø2.98)."""
     fl = FLANGES[wg]
-    if fl.shape == "round" or system == "imperial":
+    if system == "imperial":
         return fl.imperial
-    return METRIC_FOR[fl.imperial]
+    m = METRIC_FOR[fl.imperial]
+    return m if _passes(m, wg) else "M2.5"
+
+
+def _passes(screw: str, wg: str) -> bool:
+    """True when the screw passes the standard holes of the flange with more than METRIC_MIN_CLEAR of play."""
+    return (FLANGES[wg].hole or MIL_HOLE) > SCREWS[screw][0] + METRIC_MIN_CLEAR + 1e-9
 
 
 def _rot(x, y, pol):
@@ -254,11 +264,11 @@ def clear_hole(wg: str, system: str = "metric") -> float:
 
 def base_thread_options(wg: str, f_ghz: float | None, system: str = "metric") -> list[str]:
     """Threads offered for the feed-base holes: 10 GHz M4/M3, 24 GHz M3/M2.5/M2 (or the UNC equivalents);
-    round MIL flanges: 4-40 UNC (their captive screws)."""
+    round MIL flanges: 4-40 UNC, or M2.5 with metric screws (the flange holes stay the standard Ø3.05 mm)."""
     if FLANGES[wg].shape == "round":
-        return ["4-40 UNC"]
+        return [screw_for(wg, system)]
     met = BASE_THREADS_10GHZ if f_ghz is not None and f_ghz < TEN_GHZ_MAX else BASE_THREADS_HIGH
-    return [plate_screw_name(x, system) for x in met]
+    return [s for s in (plate_screw_name(x, system) for x in met) if _passes(s, wg)]   # through the flange holes
 
 
 def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_diam: float = 0.0,
