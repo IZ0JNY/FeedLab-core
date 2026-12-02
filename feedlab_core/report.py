@@ -220,6 +220,12 @@ def _openems_pages(pdf, proj):
         pdf.savefig(fig)
 
 
+def _round_flange(wg) -> bool:
+    """True for the round MIL flanges (WR-22 and smaller, 47 GHz and up)."""
+    from .flanges import FLANGES
+    return bool(wg) and wg in FLANGES and FLANGES[wg].shape == "round"
+
+
 def _assembly_pages(pdf, proj, S):
     from . import mounting
     fig = _fig()
@@ -227,7 +233,8 @@ def _assembly_pages(pdf, proj, S):
     mu = S.get("mount_ui") or {}
     scheme = mu.get("scheme") or "none"
     rows = [("Schema di montaggio", _tr(mounting.SCHEMES.get(scheme, ("—",))[0])),
-            ("Guida d'onda rettangolare", _fmt(proj["inputs"].get("wr_wg"))),
+            ("Guida d'onda, flangia rotonda" if _round_flange(proj["inputs"].get("wr_wg")) else "Guida d'onda rettangolare",
+             _fmt(proj["inputs"].get("wr_wg"))),
             ("Viti della flangia", _fmt((proj["inputs"].get("mount_cfg") or {}).get("thread") or mu.get("screw"))),
             ("Viti piastrina → feed", _fmt(mu.get("plate_screw"))), ("Spessore della piastrina (mm)", _fmt((proj.get("plate") or {}).get("body_t"), 3)),
             ("Spessore della base del feed (mm)", _fmt(proj["geometry"]["params"].get("flange_thickness"), 3)),
