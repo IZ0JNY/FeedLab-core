@@ -6,6 +6,18 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
+    ('1 file pronto.', '1 file ready.'),
+    ('💾 1 file salvato in: `{p}`', '💾 1 file saved to: `{p}`'),
+    ('💾 Salva anche nella cartella output', '💾 Also save to the output folder'),
+    ("I file vanno in una sottocartella col nome scelto qui sopra; quelli con lo stesso nome vengono sostituiti.", 'The files go to a subfolder named as chosen above; files with the same name are replaced.'),
+    ('Nessuna cartella scrivibile per salvare i file: usa i pulsanti di download.', 'No writable folder to save the files: use the download buttons.'),
+    ('📁 Cartella: `{p}`', '📁 Folder: `{p}`'),
+    ("La cartella di installazione ({p}) è in sola lettura, per questo i file vanno in Documenti.", 'The installation folder ({p}) is read-only, so the files go to Documents.'),
+    ('💾 {n} file salvati in: `{p}`', '💾 {n} files saved to: `{p}`'),
+    ('📂 Apri la cartella', '📂 Open the folder'),
+    ('Non riesco ad aprire la cartella: aprila dal percorso qui sopra.', 'Cannot open the folder: open it from the path above.'),
+    ('Salvataggio nella cartella output non riuscito: {e}', 'Saving to the output folder failed: {e}'),
+    ('💾 Salva nella cartella output', '💾 Save to the output folder'),
     ('Elenco degli sponsor su GitHub', 'List of sponsors on GitHub'),
     ('FeedLab è gratuito e ha richiesto centinaia di ore di sviluppo. Se vuoi sostenerlo, puoi fare una donazione con PayPal: chi dona viene inserito tra gli sponsor nei crediti.', 'FeedLab is free and took hundreds of hours of development. If you would like to support it, you can make a donation with PayPal: donors are listed among the sponsors in the credits.'),
     ('☕ Offrimi un caffè', '☕ Buy me a coffee'),
