@@ -310,7 +310,12 @@ def _flange_sheet(geo, mnt, title, material, sheet="2/2"):
             ax.add_patch(Arc((h.x, h.y), dM, dM, theta1=0, theta2=270, lw=0.6))
         if h.cb_dia:                             # counterbore on the horn side (hidden from this face): dashed
             ax.add_patch(Circle((h.x, h.y), h.cb_dia / 2, fill=False, lw=0.7, ec="m", ls="--"))
-        ax.text(h.x + h.dia * 0.8, h.y + h.dia * 0.8, str(i), fontsize=7, color="b")
+        # number towards the centre, turned 40° off the radius: outwards it fell on the outline of the flange,
+        # straight inwards on the centre lines through the holes
+        a_ = math.atan2(-h.y, -h.x) + math.radians(40)
+        off = max(h.dia, getattr(h, "cb_dia", 0.0) or 0.0) / 2 + 1.0
+        ax.text(h.x + off * math.cos(a_), h.y + off * math.sin(a_), str(i), fontsize=7, color="b",
+                ha="center", va="center")
     hole_labels(ax, mnt.feed_holes, R)
     ax.set_xlim(-R * 2.6, R * 1.25); ax.set_ylim(-R * 1.3, R * 1.3)
     from . import i18n

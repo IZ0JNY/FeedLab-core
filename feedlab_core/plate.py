@@ -233,7 +233,8 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
     ax2 = fig.add_axes([0.6, 0.12, 0.38, 0.8]); ax2.set_axis_off()
     txt = (f"PIASTRINA DI ADATTAMENTO λ/4\n\n"
            f"Frequenza           {p.f_ghz:g} GHz\n"
-           f"Guida rettangolare  {p.wg} ({w.a_mm} × {w.b_mm} mm)\n"
+           + (f"Guida d'onda        {p.wg} ({w.a_mm} × {w.b_mm} mm), flangia rotonda\n" if p.shape == "round" else
+              f"Guida rettangolare  {p.wg} ({w.a_mm} × {w.b_mm} mm)\n") +
            f"Guida circolare     Ø {p.circ_diam:.3f} mm\n"
            f"Polarizzazione      {'VERTICALE' if p.polarization == 'V' else 'ORIZZONTALE'}\n\n"
            f"Apertura a × b      {p.a:.3f} × {p.b:.3f} mm\n"
