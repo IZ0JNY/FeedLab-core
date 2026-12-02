@@ -3,7 +3,8 @@
 """Camera fit for the plotly 3D views: the part fills 90 % of the frame and stays whole (Ivan, 2026-12-02).
 
 plotly draws the scene box (sides = aspectratio) with a perspective camera; the size on screen of a point is
-K · (lateral offset / depth) · frame height, with K ≈ 1.12 measured on plotly 7 (same in width and height).
+K · (lateral offset / depth) · frame height, with K = 1 / (2 tan 22.5°) ≈ 1.21 (plotly's vertical field of view is 45°; the
+same scale in width). With 1.12 the parts came out about 8 % too big and were cut at the frame edges.
 The camera keeps its direction and moves along it until the larger of the two projected extents of the part
 is `fill` of the frame (width counted with the frame aspect `ratio` = width / height).
 """
@@ -11,7 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
-K_PLOTLY = 1.12
+K_PLOTLY = 1.0 / (2.0 * np.tan(np.radians(22.5)))
 
 
 def _pts(fig):
@@ -45,18 +46,27 @@ def fit(fig, direction, ratio: float, fill: float = 0.90):
     r /= np.linalg.norm(r)
     u = np.cross(r, -d0)
 
-    def size(t):
-        q = c - d0 * t
+    def proj(t, sh):
+        q = c - sh - d0 * t
         z = -(q @ d0)
         if (z <= 1e-6).any():
-            return 1e9
-        return K_PLOTLY * max(np.ptp((q @ u) / z), np.ptp((q @ r) / z) / ratio)
+            return None
+        return (q @ u) / z, (q @ r) / z
 
-    lo_t, hi_t = 0.05 + float(np.abs(c @ d0).max()), 50.0
-    for _ in range(60):
-        mid = (lo_t + hi_t) / 2
-        lo_t, hi_t = (mid, hi_t) if size(mid) > fill else (lo_t, mid)
-    e = d0 * hi_t
+    def size(t, sh):
+        p = proj(t, sh)
+        return 1e9 if p is None else K_PLOTLY * max(np.ptp(p[0]), np.ptp(p[1]) / ratio)
+
+    sh = np.zeros(3)
+    for _ in range(3):                      # fit, then move the camera onto the middle of the part and fit again
+        lo_t, hi_t = 0.05 + float(np.abs(c @ d0).max()), 50.0
+        for _ in range(60):
+            mid = (lo_t + hi_t) / 2
+            lo_t, hi_t = (mid, hi_t) if size(mid, sh) > fill else (lo_t, mid)
+        pu, pr = proj(hi_t, sh)
+        sh = sh + ((pu.max() + pu.min()) / 2 * u + (pr.max() + pr.min()) / 2 * r) * hi_t
+    e = d0 * hi_t + sh
     fig.update_layout(scene_aspectmode="manual", scene_aspectratio=dict(x=asp[0], y=asp[1], z=asp[2]),
-                      scene_camera_eye=dict(x=e[0], y=e[1], z=e[2]), scene_camera_center=dict(x=0, y=0, z=0))
+                      scene_camera_eye=dict(x=e[0], y=e[1], z=e[2]),
+                      scene_camera_center=dict(x=sh[0], y=sh[1], z=sh[2]))
     return fig
