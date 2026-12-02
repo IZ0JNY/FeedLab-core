@@ -116,9 +116,9 @@ def hole_role(h) -> str:
     return "plate" if c.startswith("FISSAGGIO") else "pin" if (c.startswith("PIN") or h.kind in ("dowel", "pin")) else "flange"
 
 
-ROLE_COLOR = {"flange": "k", "plate": "m", "pin": "g"}
+ROLE_COLOR = {"flange": "k", "plate": "m", "pin": "#6c757d"}     # pins: grey (never green, Ivan)
 ROLE_LEGEND = {"flange": "nero = fori della flangia della guida", "plate": "magenta = fissaggio piastrina → base del feed",
-               "pin": "verde = pin di allineamento"}
+               "pin": "grigio = pin di allineamento"}
 
 
 def role_legend(holes, tr=lambda x: x) -> str:

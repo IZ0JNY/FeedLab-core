@@ -66,7 +66,7 @@ def section_notes(scheme: str, tr=lambda s: s) -> list[str]:
     else:
         notes = [tr("nessun foro")]
     if scheme.startswith("round"):
-        notes.append(tr("pin di allineamento (verde)"))
+        notes.append(tr("pin di allineamento (grigio)"))
     return notes
 
 
@@ -133,7 +133,7 @@ def section_fig(scheme: str, tr=lambda s: s, screw: str = "", plate_screw: str =
         screw(-7.0, 1.0, 4.1, up=True, head_w=1.8, head_h=0.9, col="#a0429a")
         thread(-7.0, 2.2, 4.1)
     if scheme.startswith("round"):
-        ax.add_patch(Rectangle((-8.0, -1.4), 0.7, 4.6, fc="#3f9e4a", ec=EC, lw=0.5))
+        ax.add_patch(Rectangle((-8.0, -1.4), 0.7, 4.6, fc="#c3c8ce", ec=EC, lw=0.5))
     if notes:
         txt = "\n".join(textwrap.wrap(" · ".join(section_notes(scheme, tr)), 80))
         ax.text(-11.5, -5.0, txt, fontsize=7, va="top", color="#33414f")
