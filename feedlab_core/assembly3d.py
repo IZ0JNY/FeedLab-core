@@ -587,10 +587,11 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                 first = False
     fig.update_layout(height=height, margin=dict(l=0, r=0, t=30, b=0),
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0, font=dict(size=11)),
-                      scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
+                      # no axes: in this squat close-up the y and z tick labels fell on top of each other
+                      scene=dict(aspectmode="data", xaxis_visible=False, yaxis_visible=False, zaxis_visible=False,
                                  camera=dict(eye=eye)))
     from . import view3d                                   # 80 % of the frame (full page width ≈ 1.9 : 1), whole
-    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=1.9, fill=0.80)
+    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=1.3, fill=0.80)   # full width of a 1500 px window
     return fig
 
 
