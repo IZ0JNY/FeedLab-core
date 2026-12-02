@@ -7,7 +7,7 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 
 ENTRIES = [
     ('📁 Apri dai miei feed', '📁 Open from my feeds'),
-    ('Progetti salvati da FeedLab nella cartella output (`{p}`), i più recenti in cima.', 'Projects saved by FeedLab in the output folder (`{p}`), newest first.'),
+    ('Progetti salvati da FeedLab nella cartella output, i più recenti in cima.', 'Projects saved by FeedLab in the output folder, newest first.'),
     ('Nessun progetto nella cartella output: i progetti compaiono qui dopo «⚙️ Genera».', 'No projects in the output folder yet: they appear here after «⚙️ Generate».'),
     ('1 file pronto.', '1 file ready.'),
     ('💾 1 file salvato in: `{p}`', '💾 1 file saved to: `{p}`'),
