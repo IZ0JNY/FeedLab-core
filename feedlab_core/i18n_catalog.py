@@ -6,10 +6,9 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
-    ('Progetti nella cartella output e in Download ({n}, più recenti prima)', 'Projects in the output and Downloads folders ({n}, newest first)'),
-    ('📂 Apri il progetto selezionato', '📂 Open the selected project'),
-    ("Per un file in un'altra cartella usa il riquadro qui sotto.", 'For a file in another folder, use the box below.'),
-    ('Nessun file di progetto nella cartella output né in Download: scegli il file qui sotto.', 'No project files in the output or Downloads folders: choose the file below.'),
+    ('📁 Apri dai miei feed', '📁 Open from my feeds'),
+    ('Progetti salvati da FeedLab nella cartella output (`{p}`), i più recenti in cima.', 'Projects saved by FeedLab in the output folder (`{p}`), newest first.'),
+    ('Nessun progetto nella cartella output: i progetti compaiono qui dopo «⚙️ Genera».', 'No projects in the output folder yet: they appear here after «⚙️ Generate».'),
     ('1 file pronto.', '1 file ready.'),
     ('💾 1 file salvato in: `{p}`', '💾 1 file saved to: `{p}`'),
     ('💾 Salva anche nella cartella output', '💾 Also save to the output folder'),
