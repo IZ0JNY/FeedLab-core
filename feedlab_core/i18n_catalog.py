@@ -964,6 +964,8 @@ ENTRIES = [
     ('Quadrata (flangia guida)', 'Square (waveguide flange)'),
     ('quadrata: lato uguale alla flangia quadrata della guida rettangolare che si avvita (WR-90 41.40 mm, WR-75 38.30 mm, WR-42 22.41 mm)', 'square: side equal to the square flange of the rectangular waveguide screwed onto it (WR-90 41.40 mm, WR-75 38.30 mm, WR-42 22.41 mm)'),
     ("Guida d'onda rettangolare", 'Rectangular waveguide'),
+    ("Guida d'onda, flangia rotonda", 'Waveguide, round flange'),
+    ('guida WR con flangia rotonda MIL che si avvita al feed tramite la piastrina di adattamento circolare → WR: dimensiona la piastrina e la foratura (base del feed circolare)', 'WR waveguide with a round MIL flange screwed to the feed through the circular → WR matching plate: sizes the plate and the drilling (round feed base)'),
     ('guida WR che si avvita al feed tramite la piastrina di adattamento circolare → WR: dimensiona la piastrina, la foratura e la base quadrata', 'WR waveguide screwed to the feed through the circular → WR matching plate: sizes the plate, the drilling and the square base'),
     ('Base quadrata {a:.2f} × {a:.2f} mm come la flangia {wg}', 'Square base {a:.2f} × {a:.2f} mm like the {wg} flange'),
     ('Flangia {wg} rotonda ({name}): base del feed circolare', 'Round {wg} flange ({name}): round feed base'),
