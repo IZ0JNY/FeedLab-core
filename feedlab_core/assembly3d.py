@@ -245,12 +245,21 @@ def _grid_faces(nz, nt, wrap):
     return np.array(f, int).reshape(-1, 3)
 
 
-def _thread_r(theta, z, pitch, r_hi, r_lo, internal):
-    """ISO-like 60° thread: radius between r_lo and r_hi along a helix of the given pitch (right hand)."""
+# small clearances (mm) so that no two surfaces of the view coincide: coincident surfaces flicker (z-fighting)
+# when the view is rotated
+GAP_THREAD = 0.05     # internal thread root inside the bore opened to the major diameter
+GAP_SCREW = 0.10      # screw crest inside the internal thread root
+GAP_HEAD = 0.04       # screw head just off its bearing face (counterbore floor, flange face)
+
+
+def _thread_r(theta, z, pitch, r_hi, r_lo, internal=False):
+    """ISO-like 60° thread: radius between r_lo and r_hi along a helix of the given pitch (right hand).
+    Internal and external threads use the same phase, so a screw sits inside its tapped hole (its crest in the
+    root of the hole) instead of crossing it."""
     u = np.mod(z / pitch - theta / (2 * math.pi), 1.0)
     tri = 1.0 - np.abs(2 * u - 1.0)
     s = np.clip((tri - 0.125) / 0.75, 0.0, 1.0)            # flats at crest and root
-    return r_hi - (r_hi - r_lo) * s if internal else r_lo + (r_hi - r_lo) * s
+    return r_lo + (r_hi - r_lo) * s
 
 
 def _revolve(acc, cx, cy, z0, z1, rfun, cut, nz, nth=48, solid=True, r_out=None, caps=True):
@@ -330,9 +339,11 @@ def _thread_dims(name):
 def _screw_mesh(sh, hd, sk, s: Screw, cut, dz):
     r_maj, r_min, _, p = _thread_dims(s.name)
     up = s.z_tip > s.z_bear                                # shank goes up from the head
+    # head a hair off its bearing face (no coincident faces with the counterbore floor or the flange)
+    s = Screw(s.name, s.x, s.y, s.z_bear + (-GAP_HEAD if up else GAP_HEAD), s.z_tip, s.head, s.role, s.shift)
     z0, z1 = sorted((s.z_bear, s.z_tip))
     nz = int(abs(z1 - z0) / p * 10) + 2
-    _revolve(sh, s.x, s.y, z0 + dz, z1 + dz, lambda th, z: _thread_r(th, z - dz, p, r_maj, r_min, False),
+    _revolve(sh, s.x, s.y, z0 + dz, z1 + dz, lambda th, z: _thread_r(th, z - dz, p, r_maj - GAP_SCREW, r_min),
              cut, nz, 40)
     sgn = -1 if up else 1                                  # the head is on the other side of the bearing face
     if s.head == "flat":
@@ -412,7 +423,9 @@ def _parts(plv, gfeed, cut, above, tol):
     # flanges or chokes would otherwise hide the detail)
     w = max(plv.outer, float(gfeed.params.get("flange_diam") or 0.0), float(gfeed.params.get("base_square") or 0.0)) + 2.0
     feed = cad.solid(gfeed).intersect(cq.Workplane("XY").workplane(offset=-1.0).rect(w, w).extrude(tb + above + 1.0))
-    pl = plate_mod.plate_solid(plv).translate((0, 0, -T))
+    # plate_solid has the feed side at z = 0 and the WR side (λ/4 aperture, counterbores) at z = T: mirror it so
+    # that the WR side faces the waveguide (z = −T) and the feed side touches the base (z = 0)
+    pl = plate_mod.plate_solid(plv).mirror("XY")
     gd = None
     if s["guide"]:
         g = s["guide"]
@@ -499,9 +512,9 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     dz = {"feed": 0.0, "plate": -explode, "guide": -2.6 * explode}
     fig = go.Figure()
     light = dict(ambient=0.5, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
-    eye = _eye(cut)
+    eye = _eye(cut, ZOOM + 0.02 * explode)              # pulled apart: taller stack, camera further back
     if below:                                              # from the waveguide side: counterbores of the plate
-        eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3)
+        eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
     lpos = dict(x=1e4 * eye["x"], y=1e4 * eye["y"], z=1e4 * (eye["z"] + 0.8))     # light from the viewer, above
     names = {"feed": "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
     for key in ("feed", "plate", "guide"):
@@ -523,7 +536,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         r_maj, _, r_in, p = _thread_dims(t.name)
         c = _wall(cut, t.x, t.y)
         o = dz[t.part]
-        _revolve(thr[t.role], t.x, t.y, t.z0 + o, t.z1 + o, lambda th, z, o=o: _thread_r(th, z - o, p, r_maj, r_in, True),
+        _revolve(thr[t.role], t.x, t.y, t.z0 + o, t.z1 + o, lambda th, z, o=o: _thread_r(th, z - o, p, r_maj - GAP_THREAD, r_in, True),
                  c, int((t.z1 - t.z0) / p * 10) + 2, 40, solid=False, r_out=r_maj)
     if screws:
         for sc in s["screws"]:
@@ -579,10 +592,13 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     return fig
 
 
-def _eye(cut):
+ZOOM = 1.35           # camera this much further back than plotly's default distance: the whole stack fits
+
+
+def _eye(cut, k: float = ZOOM):
     """Camera looking into the removed wedge (along its bisector), a little from above."""
     if cut is None:
-        return dict(x=1.3, y=-1.3, z=0.75)
+        return dict(x=1.3 * k, y=-1.3 * k, z=0.75 * k)
     a, b = cut
     mid = a + ((b - a) % (2 * math.pi)) / 2
-    return dict(x=1.5 * math.cos(mid), y=1.5 * math.sin(mid), z=0.6)
+    return dict(x=1.5 * k * math.cos(mid), y=1.5 * k * math.sin(mid), z=0.6 * k)
