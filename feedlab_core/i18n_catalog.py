@@ -7,6 +7,7 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 
 ENTRIES = [
     ('1 file pronto.', '1 file ready.'),
+    ("Il feed «{name}» non è più nella lista dei feed di FeedLab: questo progetto non si può aprire. Scegli un altro feed nella scheda Progetto feed.", 'The feed «{name}» is no longer in the FeedLab feed list: this project cannot be opened. Choose another feed in the Feed design tab.'),
     ('💾 1 file salvato in: `{p}`', '💾 1 file saved to: `{p}`'),
     ('💾 Salva anche nella cartella output', '💾 Also save to the output folder'),
     ("I file vanno in una sottocartella col nome scelto qui sopra; quelli con lo stesso nome vengono sostituiti.", 'The files go to a subfolder named as chosen above; files with the same name are replaced.'),

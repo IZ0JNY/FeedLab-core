@@ -27,13 +27,18 @@ FEED_TYPES = {
     "large_w2imu": "Large W2IMU flare 30°, W1GHZ/W1FKF",
     "skobelev": "Dual-mode 'optimum' Skobelev, W1GHZ",
     "pickett_potter": "Pickett-Potter",
-    "conical": "Horn conico",
     "ve4ma": "VE4MA / Super-VE4MA (choke)",
     "chaparral": "Chaparral 3 anelli",
     "axial_corrugated": "Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL",
+    "iz0jny": "Dual-Flare, IZ0JNY",
+}
+
+# simple horns taken out of the feed list (1.0.3, Ivan): their builders stay, but they are no longer offered in
+# the feed type list or in the wizard, and a project file made with one of them is refused with a clear message
+RETIRED_FEED_TYPES = {
+    "conical": "Horn conico",
     "rect_horn": "Tromba rettangolare, G3RPE",
     "diagonal_horn": "Tromba diagonale, Love",
-    "iz0jny": "Dual-Flare, IZ0JNY",
 }
 
 # pyramidal horns with a rectangular/square section (RectHornGeometry): no revolved profile
