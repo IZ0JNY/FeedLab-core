@@ -18,7 +18,7 @@ import numpy as np
 
 from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PITCH, SCREWS, _rot, hole_role
 
-COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#3a9a3a"}
+COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#c3c8ce"}     # pins: steel (silver)
 # colours by role: what fixes feed + plate to the external waveguide (orange threads, steel screws) and what
 # holds the plate on the feed (magenta threads, purple screws, as in the cross-section sketch)
 ROLE_COL = {"flange": {"thread": "#f08c00", "screw": "#56606e", "head": "#353d48", "axis": "#f08c00"},
@@ -126,7 +126,9 @@ def stack(plv, gfeed) -> dict:
                 out["screws"].append(Screw(ps, h.x, h.y, bear, tip, "flat" if flat else "allen", role, "plate"))
         elif role == "pin":
             depth = h.depth or tb
-            z0 = -T - (min(3.0, G - 0.5) if h.kind == "dowel" else 0.0)
+            # waveguide dowels sit 3 mm (at most) in the flange; plate–feed pins start a hair above the plate's
+            # waveguide face, so that their end never lies in the plane of the flange face
+            z0 = -T - min(3.0, G - 0.5) + 0.05 if h.kind == "dowel" else -T + 0.05
             out["pins"].append((h.x, h.y, h.dia, z0, depth - 0.2))
     return out
 
@@ -248,7 +250,7 @@ def _grid_faces(nz, nt, wrap):
 # small clearances (mm) so that no two surfaces of the view coincide: coincident surfaces flicker (z-fighting)
 # when the view is rotated
 GAP_THREAD = 0.05     # internal thread root inside the bore opened to the major diameter
-GAP_SCREW = 0.10      # screw crest inside the internal thread root
+GAP_SCREW = 0.16      # screw crest inside the internal thread root (> the chord error of the sampled profiles)
 GAP_HEAD = 0.04       # screw head just off its bearing face (counterbore floor, flange face)
 
 
@@ -441,8 +443,11 @@ def _parts(plv, gfeed, cut, above, tol):
         gd = gd.union(tube).cut(cq.Workplane("XY").workplane(offset=z0 - w.a_mm - 1).rect(a, b).extrude(w.a_mm + G + 2))
         for x, y, dia, kind in g["holes"]:
             dd = 2 * _thread_dims(g["screw"])[0] if kind == "tap" else dia
-            gd = gd.cut(cq.Workplane("XY").workplane(offset=z0 - 0.1).center(x, y).circle(dd / 2)
-                        .extrude(G + 0.2 if kind != "dowel" else 3.1))
+            if kind == "dowel":                            # blind, from the face against the plate (z = −T)
+                hd = min(3.0, G - 0.5) + 0.1
+                gd = gd.cut(cq.Workplane("XY").workplane(offset=-T - hd).center(x, y).circle(dd / 2).extrude(hd + 0.1))
+            else:
+                gd = gd.cut(cq.Workplane("XY").workplane(offset=z0 - 0.1).center(x, y).circle(dd / 2).extrude(G + 0.2))
     for th in s["threads"]:                                # open the tapped holes to the major diameter
         r = _thread_dims(th.name)[0]
         cyl = cq.Workplane("XY").workplane(offset=th.z0 - 0.01).center(th.x, th.y).circle(r).extrude(th.z1 - th.z0 + 0.02)
@@ -549,7 +554,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
             if not _keep(cut, x, y, 0):
                 continue
             c = _wall(cut, x, y)
-            _revolve(pins, x, y, z0 - explode, z1 - explode * 0.5, lambda th, z, d=d: d / 2 - 0.01 + 0 * th, c, 2, 32)
+            _revolve(pins, x, y, z0 - explode, z1 - explode * 0.5, lambda th, z, d=d: d / 2 - GAP_THREAD + 0 * th, c, 2, 32)
     groups = []
     for role in ("flange", "plate"):
         groups += [(thr[role], ROLE_COL[role]["thread"], ROLE_LEG[role][0], role),
