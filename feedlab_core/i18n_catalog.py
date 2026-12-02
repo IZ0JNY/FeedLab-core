@@ -785,6 +785,7 @@ ENTRIES = [
     ('Seleziona materiale', 'Select material'),
     ('Seleziona la frequenza (barra laterale) e la parabola.', 'Select the frequency (sidebar) and the dish.'),
     ('Per iniziare seleziona: {what}. Frequenza e materiale nella barra laterale, la parabola nella Procedura guidata, il tipo di feed in Progetto feed.', 'To start, select: {what}. Frequency and material in the sidebar, the dish in the Guided procedure, the feed type in Feed design.'),
+    ('Per iniziare seleziona: {m}.', 'To start, select: {m}.'),
     ('frequenza', 'frequency'),
     ('parabola', 'dish'),
     ('tipo di feed', 'feed type'),
