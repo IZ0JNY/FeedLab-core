@@ -1143,6 +1143,7 @@ ENTRIES = [
     ('Ø ingombro', 'overall Ø'),
     ('tolleranza consigliata', 'recommended tolerance'),
     ('Dati della regola di progetto', 'Design rule data'),
+    ('Sezione dello schema (non in scala)', 'Scheme cross-section (not to scale)'),
     ('Sezione assiale', 'Axial section'),
     ("— z = 0 flangia d'ingresso", '— z = 0 input flange'),
     ('Simulazione rapida: S11, contenuto modale, lobo, efficienza', 'Fast simulation: S11, mode content, pattern, efficiency'),

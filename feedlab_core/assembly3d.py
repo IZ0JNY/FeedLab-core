@@ -503,7 +503,7 @@ def cut_angles(plv) -> dict:
 
 
 def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guide: bool = True,
-                 explode: float = 0.0, height: int = 620, feed_color: str | None = None, below: bool = False):
+                 explode: float = 0.0, height: int = 760, feed_color: str | None = None, below: bool = False):
     import plotly.graph_objects as go
 
     s = stack(plv, gfeed)
@@ -592,7 +592,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     return fig
 
 
-ZOOM = 1.35           # camera this much further back than plotly's default distance: the whole stack fits
+ZOOM = 1.1            # camera this much further back than plotly's default distance: the whole stack fits
 
 
 def _eye(cut, k: float = ZOOM):
