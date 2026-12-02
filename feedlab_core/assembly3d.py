@@ -515,7 +515,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     eye = _eye(cut, ZOOM + 0.02 * explode)              # pulled apart: taller stack, camera further back
     if below:                                              # from the waveguide side: counterbores of the plate
         eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
-    lpos = dict(x=1e4 * eye["x"], y=1e4 * eye["y"], z=1e4 * (eye["z"] + 0.8))     # light from the viewer, above
+    # plotly's default light position: with the orthographic camera a light "at the viewer" left every face dark
     names = {"feed": "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
     for key in ("feed", "plate", "guide"):
         if key not in parts or (key == "guide" and not guide):
@@ -523,7 +523,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         v, f = parts[key]
         col = feed_color if (key == "feed" and feed_color) else COL[key]
         fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2] + dz[key], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                flatshading=True, lighting=light, lightposition=lpos, name=names[key], showlegend=True, hoverinfo="name"))
+                                flatshading=True, lighting=light, name=names[key], showlegend=True, hoverinfo="name"))
     thr = {"flange": _Acc(), "plate": _Acc()}
     sh = {"flange": _Acc(), "plate": _Acc()}
     hd = {"flange": _Acc(), "plate": _Acc()}
@@ -565,7 +565,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         leg = name is not None and name not in shown           # heads share the legend entry of their screws
         shown.add(name)
         fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                flatshading=True, lighting=light, lightposition=lpos, name=name or "", showlegend=leg,
+                                flatshading=True, lighting=light, name=name or "", showlegend=leg,
                                 legendgroup=name or "", hoverinfo="skip" if name is None else "name"))
     # hole axes: dashed lines through the whole stack, one per hole position of the plate
     if s["pm"] is not None:
