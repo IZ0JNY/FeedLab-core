@@ -28,6 +28,31 @@ def _pts(fig):
     return np.vstack(xs) if xs else np.zeros((1, 3))
 
 
+def _norm(fig):
+    v = _pts(fig)
+    lo, hi = v.min(0), v.max(0)
+    rng = hi - lo
+    asp = np.maximum(rng / max(rng.max(), 1e-9), 0.02)
+    return (v - lo) / np.where(rng > 0, rng, 1.0) * asp - asp / 2
+
+
+def _basis(direction):
+    d0 = np.asarray(direction, float)
+    d0 = d0 / np.linalg.norm(d0)
+    r = np.cross(-d0, np.array([0.0, 0.0, 1.0]))
+    if np.linalg.norm(r) < 1e-6:
+        r = np.array([1.0, 0.0, 0.0])
+    r /= np.linalg.norm(r)
+    return d0, r, np.cross(r, -d0)
+
+
+def shape_ratio(fig, direction) -> float:
+    """Vertical / horizontal extent of the part as seen from `direction` (orthographic): sizes the frame."""
+    c = _norm(fig)
+    _, r, u = _basis(direction)
+    return float(np.ptp(c @ u) / max(np.ptp(c @ r), 1e-9))
+
+
 def fit(fig, direction, ratio: float, fill: float = 0.90):
     """Set aspectratio (true proportions) and the camera eye of `fig` (plotly figure with one 3D scene)."""
     v = _pts(fig)
