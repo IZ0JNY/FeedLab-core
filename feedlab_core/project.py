@@ -234,6 +234,7 @@ def _seed_widgets(S) -> None:
         pol, dcirc, rr, opt = rf
         S["plate_w_pol"] = "Verticale" if pol == "V" else "Orizzontale"
         S["plate_w_dcirc"], S["plate_w_rr"], S["plate_w_opt"] = float(dcirc), float(rr), bool(opt)
+        S.pop("plate_w_dcirc_src", None)            # keep the project's Ø (the plate tab records its feed again)
     sc = S.get("lab_scenario") or {}
     for w, f in (("elev", "elev_deg"), ("nf", "nf_db"), ("line", "line_loss_db"), ("rms", "rms_mm"), ("azen", "zenith_db")):
         if sc.get(f) is not None:
