@@ -511,7 +511,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     parts = parts_mesh(plv, gfeed, cut)
     dz = {"feed": 0.0, "plate": -explode, "guide": -2.6 * explode}
     fig = go.Figure()
-    light = dict(ambient=0.5, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
+    light = dict(ambient=0.65, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
     eye = _eye(cut, ZOOM + 0.02 * explode)              # pulled apart: taller stack, camera further back
     if below:                                              # from the waveguide side: counterbores of the plate
         eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
