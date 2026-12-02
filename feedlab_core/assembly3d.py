@@ -18,12 +18,12 @@ import numpy as np
 
 from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PITCH, SCREWS, _rot, hole_role
 
-COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#3a9a3a"}
+COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#c3c8ce"}     # pins: steel (silver)
 # colours by role: what fixes feed + plate to the external waveguide (orange threads, steel screws) and what
 # holds the plate on the feed (magenta threads, purple screws, as in the cross-section sketch)
 ROLE_COL = {"flange": {"thread": "#f08c00", "screw": "#56606e", "head": "#353d48", "axis": "#f08c00"},
             "plate": {"thread": "#e64980", "screw": "#9c36b5", "head": "#5f1f70", "axis": "#9c36b5"},
-            "pin": {"axis": "#2f9e44"}}
+            "pin": {"axis": "#7d8590"}}
 ROLE_LEG = {"flange": ("Filetti feed → guida esterna", "Viti feed → guida esterna"),
             "plate": ("Filetti piastrina → feed", "Viti piastrina → feed")}
 ROLE_NAME = {"flange": "Foro della flangia", "plate": "Vite piastrina → feed", "pin": "Pin di allineamento"}
@@ -503,7 +503,7 @@ def cut_angles(plv) -> dict:
 
 
 def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guide: bool = True,
-                 explode: float = 0.0, height: int = 620, feed_color: str | None = None, below: bool = False):
+                 explode: float = 0.0, height: int = 760, feed_color: str | None = None, below: bool = False):
     import plotly.graph_objects as go
 
     s = stack(plv, gfeed)
@@ -589,10 +589,12 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0, font=dict(size=11)),
                       scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
                                  camera=dict(eye=eye)))
+    from . import view3d                                   # 80 % of the frame (full page width ≈ 1.9 : 1), whole
+    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=1.9, fill=0.80)
     return fig
 
 
-ZOOM = 1.35           # camera this much further back than plotly's default distance: the whole stack fits
+ZOOM = 1.1            # camera this much further back than plotly's default distance: the whole stack fits
 
 
 def _eye(cut, k: float = ZOOM):
