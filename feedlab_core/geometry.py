@@ -510,7 +510,7 @@ def _input_len(f, d_in):
 
 
 def wall_default(f):
-    return round(max(1.0, 0.06 * wavelength_mm(f)), 2)
+    return round(max(2.0, 0.06 * wavelength_mm(f)), 2)
 
 
 def build(kind: str, f_ghz: float, *, fD: float | None = None, opening_deg: float | None = None,
