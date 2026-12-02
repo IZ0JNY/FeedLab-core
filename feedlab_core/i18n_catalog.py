@@ -973,8 +973,6 @@ ENTRIES = [
     ("**Guida d'onda:** {wg}, flangia rotonda {name}", '**Waveguide:** {wg}, round flange {name}'),
     ('Piastrina λ/4 di adattamento: guida circolare del feed → guida WR, flangia rotonda', 'λ/4 matching plate: feed circular waveguide → WR waveguide, round flange'),
     ('Ho misurato la mia parabola', 'I measured my dish'),
-    ('Elevazione (°)', 'Elevation (°)'),
-    ('Perdita linea (dB)', 'Line loss (dB)'),
     ('perdita della linea feed → LNA (RX) o PA → feed (TX)', 'loss of the line feed → LNA (RX) or PA → feed (TX)'),
     ('📂 Quote dal progetto aperto ({name}, {f:g} GHz). Cambiando banda il feed viene riprogettato per la nuova frequenza.', '📂 Dimensions from the opened project ({name}, {f:g} GHz). Changing band designs the feed again for the new frequency.'),
     ('Banda cambiata da {a:g} a {b:g} GHz: progetto scaricato, quote ricalcolate per {b:g} GHz.', 'Band changed from {a:g} to {b:g} GHz: project closed, dimensions recomputed for {b:g} GHz.'),
