@@ -1148,7 +1148,7 @@ ENTRIES = [
     ('Spessore parete (mm)', 'Wall thickness (mm)'),
     ('spessore della parete', 'wall thickness'),
     ('Sezione laterale', 'Side section'),
-    ('Vista frontale (dalla bocca del feed)', 'Front view (from the mouth of the feed)'),
+    ('Vista dalla bocca', 'View from the mouth'),
     ("Passa il mouse su una quota a sinistra o sul disegno: la parte corrispondente si colora e compare il nome della quota.",
      'Move the mouse over a dimension on the left or over the drawing: the matching part is highlighted and the name of the dimension appears.'),
     ('calcolata', 'calculated'),
