@@ -1982,6 +1982,8 @@ ENTRIES = [
     ('spegnile per vedere le filettature interne dei fori', 'turn them off to see the internal threads of the holes'),
     ('Flangia della guida', 'Waveguide flange'),
     ('Pezzi trasparenti', 'See-through parts'),
+    ('Spaccato', 'Cut-away'),
+    ('Feed + piastrina montati, interi', 'Feed + plate assembled, whole'),
     ('viti, teste e lamature si vedono dentro flangia, piastrina e base del feed', 'screws, heads and counterbores show inside waveguide flange, plate and feed base'),
     ('Pezzi separati (esploso, mm)', 'Parts apart (exploded, mm)'),
     ('Nessun foro da confrontare: scegli uno schema di montaggio con i fori.', 'No holes to compare: choose an assembly scheme with holes.'),

@@ -338,15 +338,18 @@ def _thread_dims(name):
     return d / 2, d / 2 - 0.6134 * p, d / 2 - 0.5413 * p, p   # major, external minor, internal minor, pitch
 
 
-def _screw_mesh(sh, hd, sk, s: Screw, cut, dz):
+def _screw_mesh(sh, hd, sk, s: Screw, cut, dz, lite: bool = False):
     r_maj, r_min, _, p = _thread_dims(s.name)
     up = s.z_tip > s.z_bear                                # shank goes up from the head
     # head a hair off its bearing face (no coincident faces with the counterbore floor or the flange)
     s = Screw(s.name, s.x, s.y, s.z_bear + (-GAP_HEAD if up else GAP_HEAD), s.z_tip, s.head, s.role, s.shift)
     z0, z1 = sorted((s.z_bear, s.z_tip))
-    nz = int(abs(z1 - z0) / p * 10) + 2
-    _revolve(sh, s.x, s.y, z0 + dz, z1 + dz, lambda th, z: _thread_r(th, z - dz, p, r_maj - GAP_SCREW, r_min),
-             cut, nz, 40)
+    if lite:                                               # whole view: plain shank (light mesh, smooth rotation)
+        _revolve(sh, s.x, s.y, z0 + dz, z1 + dz, lambda th, z: r_maj - GAP_SCREW + 0 * th, cut, 2, 24)
+    else:
+        nz = int(abs(z1 - z0) / p * 10) + 2
+        _revolve(sh, s.x, s.y, z0 + dz, z1 + dz, lambda th, z: _thread_r(th, z - dz, p, r_maj - GAP_SCREW, r_min),
+                 cut, nz, 40)
     sgn = -1 if up else 1                                  # the head is on the other side of the bearing face
     if s.head == "flat":
         dk, k, _ = CSK.get(s.name, (2 * r_maj * 1.9, r_maj, 90))
@@ -520,12 +523,20 @@ def cut_angles(plv) -> dict:
 
 def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guide: bool = True,
                  explode: float = 0.0, height: int | None = None, feed_color: str | None = None, below: bool = False,
-                 transparent: bool = False):
+                 transparent: bool = False, whole: bool = False, frame_w: int = 1040):
+    """whole=True: the WHOLE feed horn mounted on the plate (and waveguide), not cut, opaque, light screws
+    and no thread surfaces or hole axes: a smooth view to rotate next to the cut-away (Ivan, 2026-12-03)."""
     import plotly.graph_objects as go
 
     s = stack(plv, gfeed)
     T = s["T"]
-    parts = parts_mesh(plv, gfeed, cut)
+    if whole:
+        from .cad import mesh as feed_mesh
+        cut, transparent = None, False
+        parts = dict(parts_mesh(plv, gfeed, None))
+        parts["feed"] = feed_mesh(gfeed)
+    else:
+        parts = parts_mesh(plv, gfeed, cut)
     dz = {"feed": 0.0, "plate": -explode, "guide": -2.6 * explode}
     fig = go.Figure()
     light = dict(ambient=0.65, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
@@ -533,7 +544,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     if below:                                              # from the waveguide side: counterbores of the plate
         eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
     # plotly's default light position: with the orthographic camera a light "at the viewer" left every face dark
-    names = {"feed": "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
+    names = {"feed": "Feed" if whole else "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
     # see-through parts (Ivan, 2026-12-03): screws, heads and their counterbores show inside the metal
     part_op = PART_OPACITY if transparent else 1.0
     for key in ("feed", "plate", "guide"):
@@ -548,7 +559,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     sh = {"flange": _Acc(), "plate": _Acc()}
     hd = {"flange": _Acc(), "plate": _Acc()}
     sk, pins = _Acc(), _Acc()
-    for t in s["threads"]:
+    for t in ([] if whole else s["threads"]):
         if t.part == "guide" and not guide:
             continue
         if not _keep(cut, t.x, t.y, 0):
@@ -564,12 +575,13 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                 continue
             c = _wall(cut, sc.x, sc.y)
             o = {"feed": explode * 1.2, "guide": -3.8 * explode, "plate": -1.6 * explode}[sc.shift]
-            _screw_mesh(sh[sc.role], hd[sc.role], sk, sc, c, o)
+            _screw_mesh(sh[sc.role], hd[sc.role], sk, sc, c, o, lite=whole)
         for x, y, d, z0, z1 in s["pins"]:
             if not _keep(cut, x, y, 0):
                 continue
             c = _wall(cut, x, y)
-            _revolve(pins, x, y, z0 - explode, z1 - explode * 0.5, lambda th, z, d=d: d / 2 - GAP_THREAD + 0 * th, c, 2, 32)
+            _revolve(pins, x, y, z0 - explode, z1 - explode * 0.5, lambda th, z, d=d: d / 2 - GAP_THREAD + 0 * th, c, 2,
+                     24 if whole else 32)
     groups = []
     for role in ("flange", "plate"):
         groups += [(thr[role], ROLE_COL[role]["thread"], ROLE_LEG[role][0], role),
@@ -588,7 +600,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                                 flatshading=True, lighting=light, name=name or "", showlegend=leg,
                                 legendgroup=name or "", hoverinfo="skip" if name is None else "name"))
     # hole axes: dashed lines through the whole stack, one per hole position of the plate
-    if s["pm"] is not None:
+    if s["pm"] is not None and not whole:
         top = s["tb"] + 6.0 + (explode * 1.2 if screws else 0)
         bot = -T - (s["guide"]["G"] if s["guide"] else 0) - 3.8 * explode - 6.0
         first = True
@@ -606,17 +618,18 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                                            line=dict(color=ROLE_COL[role]["axis"], width=3, dash="dash")))
                 first = False
     from . import view3d
-    W_FRAME, TOP = 1040, 30                 # page width in a 1500 px window; legend strip above the scene
+    W_FRAME, TOP = frame_w, 30              # frame width in a 1500 px window; legend strip above the scene
     if height is None:                      # frame height follows the shape of the part: no empty bands
         hr = view3d.shape_ratio(fig, (eye["x"], eye["y"], eye["z"]))
         height = int(min(820, max(360, 0.75 * W_FRAME * hr / 0.8 + TOP)))
     fig.update_layout(height=height, margin=dict(l=0, r=0, t=TOP, b=0),
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0, font=dict(size=11)),
+                      showlegend=not whole,      # the whole view sits next to the cut-away and shares its legend
                       # no axes: in this squat close-up the y and z tick labels fell on top of each other
                       scene=dict(aspectmode="data", xaxis_visible=False, yaxis_visible=False, zaxis_visible=False,
                                  camera=dict(eye=eye)))
     # 80 % of the frame (Ivan: the detail a little smaller than the other views), whole
-    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=W_FRAME / (height - TOP), fill=0.80)
+    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=W_FRAME / (height - TOP), fill=0.90 if whole else 0.80)
     return fig
 
 
