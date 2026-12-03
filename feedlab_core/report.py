@@ -251,6 +251,42 @@ def _assembly_pages(pdf, proj, S):
     except Exception:
         pass
     pdf.savefig(fig)
+    _production_page(pdf, proj, S)
+
+
+def _production_page(pdf, proj, S):
+    """«Ready for production» check of the Feed + plate assembly tab (computed there, for the current mounting)."""
+    import textwrap
+    pc = S.get("production_check")
+    if not pc or pc.get("cfg") != S.get("mount_cfg"):
+        return
+    fig = _fig()
+    _header(fig, proj, "Controllo: pronto per la produzione?")
+    v = pc["verdict"]
+    head = {"ok": ("PRONTO PER LA PRODUZIONE", "#2b8a3e"), "warn": ("SI PUÒ PRODURRE, CON AVVISI", "#e67700"),
+            "fail": ("NON ANCORA PRONTO: PROBLEMI DA CORREGGERE", "#c92a2a")}[v]
+    fig.text(0.06, 0.905, _tr(head[0]), fontsize=12, weight="bold", color=head[1])
+    y = 0.87
+    mark = {"ok": ("OK", "#2b8a3e"), "warn": ("!", "#e67700"), "fail": ("X", "#c92a2a")}
+    for it in pc["items"]:
+        if y < 0.08:
+            break
+        m, c = mark[it["status"]]
+        fig.text(0.06, y, m, fontsize=9, weight="bold", color=c)
+        fig.text(0.10, y, _tr(it["title"]), fontsize=9, weight="bold")
+        y -= 0.018
+        lines = [(f"{p}  ->  {_tr('Correzione')}: {f}", "#c92a2a" if lv == "fail" else "#e67700")
+                 for lv, p, f in it["problems"]] + [(t, "0.25") for t in it["checked"]]
+        for t, col in lines:
+            for k, ln in enumerate(textwrap.wrap(t, 118)):
+                fig.text(0.11 if k == 0 else 0.125, y, ("• " if k == 0 else "") + ln, fontsize=7, color=col)
+                y -= 0.0145
+        y -= 0.008
+    fig.text(0.06, 0.045, "\n".join(textwrap.wrap(_tr(
+        "Soglie: fori coassiali entro 0.01 mm · gioco nei fori passanti ≥ 0.05 mm · filetto ≥ 1 × d (sotto 0.6 × d si "
+        "spana) · metallo ≥ 0.8 mm verso il bordo, ≥ 0.6 mm tra due fori, ≥ 0.8 mm verso la guida circolare e sotto i "
+        "fori ciechi · lamatura ≤ 40 % dello spessore della piastrina."), 150)), fontsize=6.5, color="0.35")
+    pdf.savefig(fig)
 
 
 def _pages_pdf(proj, builders) -> bytes:

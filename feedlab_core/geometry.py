@@ -205,6 +205,37 @@ def _wall_polygon(profile, t, flange_r=None, flange_t=None):
     return np.array(poly)
 
 
+def _neck(poly, n, flange_t, z1, rn):
+    """Outer wall of the horn narrowed to radius rn between the flange top and z1 (room for the screw heads
+    resting on the base). poly = inner profile (n points) + outer wall from the aperture down to the flange +
+    flange corners; only the outer wall above the flange is touched."""
+    pts = [tuple(map(float, p)) for p in poly]
+    inner, rest = pts[:n], pts[n:]
+    k = next((i for i, (r, z) in enumerate(rest) if z <= flange_t + 1e-9), len(rest) - 1)
+    wall, tail = rest[:k + 1], rest[k + 1:]
+    out = []
+    for i, (r, z) in enumerate(wall):
+        if i and wall[i - 1][1] > z1 + 1e-9 and z < z1 - 1e-9:        # crossing z1 going down
+            r0, z0 = wall[i - 1]
+            rc = r0 + (r - r0) * (z1 - z0) / (z - z0)
+            out.append((rc, z1))
+            if rc > rn:
+                out.append((rn, z1))
+        out.append((min(r, rn), z) if z <= z1 + 1e-9 else (r, z))
+    return np.array(inner + out + tail)
+
+
+def _r_at(profile, z):
+    """Inner radius of the (z, r) profile at height z (largest one on a step)."""
+    best = profile[0][1]
+    for (za, ra), (zb, rb) in zip(profile, profile[1:]):
+        if za <= z <= zb:
+            best = max(ra, rb) if zb - za < 1e-12 else ra + (rb - ra) * (z - za) / (zb - za)
+            if zb - za >= 1e-12:
+                break
+    return best
+
+
 def _upper_envelope(pts):
     """Upper concave envelope of (z, r) points: the smallest outline without dents that contains them."""
     h = []
@@ -354,6 +385,7 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     t_user = BASE.get("thickness")
     fl_t = (max(1.0, float(t_user)) if t_user else
             max(max(1.5, 0.12 * lam), t_need if mnt is not None else 0.0)) if flange else None
+    neck_plan = None
     if mnt is not None:
         if mnt.feed_cbore:                         # through holes: screws from the feed side, grip = base under the head
             cbk = max((h.cb_depth for h in mnt.feed_holes if h.kind == "cbore_back"), default=0.0)
@@ -364,17 +396,34 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
                 notes = list(notes) + [f"base {fl_t:.2f} mm troppo sottile per la lamatura ({cbk:g} mm): aumentala"]
             # horn body around the screw heads: close to the base (head + hex key, ~12 mm) it must leave them
             # free; higher up a flare may overhang them (an L hex key still reaches the screw)
+            # the heads (resting on the base or in its counterbores) need the horn body clear of them up to
+            # their top: if it is not, the outer wall is narrowed there (neck) when enough wall is left, else
+            # the scheme cannot be mounted (Ivan, 2026-12-03: WR-12 Skobelev, 4-40 heads inside the body)
             from .flanges import HEADS
             heads = [math.hypot(h.x, h.y) - (h.cb_dia or HEADS[mnt.screw][0]) / 2
                      for h in mnt.feed_holes if h.kind == "cbore_back"]
-            r_low = max((r for z, r in profile if z <= fl_t + 12.0), default=profile[0][1]) + t + 0.3
+            if heads:
+                z_head = max(fl_t, fl_t - cbk + HEADS[mnt.screw][1]) + 0.5
+                head_in = min(heads)
+                neck_plan = (head_in - 0.3, z_head)
+            # a straight hex key (≈ 0.8 d across flats) must reach the sockets past the whole horn body
+            from .flanges import SCREWS as _SC
+            keys = [math.hypot(h.x, h.y) - 0.4 * _SC[mnt.screw][0] for h in mnt.feed_holes if h.kind == "cbore_back"]
             r_all = max(r for _, r in profile) + t + 0.3
-            if any(d < r_low for d in heads):
-                notes = list(notes) + ["le teste delle viti toccano il corpo del feed: allunga la guida d'ingresso "
-                                       "o usa i fori filettati nella base"]
-            elif any(d < r_all for d in heads):
+            if heads and any(d < r_all for d in keys):
                 notes = list(notes) + ["la svasatura del feed sovrasta le viti: per serrarle serve una chiave a "
                                        "brugola a L (non un cacciavite dritto)"]
+        elif mnt.base_holes != "tap":              # waveguide screwed into the plate (plate→feed screws)
+            mnt.guide_in = 0.0
+            pt = MOUNT.get("plate_t")
+            if mnt.base_holes == "none":
+                notes = list(notes or []) + [
+                    (f"viti della guida {mnt.screw} avvitate nella piastrina: nessun foro nella base, la punta deve "
+                     f"restare nella piastrina ({pt:.2f} mm)") if pt else
+                    f"viti della guida {mnt.screw} avvitate nella piastrina: nessun foro nella base"]
+            else:
+                notes = list(notes or []) + [f"viti della guida {mnt.screw} avvitate nella piastrina: i fori passanti "
+                                             "della base lasciano solo spazio alla punta"]
         else:                                      # threaded through: the thread is the whole base
             from .flanges import SCREWS
             mnt.guide_in = fl_t
@@ -490,6 +539,30 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
                 "" if r_used >= R - 1e-6 else
                 f" (minimo R {r_used:.2f} mm sul bordo dell'apertura e dove la parete è sottile)") +
                 "; interno a spigolo vivo"]
+    if neck_plan is not None:
+        rn, z1 = neck_plan
+
+        def r_body(poly):                          # largest radius of the metal between the flange top and z1
+            rr = []
+            for (ra, za), (rb, zb) in zip(poly, np.roll(poly, -1, axis=0)):
+                lo, hi = sorted((za, zb))
+                if hi <= fl_t + 1e-9 or lo >= z1:
+                    continue
+                for zz in (max(lo, fl_t + 1e-6), min(hi, z1)):
+                    rr.append(ra if abs(zb - za) < 1e-12 else ra + (rb - ra) * (zz - za) / (zb - za))
+                    if abs(zb - za) < 1e-12:
+                        rr.append(rb)
+            return max(rr, default=0.0)
+        if r_body(wall_poly) > rn + 1e-6:
+            r_in = max(r for z, r in [(z, r) for z, r in profile if z <= z1] + [(z1, _r_at(profile, z1))])
+            if rn >= r_in + max(0.8, 0.5 * t):
+                wall_poly = _neck(wall_poly, len(profile), fl_t, z1, rn)
+                params = {**params, "head_neck": (2 * rn, z1)}
+                notes = list(notes or []) + ["esterno del feed ristretto sopra la base per lasciare libere le teste delle "
+                                             f"viti (interno invariato): Ø{2 * rn:.2f} × {z1:.1f} mm"]
+            else:
+                notes = list(notes or []) + ["le teste delle viti toccano il corpo del feed: con questo feed lo schema non "
+                                             "si può montare, usa le viti della guida filettate nella base"]
     polys.append(wall_poly)
     for p in extra_polys or []:
         polys.append(np.asarray(p))

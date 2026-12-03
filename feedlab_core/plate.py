@@ -381,7 +381,9 @@ def _holes_text(p: MatchingPlate) -> str:
         return i18n.tr(tpl).format(**kw)
     m = p.mount
     lines = ["", T("FORATURA flangia {wg} {name}", wg=m.flange.wg, name=m.flange.name)]
-    lines += textwrap.wrap(T("(stessi 4 fori della flangia nella piastrina e nella base del feed; coordinate dal centro)"), 58)
+    lines += textwrap.wrap(T("(fori della flangia solo nella piastrina, nessuno nella base del feed; coordinate dal centro)")
+                           if m.base_holes == "none" else
+                           T("(stessi 4 fori della flangia nella piastrina e nella base del feed; coordinate dal centro)"), 58)
     for h in m.plate_holes:
         cw = textwrap.wrap(i18n.tr(h.callout), 38) or [""]
         lines.append(f"  x {h.x:+7.2f}  y {h.y:+7.2f}  {cw[0]}")
@@ -390,6 +392,12 @@ def _holes_text(p: MatchingPlate) -> str:
         lines += ["  " + x for x in textwrap.wrap(T("base del feed: fori filettati {th} passanti; viti della guida: flangia "
                                                     "guida + {t:.1f} mm di piastrina + {s:.1f} mm nella base",
                                                     th=m.thread, t=p.body_t, s=m.guide_in), 58)]
+    elif not m.feed_cbore:
+        lines += ["  " + x for x in textwrap.wrap(
+            T("base del feed: nessun foro della flangia; viti della guida {sc} avvitate in questa piastrina (la punta "
+              "resta nella piastrina, {t:.1f} mm)", sc=m.screw, t=p.body_t) if m.base_holes == "none" else
+            T("base del feed: fori passanti di sfogo; viti della guida {sc} avvitate in questa piastrina",
+              sc=m.screw), 58)]
     elif m.guide_in:
         lines += ["  " + x for x in textwrap.wrap(T("base del feed: fori passanti, viti {sc} dal lato del feed: base {s:.1f} mm "
                                                     "sotto la testa + {t:.1f} mm di piastrina + filetto nella flangia della guida",
@@ -402,6 +410,8 @@ def _holes_text(p: MatchingPlate) -> str:
         drill = max((h.depth or 0.0 for h in m.feed_holes if h.kind == "tap" and h.depth), default=0.0)
         for x in ((T("viti piastra→feed: 4 × {ps} × {ln} a testa piana Phillips (svasate, a filo)", ps=m.plate_screw,
                      ln=m.screw_len_label) if m.plate_head == "flat" else
+                   T("viti piastra→feed: 4 × {ps} × {ln} a testa cilindrica Phillips ISO 7045 (testa nella lamatura)",
+                     ps=m.plate_screw, ln=m.screw_len_label) if m.plate_head == "pan" else
                    T("viti piastra→feed: 4 × {ps} × {ln} a brugola ISO 4762 (testa nella lamatura)", ps=m.plate_screw,
                      ln=m.screw_len_label)),
                   T("(2 × spessore {t:.2f} → {ln}); nel feed: vite {s:.1f}, foro prof. {d:.0f} (pari), filetto prof. {tp:.1f}",
