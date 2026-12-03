@@ -18,12 +18,12 @@ import numpy as np
 
 from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PITCH, SCREWS, _rot, hole_role
 
-COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#3a9a3a"}
+COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#c3c8ce"}     # pins: steel (silver)
 # colours by role: what fixes feed + plate to the external waveguide (orange threads, steel screws) and what
 # holds the plate on the feed (magenta threads, purple screws, as in the cross-section sketch)
 ROLE_COL = {"flange": {"thread": "#f08c00", "screw": "#56606e", "head": "#353d48", "axis": "#f08c00"},
             "plate": {"thread": "#e64980", "screw": "#9c36b5", "head": "#5f1f70", "axis": "#9c36b5"},
-            "pin": {"axis": "#2f9e44"}}
+            "pin": {"axis": "#7d8590"}}
 ROLE_LEG = {"flange": ("Filetti feed → guida esterna", "Viti feed → guida esterna"),
             "plate": ("Filetti piastrina → feed", "Viti piastrina → feed")}
 ROLE_NAME = {"flange": "Foro della flangia", "plate": "Vite piastrina → feed", "pin": "Pin di allineamento"}
@@ -126,7 +126,9 @@ def stack(plv, gfeed) -> dict:
                 out["screws"].append(Screw(ps, h.x, h.y, bear, tip, "flat" if flat else "allen", role, "plate"))
         elif role == "pin":
             depth = h.depth or tb
-            z0 = -T - (min(3.0, G - 0.5) if h.kind == "dowel" else 0.0)
+            # waveguide dowels sit 3 mm (at most) in the flange; plate–feed pins start a hair above the plate's
+            # waveguide face, so that their end never lies in the plane of the flange face
+            z0 = -T - min(3.0, G - 0.5) + 0.05 if h.kind == "dowel" else -T + 0.05
             out["pins"].append((h.x, h.y, h.dia, z0, depth - 0.2))
     return out
 
@@ -248,7 +250,7 @@ def _grid_faces(nz, nt, wrap):
 # small clearances (mm) so that no two surfaces of the view coincide: coincident surfaces flicker (z-fighting)
 # when the view is rotated
 GAP_THREAD = 0.05     # internal thread root inside the bore opened to the major diameter
-GAP_SCREW = 0.10      # screw crest inside the internal thread root
+GAP_SCREW = 0.16      # screw crest inside the internal thread root (> the chord error of the sampled profiles)
 GAP_HEAD = 0.04       # screw head just off its bearing face (counterbore floor, flange face)
 
 
@@ -441,8 +443,11 @@ def _parts(plv, gfeed, cut, above, tol):
         gd = gd.union(tube).cut(cq.Workplane("XY").workplane(offset=z0 - w.a_mm - 1).rect(a, b).extrude(w.a_mm + G + 2))
         for x, y, dia, kind in g["holes"]:
             dd = 2 * _thread_dims(g["screw"])[0] if kind == "tap" else dia
-            gd = gd.cut(cq.Workplane("XY").workplane(offset=z0 - 0.1).center(x, y).circle(dd / 2)
-                        .extrude(G + 0.2 if kind != "dowel" else 3.1))
+            if kind == "dowel":                            # blind, from the face against the plate (z = −T)
+                hd = min(3.0, G - 0.5) + 0.1
+                gd = gd.cut(cq.Workplane("XY").workplane(offset=-T - hd).center(x, y).circle(dd / 2).extrude(hd + 0.1))
+            else:
+                gd = gd.cut(cq.Workplane("XY").workplane(offset=z0 - 0.1).center(x, y).circle(dd / 2).extrude(G + 0.2))
     for th in s["threads"]:                                # open the tapped holes to the major diameter
         r = _thread_dims(th.name)[0]
         cyl = cq.Workplane("XY").workplane(offset=th.z0 - 0.01).center(th.x, th.y).circle(r).extrude(th.z1 - th.z0 + 0.02)
@@ -503,7 +508,7 @@ def cut_angles(plv) -> dict:
 
 
 def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guide: bool = True,
-                 explode: float = 0.0, height: int = 620, feed_color: str | None = None, below: bool = False):
+                 explode: float = 0.0, height: int | None = None, feed_color: str | None = None, below: bool = False):
     import plotly.graph_objects as go
 
     s = stack(plv, gfeed)
@@ -511,11 +516,11 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     parts = parts_mesh(plv, gfeed, cut)
     dz = {"feed": 0.0, "plate": -explode, "guide": -2.6 * explode}
     fig = go.Figure()
-    light = dict(ambient=0.5, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
+    light = dict(ambient=0.65, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
     eye = _eye(cut, ZOOM + 0.02 * explode)              # pulled apart: taller stack, camera further back
     if below:                                              # from the waveguide side: counterbores of the plate
         eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
-    lpos = dict(x=1e4 * eye["x"], y=1e4 * eye["y"], z=1e4 * (eye["z"] + 0.8))     # light from the viewer, above
+    # plotly's default light position: with the orthographic camera a light "at the viewer" left every face dark
     names = {"feed": "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
     for key in ("feed", "plate", "guide"):
         if key not in parts or (key == "guide" and not guide):
@@ -523,7 +528,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         v, f = parts[key]
         col = feed_color if (key == "feed" and feed_color) else COL[key]
         fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2] + dz[key], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                flatshading=True, lighting=light, lightposition=lpos, name=names[key], showlegend=True, hoverinfo="name"))
+                                flatshading=True, lighting=light, name=names[key], showlegend=True, hoverinfo="name"))
     thr = {"flange": _Acc(), "plate": _Acc()}
     sh = {"flange": _Acc(), "plate": _Acc()}
     hd = {"flange": _Acc(), "plate": _Acc()}
@@ -549,7 +554,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
             if not _keep(cut, x, y, 0):
                 continue
             c = _wall(cut, x, y)
-            _revolve(pins, x, y, z0 - explode, z1 - explode * 0.5, lambda th, z, d=d: d / 2 - 0.01 + 0 * th, c, 2, 32)
+            _revolve(pins, x, y, z0 - explode, z1 - explode * 0.5, lambda th, z, d=d: d / 2 - GAP_THREAD + 0 * th, c, 2, 32)
     groups = []
     for role in ("flange", "plate"):
         groups += [(thr[role], ROLE_COL[role]["thread"], ROLE_LEG[role][0], role),
@@ -565,7 +570,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         leg = name is not None and name not in shown           # heads share the legend entry of their screws
         shown.add(name)
         fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                flatshading=True, lighting=light, lightposition=lpos, name=name or "", showlegend=leg,
+                                flatshading=True, lighting=light, name=name or "", showlegend=leg,
                                 legendgroup=name or "", hoverinfo="skip" if name is None else "name"))
     # hole axes: dashed lines through the whole stack, one per hole position of the plate
     if s["pm"] is not None:
@@ -585,14 +590,22 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                                            legendgroup="axes", showlegend=first,
                                            line=dict(color=ROLE_COL[role]["axis"], width=3, dash="dash")))
                 first = False
-    fig.update_layout(height=height, margin=dict(l=0, r=0, t=30, b=0),
+    from . import view3d
+    W_FRAME, TOP = 1040, 30                 # page width in a 1500 px window; legend strip above the scene
+    if height is None:                      # frame height follows the shape of the part: no empty bands
+        hr = view3d.shape_ratio(fig, (eye["x"], eye["y"], eye["z"]))
+        height = int(min(820, max(360, 0.75 * W_FRAME * hr / 0.8 + TOP)))
+    fig.update_layout(height=height, margin=dict(l=0, r=0, t=TOP, b=0),
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0, font=dict(size=11)),
-                      scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
+                      # no axes: in this squat close-up the y and z tick labels fell on top of each other
+                      scene=dict(aspectmode="data", xaxis_visible=False, yaxis_visible=False, zaxis_visible=False,
                                  camera=dict(eye=eye)))
+    # 80 % of the frame (Ivan: the detail a little smaller than the other views), whole
+    view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=W_FRAME / (height - TOP), fill=0.80)
     return fig
 
 
-ZOOM = 1.35           # camera this much further back than plotly's default distance: the whole stack fits
+ZOOM = 1.1            # camera this much further back than plotly's default distance: the whole stack fits
 
 
 def _eye(cut, k: float = ZOOM):

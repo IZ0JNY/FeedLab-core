@@ -24,7 +24,7 @@ SCHEMES = {
                         "Flangia rotonda MIL: fori passanti in base e piastrina, viti dal lato del feed avvitate nella "
                         "flangia della guida; i pin della flangia allineano guida, piastrina e feed."),
     "round_guide_side": ("Viti della guida filettate nella base + pin",
-                         "Flangia rotonda MIL: le viti 4-40 della guida attraversano la piastrina e si avvitano nella "
+                         "Flangia rotonda MIL: le viti della guida (4-40 UNC, M2.5 con le metriche) attraversano la piastrina e si avvitano nella "
                          "base del feed (filettata passante); i pin della flangia allineano il tutto."),
     "none": ("Nessun foro", "Base del feed e piastrina senza fori (fissaggio a cura tua)."),
 }
@@ -51,72 +51,91 @@ def defaults(scheme: str, wg: str, f_ghz: float | None, system: str = "metric") 
     elif scheme == "plate_screwed":
         d.update(plate_tap=True, plate_screw=plate_screw_options(f_ghz)[0])
     elif scheme == "round_guide_side":
-        d.update(base_holes="tap", thread="4-40 UNC")
+        d.update(base_holes="tap", thread=base_thread_options(wg, f_ghz, system)[0])   # 4-40 UNC, metric M2.5
     return d
 
 
-def section_fig(scheme: str, tr=lambda s: s, screw: str = "", plate_screw: str = ""):
-    """Cross-section sketch (not to scale) of the stack external waveguide | λ/4 plate | feed base for a scheme."""
+def section_notes(scheme: str, tr=lambda s: s) -> list[str]:
+    """Short notes explaining the cross-section sketch of a scheme."""
+    if scheme in ("feed_side", "round_feed_side"):
+        notes = [tr("vite dal lato del feed, testa nella lamatura della base; filetto nella flangia della guida")]
+    elif scheme in ("guide_side", "round_guide_side"):
+        notes = [tr("vite dal lato della guida; filetto nella base del feed")]
+    elif scheme == "plate_screwed":
+        notes = [tr("vite della guida filettata nella piastrina; vite piastrina→feed con la testa nella lamatura della piastrina")]
+    else:
+        notes = [tr("nessun foro")]
+    if scheme.startswith("round"):
+        notes.append(tr("pin di allineamento (grigio)"))
+    return notes
+
+
+def section_fig(scheme: str, tr=lambda s: s, screw: str = "", plate_screw: str = "", notes: bool = True):
+    """Cross-section sketch (not to scale) of the stack external waveguide | λ/4 plate | feed base for a scheme.
+
+    notes=False leaves the explanation out of the picture (the app shows it as a caption under it)."""
+    import textwrap
+
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Polygon, Rectangle
 
-    fig, ax = plt.subplots(figsize=(5.2, 4.0), dpi=110)
-    ax.set_xlim(-12, 14); ax.set_ylim(-8.2, 13.2); ax.set_aspect("equal"); ax.axis("off")
-    layers = [("guide", -3.0, 0.0, "#9fb7d6", tr("flangia della guida esterna")),
-              ("plate", 0.0, 2.2, "#e0c46c", tr("piastrina λ/4")),
-              ("base", 2.2, 5.0, "#c9a227", tr("base del feed"))]
+    fig, ax = plt.subplots(figsize=(5.0, 2.85 if notes else 2.5), dpi=150)
+    ax.set_xlim(-11.6, 26.5); ax.set_ylim(-7.4 if notes else -5.0, 12.4); ax.set_aspect("equal"); ax.axis("off")
+    EC, LW = "#33414f", 0.7
+    layers = [("guide", -3.0, 0.0, "#b4c8e0", tr("flangia della guida esterna")),
+              ("plate", 0.0, 2.0, "#ecd892", tr("piastrina λ/4")),
+              ("base", 2.0, 4.6, "#d9b443", tr("base del feed"))]
     for _, y0, y1, col, lab in layers:
-        for x0, x1 in ((-11, -2.2), (2.2, 11)):                    # the waveguide opening in the middle
-            ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc=col, ec="k", lw=0.8))
-        ax.text(11.4, (y0 + y1) / 2, lab, va="center", fontsize=7)
-    # feed horn above the base
-    ax.add_patch(Polygon([(-2.2, 5), (-2.2, 9), (-5.5, 12.5), (-6.5, 12.5), (-3.2, 9), (-3.2, 5)], fc="#c9a227", ec="k", lw=0.8))
-    ax.add_patch(Polygon([(2.2, 5), (2.2, 9), (5.5, 12.5), (6.5, 12.5), (3.2, 9), (3.2, 5)], fc="#c9a227", ec="k", lw=0.8))
-    ax.text(0, 11.6, tr("feed"), ha="center", fontsize=7, bbox=dict(fc="white", ec="none", pad=0.5))
-    ax.annotate("", (0, -4.2), (0, 12.8), arrowprops=dict(arrowstyle="-", ls="-.", lw=0.5, color="0.4"))
+        for x0, x1 in ((-11, -2.0), (2.0, 11)):                    # the waveguide opening in the middle
+            ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc=col, ec=EC, lw=LW))
+        ym = (y0 + y1) / 2
+        ax.plot([11.2, 12.6], [ym, ym], color="0.45", lw=0.5)
+        ax.text(12.9, ym, lab, va="center", fontsize=8.5, color="#1f2a36")
+    # feed horn above the base (thin wall, opening flare)
+    for sgn in (-1, 1):
+        ax.add_patch(Polygon([(sgn * 2.0, 4.6), (sgn * 2.0, 8.0), (sgn * 5.6, 11.4), (sgn * 6.5, 11.4),
+                              (sgn * 2.8, 7.9), (sgn * 2.8, 4.6)], fc="#d9b443", ec=EC, lw=LW))
+    ax.text(0, 10.6, tr("feed"), ha="center", fontsize=8.5, color="#1f2a36",
+            bbox=dict(fc="white", ec="none", pad=0.6))
+    ax.plot([0, 0], [-4.4, 11.9], ls=(0, (6, 2, 1, 2)), lw=0.5, color="0.45")
 
-    def screw(x, y_head, y_tip, up=True, head_w=2.4, head_h=1.2, col="#555"):
+    def screw(x, y_head, y_tip, up=True, head_w=2.2, head_h=1.0, col="#5b6570"):
         """head at y_head, shank to y_tip; up=True: head below, shank going up."""
         if up:
-            ax.add_patch(Rectangle((x - head_w / 2, y_head - head_h), head_w, head_h, fc=col, ec="k", lw=0.6))
-            ax.add_patch(Rectangle((x - 0.55, y_head), 1.1, y_tip - y_head, fc=col, ec="k", lw=0.6))
+            ax.add_patch(Rectangle((x - head_w / 2, y_head - head_h), head_w, head_h, fc=col, ec=EC, lw=0.6))
+            ax.add_patch(Rectangle((x - 0.5, y_head), 1.0, y_tip - y_head, fc=col, ec=EC, lw=0.6))
         else:
-            ax.add_patch(Rectangle((x - head_w / 2, y_head), head_w, head_h, fc=col, ec="k", lw=0.6))
-            ax.add_patch(Rectangle((x - 0.55, y_tip), 1.1, y_head - y_tip, fc=col, ec="k", lw=0.6))
+            ax.add_patch(Rectangle((x - head_w / 2, y_head), head_w, head_h, fc=col, ec=EC, lw=0.6))
+            ax.add_patch(Rectangle((x - 0.5, y_tip), 1.0, y_head - y_tip, fc=col, ec=EC, lw=0.6))
 
     def thread(x, y0, y1):
-        for y in [y0 + 0.35 * i for i in range(int((y1 - y0) / 0.35) + 1)]:
-            ax.plot([x - 0.9, x + 0.9], [y, y + 0.2], lw=0.4, color="k")
+        n = int((y1 - y0) / 0.32)
+        for i in range(n + 1):
+            y = y0 + 0.32 * i
+            ax.plot([x - 0.75, x + 0.75], [y, y + 0.18], lw=0.4, color="#1f2a36")
 
-    def cbore(x, y0, y1, w=2.8):
-        ax.add_patch(Rectangle((x - w / 2, y0), w, y1 - y0, fc="white", ec="k", lw=0.6))
+    def cbore(x, y0, y1, w=2.6):
+        ax.add_patch(Rectangle((x - w / 2, y0), w, y1 - y0, fc="white", ec=EC, lw=0.6))
 
-    notes = []
     if scheme in ("feed_side", "round_feed_side"):
-        cbore(7.5, 3.4, 5.0)
-        screw(7.5, 3.4, -2.6, up=False)
-        thread(7.5, -2.6, -0.2)
-        notes.append(tr("vite dal lato del feed, testa nella lamatura della base; filetto nella flangia della guida"))
+        cbore(7.0, 3.6, 4.6)
+        screw(7.0, 3.6, -2.6, up=False)
+        thread(7.0, -2.6, -0.2)
     elif scheme in ("guide_side", "round_guide_side"):
-        screw(7.5, -3.0, 4.8, up=True)
-        thread(7.5, 2.4, 4.8)
-        notes.append(tr("vite dal lato della guida; filetto nella base del feed"))
+        screw(7.0, -3.0, 4.4, up=True)
+        thread(7.0, 2.2, 4.4)
     elif scheme == "plate_screwed":
-        screw(8.5, -3.0, 1.9, up=True)
-        thread(8.5, 0.2, 2.0)
-        cbore(-7.5, 0.0, 1.2)
-        screw(-7.5, 1.2, 4.4, up=True, head_w=2.0, head_h=1.0, col="#a0429a")
-        thread(-7.5, 2.4, 4.4)
-        notes.append(tr("vite della guida filettata nella piastrina; vite piastrina→feed con la testa nella lamatura della piastrina"))
-    else:
-        notes.append(tr("nessun foro"))
+        screw(7.5, -3.0, 1.8, up=True)
+        thread(7.5, 0.2, 1.8)
+        cbore(-7.0, 0.0, 1.0, w=2.2)
+        screw(-7.0, 1.0, 4.1, up=True, head_w=1.8, head_h=0.9, col="#a0429a")
+        thread(-7.0, 2.2, 4.1)
     if scheme.startswith("round"):
-        ax.add_patch(Rectangle((-8.4, -1.5), 0.8, 5.0, fc="#3a9a3a", ec="k", lw=0.5))
-        notes.append(tr("pin di allineamento (verde)"))
-    import textwrap
-    # notes well below the stack (screw heads under the waveguide flange reach about −4.5)
-    ax.text(-11.5, -5.8, "\n".join(textwrap.wrap(" · ".join(notes), 70)), fontsize=6.5, va="top")
-    fig.tight_layout()
+        ax.add_patch(Rectangle((-8.0, -1.4), 0.7, 4.6, fc="#c3c8ce", ec=EC, lw=0.5))
+    if notes:
+        txt = "\n".join(textwrap.wrap(" · ".join(section_notes(scheme, tr)), 80))
+        ax.text(-11.5, -5.0, txt, fontsize=7, va="top", color="#33414f")
+    fig.subplots_adjust(0.01, 0.01, 0.99, 0.99)
     return fig

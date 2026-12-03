@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 
 import numpy as np
 
+from . import i18n
+
 FORMAT = "FeedLab project"
 SCHEMA = 1
 AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date for EMELab
@@ -234,10 +236,30 @@ def _seed_widgets(S) -> None:
         pol, dcirc, rr, opt = rf
         S["plate_w_pol"] = "Verticale" if pol == "V" else "Orizzontale"
         S["plate_w_dcirc"], S["plate_w_rr"], S["plate_w_opt"] = float(dcirc), float(rr), bool(opt)
+        S.pop("plate_w_dcirc_src", None)            # keep the project's Ø (the plate tab records its feed again)
     sc = S.get("lab_scenario") or {}
     for w, f in (("elev", "elev_deg"), ("nf", "nf_db"), ("line", "line_loss_db"), ("rms", "rms_mm"), ("azen", "zenith_db")):
         if sc.get(f) is not None:
             S[f"lab_sc_{w}"] = int(round(sc[f])) if w == "elev" else float(sc[f])
+
+
+class RetiredFeedError(ValueError):
+    """Project file made with a feed type that is no longer in FeedLab's list (geometry.RETIRED_FEED_TYPES)."""
+
+    def __init__(self, kind: str):
+        from .geometry import RETIRED_FEED_TYPES
+        self.kind, self.name = kind, RETIRED_FEED_TYPES[kind]
+        super().__init__(self.message())
+
+    def message(self, lang: str | None = None) -> str:
+        return i18n.tr("Il feed «{name}» non è più nella lista dei feed di FeedLab: questo progetto non si può "
+                       "aprire. Scegli un altro feed nella scheda Progetto feed.", lang).format(name=i18n.tr(self.name, lang))
+
+
+def retired_check(kind) -> None:
+    from .geometry import RETIRED_FEED_TYPES
+    if kind in RETIRED_FEED_TYPES:
+        raise RetiredFeedError(kind)
 
 
 def apply(S, p: dict) -> None:
@@ -247,6 +269,7 @@ def apply(S, p: dict) -> None:
     from .wizard import Dish
     i = p["inputs"]
     d = i["dish"]
+    retired_check(i.get("feed_kind"))     # before touching the session: the open design stays as it is
     reset_design(S)
     S["dish"] = Dish(d["kind"], d["D_mm"], d["fD"], d.get("f_mm"), d.get("note", ""))
     S["measurements"] = {}                 # measurements belong to the project being opened

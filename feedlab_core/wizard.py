@@ -152,8 +152,6 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
             add("large_w2imu", ["flare 30° con punta da centri: ideale 47-241 GHz", "su offset: +1.6…2.3 dB di sun noise (W1GHZ 2024)"])
         if fD_feed > 0.95:
             add("skobelev", ["unico dual-mode adatto a f/D > 0.9 (apertura 2-6 λ)"])
-        if polarization == "linear" and f_ghz < 40 and fD_feed >= 0.48:
-            add("rect_horn", ["semplice da lamiera, diretto da guida WR"], wg=_wg_for(f_ghz))
     if dish.kind == "prime" and fD < 0.5:
         add("ve4ma", ["Super-VE4MA: 79% calc., 65% misurato (record prime-focus)"],
             ["simulazione rapida non disponibile (anello coassiale): usare openEMS"] +
@@ -164,10 +162,6 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
         if D_l > 40:
             for c in cands:
                 c.warnings.append("parabola > 40λ: valutare Cassegrain con feed dual-mode (vedi modulo Cassegrain)")
-    if 0.4 <= fD_feed <= 1.2:
-        add("diagonal_horn", ["tromba quadrata semplice (lamiera o stampa 3D), lobi E/H quasi uguali",
-                              "A.W. Love / W1GHZ: lato = 101λ / ampiezza a −10 dB"],
-            ["lobi cross-polari a −15…−20 dB nei piani dei lati: qualche punto sotto i dual-mode"])
     # Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL, v1.4: 10-76 GHz, prime f/D 0.33-0.9, offset-equivalent 0.33-0.8
     if 10 <= f_ghz <= 76 and 0.33 <= fD_feed <= (0.9 if dish.kind == "prime" else 0.8):
         add("axial_corrugated", ["Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL, 8 scalini: 81-86% (foglio di calcolo v1.4, openEMS), ampio campo di f/D",
