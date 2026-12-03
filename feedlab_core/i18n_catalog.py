@@ -7,7 +7,7 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 
 ENTRIES = [
     ('Ø{i:.3f}" ({d:.2f} mm) · foro passante per viti {s}', 'Ø{i:.3f}" ({d:.2f} mm) · through hole for {s} screws'),
-    ('Ø{d:.2f} mm · foro passante per viti {s}', 'Ø{d:.2f} mm · through hole for {s} screws'),
+    ('Ø{d:.2f} mm ({i:.3f}") · foro passante per viti {s}', 'Ø{d:.2f} mm ({i:.3f}") · through hole for {s} screws'),
     ('filetto {th} più piccolo della vite standard {std} della flangia: usa viti {th} (più gioco nei fori della flangia, serraggio più debole)', '{th} thread smaller than the standard {std} screw of the flange: use {th} screws (more play in the flange holes, weaker clamping)'),
     ('(fori della flangia solo nella piastrina, nessuno nella base del feed; coordinate dal centro)', '(flange holes only in the plate, none in the feed base; coordinates from the centre)'),
     ('lamatura {s} profonda {k:.1f} mm su {t:.2f} mm di piastrina ({p:.0f}%): sotto la testa restano solo {r:.1f} mm. Meglio viti più piccole o la testa piana svasata (svasatura profonda {c:.1f} mm)', '{s} counterbore {k:.1f} mm deep in a {t:.2f} mm plate ({p:.0f}%): only {r:.1f} mm left under the head. Better smaller screws or the flat countersunk head (countersink {c:.1f} mm deep)'),
