@@ -260,6 +260,9 @@ class Mount:
             t_need = max(t_need, cb + 1.5)
         elif self.base_holes == "tap":            # threaded through: the thread engagement is the base
             t_need = max(t_need, self.guide_in)
+        pin_d = max((h.depth or 0.0 for h in self.feed_holes if h.kind in ("dowel", "pin")), default=0.0)
+        if pin_d:                                 # blind dowel holes: 0.8 mm of metal under them
+            t_need = max(t_need, pin_d + 0.8)
         if self.plate_screw:                      # blind tapped holes of the plate→feed screws
             drill = max((h.depth or 0.0 for h in self.feed_holes if h.kind == "tap" and h.depth), default=0.0)
             t_need = max(t_need, self.engagement + 1.0, drill + 0.8)

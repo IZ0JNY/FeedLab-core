@@ -385,17 +385,6 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     t_user = BASE.get("thickness")
     fl_t = (max(1.0, float(t_user)) if t_user else
             max(max(1.5, 0.12 * lam), t_need if mnt is not None else 0.0)) if flange else None
-    if flange and not t_user and mnt is not None and mnt.base_holes == "tap" and MOUNT.get("plate_t"):
-        # waveguide screws threaded in the base: thicken the automatic base until a commercial screw length fits
-        # (47 GHz, M2.5 through a 4 mm flange + 1.9 mm plate: no length for a 3.8 mm base, M2.5×10 with 4.4 mm)
-        from .assembly3d import guide_thickness
-        from .flanges import base_tap_screw_length
-        _G = float(MOUNT.get("guide_t") or guide_thickness(mnt.screw))
-        _sys = "imperial" if "UNC" in mnt.thread else "metric"
-        for _k in range(61):
-            if base_tap_screw_length(mnt.thread, _G, float(MOUNT["plate_t"]), fl_t + 0.1 * _k, _sys):
-                fl_t = round(fl_t + 0.1 * _k, 2)
-                break
     neck_plan = None
     if mnt is not None:
         if mnt.feed_cbore:                         # through holes: screws from the feed side, grip = base under the head

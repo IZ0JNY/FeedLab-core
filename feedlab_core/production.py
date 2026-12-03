@@ -403,6 +403,15 @@ def _length_fix(T, L, sc, fm, G, T_pl, tb) -> str:
         r = F.guide_screw_length(sc.name, G, T_pl, tb, sysu)
         if r:
             return T("scegli «Fori passanti (solo sfogo…)» per la base del feed: vanno bene le viti {s} × {l}").format(s=sc.name, l=r[1])
+    if sc.shift == "guide" and fm.base_holes == "tap":
+        # a smaller thread in the base first (Ivan, 47 GHz: «offri M2»), the user chooses it in the advanced menu
+        wg = getattr(fm.flange, "wg", "")
+        for th in F.base_thread_options(wg, None, sysu) if wg else []:
+            if F.SCREWS[th][0] < F.SCREWS[sc.name][0]:
+                r = F.base_tap_screw_length(th, G, T_pl, tb, sysu)
+                if r:
+                    return T("scegli il filetto {th} per i fori della base (opzioni avanzate): vanno bene le viti {th} × {l} "
+                             "senza cambiare spessori").format(th=th, l=r[1])
     fn = {"guide": (lambda g: F.guide_screw_length(sc.name, g, T_pl, 0.0, sysu)) if fm.base_holes != "tap"
           else (lambda g: F.base_tap_screw_length(sc.name, g, T_pl, tb, sysu)),
           "feed": lambda g: F.feed_side_screw_length(sc.name, max(tb - max((h.cb_depth for h in fm.feed_holes), default=0.0), 0.0),

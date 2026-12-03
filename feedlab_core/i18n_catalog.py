@@ -7,6 +7,7 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 
 ENTRIES = [
     # «ready for production» check (production.py)
+    ('scegli il filetto {th} per i fori della base (opzioni avanzate): vanno bene le viti {th} × {l} senza cambiare spessori', 'choose the {th} thread for the base holes (advanced options): {th} × {l} screws fit without changing thicknesses'),
     ('viti piastrina → feed {s} a testa piana svasata, a filo della piastrina', 'plate → feed screws {s} with countersunk flat heads, flush with the plate'),
     ('nessuna lunghezza esatta per le viti {s}: {l} con due rondelle piane sotto la testa (totale {w})', 'no exact length for the {s} screws: {l} with two flat washers under the head ({w} in all)'),
     (', con rondelle piane per {w} sotto la testa', ', with flat washers for {w} under the head'),
