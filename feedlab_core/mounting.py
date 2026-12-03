@@ -95,12 +95,12 @@ def section_fig(scheme: str, tr=lambda s: s, screw: str = "", plate_screw: str =
             ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc=col, ec=EC, lw=LW, zorder=1))
         ym = (y0 + y1) / 2
         ax.plot([11.2, 12.6], [ym, ym], color="0.45", lw=0.5)
-        ax.text(12.9, ym, lab, va="center", fontsize=8, color=TXT)
+        ax.text(12.9, ym, lab, va="center", fontsize=9, color=TXT)
     # feed horn above the base (thin wall, opening flare)
     for sgn in (-1, 1):
         ax.add_patch(Polygon([(sgn * 2.0, 4.6), (sgn * 2.0, 8.0), (sgn * 5.6, 11.4), (sgn * 6.5, 11.4),
                               (sgn * 2.8, 7.9), (sgn * 2.8, 4.6)], fc="#d9b443", ec=EC, lw=LW))
-    ax.text(0, 10.6, tr("feed"), ha="center", fontsize=8, color=TXT, bbox=dict(fc="white", ec="none", pad=0.6))
+    ax.text(0, 10.6, tr("feed"), ha="center", fontsize=9, color=TXT, bbox=dict(fc="white", ec="none", pad=0.6))
     ax.plot([0, 0], [-4.4, 11.9], ls=(0, (6, 2, 1, 2)), lw=0.5, color="0.45")
 
     legend: list[str] = []
@@ -110,8 +110,8 @@ def section_fig(scheme: str, tr=lambda s: s, screw: str = "", plate_screw: str =
         if text not in legend:
             legend.append(text)
         n = legend.index(text) + 1
-        ax.add_patch(Circle((x, y), 0.62, fc="white", ec=EC, lw=0.6, zorder=6))
-        ax.text(x, y - 0.03, str(n), ha="center", va="center", fontsize=6.2, color=TXT, zorder=7, fontweight="bold")
+        ax.add_patch(Circle((x, y), 0.68, fc="white", ec=EC, lw=0.6, zorder=6))
+        ax.text(x, y - 0.03, str(n), ha="center", va="center", fontsize=6.8, color=TXT, zorder=7, fontweight="bold")
 
     def hole(x, y0, y1, w=1.5):                       # through (clearance) hole: white around the shank
         ax.add_patch(Rectangle((x - w / 2, y0), w, y1 - y0, fc="white", ec=EC, lw=0.5, zorder=2))
@@ -138,7 +138,7 @@ def section_fig(scheme: str, tr=lambda s: s, screw: str = "", plate_screw: str =
     gs = (" " + screw) if screw else ""
     ps = (" " + plate_screw) if plate_screw else ""
     T_SCREW = tr("vite della flangia della guida") + gs
-    T_HOLE, T_TAP, T_CB = tr("foro passante"), tr("foro filettato"), tr("lamatura per la testa della vite")
+    T_HOLE, T_TAP, T_CB = tr("foro passante"), tr("foro filettato"), tr("lamatura per la testa")
     if scheme in ("feed_side", "round_feed_side"):
         hole(7.0, 0.0, 3.6); cbore(7.0, 3.6, 4.6); tapped(7.0, -2.6, 0.0)
         draw_screw(7.0, 3.6, -2.6, up=False)
@@ -170,11 +170,12 @@ def section_fig(scheme: str, tr=lambda s: s, screw: str = "", plate_screw: str =
         mark(-9.6, 1.0, tr("pin di allineamento"))
     if scheme == "none":
         legend.append(tr("nessun foro: il fissaggio è a cura tua"))
+    y = 11.9
     for i, text in enumerate(legend):                    # legend above the layer names, on the right
-        y = 11.7 - 1.25 * i
-        lines = textwrap.wrap(text, 34)
+        lines = textwrap.wrap(text, 31)
         num = f"{i + 1}  " if scheme != "none" else ""
-        ax.text(12.9, y, num + "\n    ".join(lines) if num else "\n".join(lines), va="top", fontsize=7, color=TXT)
+        ax.text(12.9, y, num + "\n    ".join(lines) if num else "\n".join(lines), va="top", fontsize=7.8, color=TXT)
+        y -= 1.35 + 1.05 * (len(lines) - 1)
     if notes:
         txt = "\n".join(textwrap.wrap(" · ".join(section_notes(scheme, tr)), 90))
         ax.text(-11.5, -5.0, txt, fontsize=7, va="top", color="#33414f")

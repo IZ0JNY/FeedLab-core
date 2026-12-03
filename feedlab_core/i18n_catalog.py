@@ -1339,7 +1339,7 @@ ENTRIES = [
     ('vite della flangia della guida', 'waveguide flange screw'),
     ('foro passante', 'through hole'),
     ('foro filettato', 'threaded hole'),
-    ('lamatura per la testa della vite', 'counterbore for the screw head'),
+    ('lamatura per la testa', 'counterbore for the head'),
     ('vite piastrina → feed', 'plate → feed screw'),
     ('nessun foro: il fissaggio è a cura tua', 'no holes: fixing is up to you'),
     ("{f:g} GHz è sotto il cutoff della guida circolare del feed: Ø{d} ha il cutoff TE11 a {fc:.2f} GHz. A {f:g} GHz serve un Ø di almeno {n}: controlla il «Ø guida circolare del feed» nella scheda Piastrina WR o la banda scelta.",
