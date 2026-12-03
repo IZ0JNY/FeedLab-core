@@ -420,6 +420,11 @@ def _parts(plv, gfeed, cut, above, tol):
     from .waveguide import RECT_WG
     s = stack(plv, gfeed)
     T, tb = s["T"], s["tb"]
+    # how much horn above the base and waveguide below the flange: about half / one broad wall of the
+    # waveguide (Ivan, 2026-12-03: longer stubs make the assembly easier to read)
+    a_ref = max(RECT_WG[plv.wg].a_mm if plv.wg in RECT_WG else 10.0, 0.5 * plv.outer)
+    if above is None:
+        above = max(3.0, FEED_STUB * a_ref)
     R = max(plv.outer, 2 * float(getattr(gfeed, "outer_radius", 0) or 30.0)) + 20.0
     # only the base and the first millimetres of the horn, no wider than the base (a corrugated horn's big
     # flanges or chokes would otherwise hide the detail)
@@ -439,8 +444,9 @@ def _parts(plv, gfeed, cut, above, tol):
         z0 = -T - G
         gd = (cq.Workplane("XY").workplane(offset=z0).circle(fl.A / 2) if fl.shape == "round" else
               cq.Workplane("XY").workplane(offset=z0).rect(fl.A, fl.A)).extrude(G)
-        tube = cq.Workplane("XY").workplane(offset=z0 - 0.5 * w.a_mm).rect(a + 2 * wall, b + 2 * wall).extrude(0.5 * w.a_mm)
-        gd = gd.union(tube).cut(cq.Workplane("XY").workplane(offset=z0 - w.a_mm - 1).rect(a, b).extrude(w.a_mm + G + 2))
+        L = GUIDE_STUB * a_ref                             # waveguide section below the flange
+        tube = cq.Workplane("XY").workplane(offset=z0 - L).rect(a + 2 * wall, b + 2 * wall).extrude(L)
+        gd = gd.union(tube).cut(cq.Workplane("XY").workplane(offset=z0 - L - 1).rect(a, b).extrude(L + G + 2))
         for x, y, dia, kind in g["holes"]:
             dd = 2 * _thread_dims(g["screw"])[0] if kind == "tap" else dia
             if kind == "dowel":                            # blind, from the face against the plate (z = −T)
@@ -462,13 +468,18 @@ def _parts(plv, gfeed, cut, above, tol):
         if body is None:
             continue
         if cut is not None:
-            body = body.cut(_wedge(cq, cut, R, -T - 60.0, tb + above + 140.0))
+            body = body.cut(_wedge(cq, cut, R, -T - 60.0 - 2 * a_ref, tb + above + 140.0 + 2 * a_ref))
         v, f = body.val().tessellate(tol, 0.2)
         out[key] = (np.array([(p.x, p.y, p.z) for p in v]), np.array(f, dtype=int))
     return out
 
 
-def parts_mesh(plv, gfeed, cut=None, above=3.0, tol=None):
+# lengths relative to a_ref = the larger of the broad wall a of the waveguide and half the plate width
+FEED_STUB = 0.6      # horn above the feed base (at least 3 mm)
+GUIDE_STUB = 1.0     # waveguide below its flange
+
+
+def parts_mesh(plv, gfeed, cut=None, above=None, tol=None):
     from .cad import _memo
     tol = tol or max(0.02, min(0.08, plv.outer / 600))
     return _memo("asm", lambda o, c, a, t: _parts(o[0], o[1], c, a, t), (plv, gfeed), cut, above, tol)
