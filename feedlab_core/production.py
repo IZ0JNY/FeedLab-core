@@ -191,8 +191,12 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
                 s=sc.designation, w=where, e=L(eng, 1), k=eng / d))
             _engage(it, T, L, sc.name, eng, d, where)
             if len(gl) > 3 and gl[3]:
-                it.add("warn", T("nessuna lunghezza esatta per le viti {s}: {l} con una rondella piana di {w} sotto la testa").format(
-                    s=sc.name, l=gl[1], w=L(gl[3])),
+                from .flanges import WASHER_T
+                n_w = max(1, round(gl[3] / WASHER_T.get(sc.name, 0.5)))
+                it.add("warn", (T("nessuna lunghezza esatta per le viti {s}: {l} con una rondella piana di {w} sotto la testa")
+                                if n_w == 1 else
+                                T("nessuna lunghezza esatta per le viti {s}: {l} con due rondelle piane sotto la testa (totale {w})"))
+                       .format(s=sc.name, l=gl[1], w=L(gl[3])),
                     T("metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli "
                       "i fori passanti di sfogo nella base").format(w=L(gl[3])))
             # the tip must stay inside the part it is threaded in (blind) or in the relief hole
@@ -269,7 +273,11 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
             it.checked.append(T("la svasatura del feed sovrasta le viti: per serrarle serve una chiave a brugola a L"))
         elif "esterno del feed ristretto" in n:
             it.checked.append(T("esterno del feed ristretto sopra la base per le teste (interno invariato)"))
-    if not any(sc.head == "allen" for sc in st["screws"]):
+    for sc in st["screws"]:
+        if sc.head == "flat":
+            it.checked.append(T("viti piastrina → feed {s} a testa piana svasata, a filo della piastrina").format(s=sc.name))
+            break
+    if not any(sc.head == "allen" for sc in st["screws"]) and not any(sc.head == "flat" for sc in st["screws"]):
         it.checked.append(T("nessuna testa a brugola tra i pezzi"))
     elif all(sc.shift == "guide" for sc in st["screws"]):
         it.checked.append(T("teste delle viti della guida sotto la flangia della guida: nessun contatto col feed"))

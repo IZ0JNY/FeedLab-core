@@ -72,7 +72,7 @@ def recommend(wg: str | None, f_ghz: float | None = None, feed_input_diam: float
 def defaults(scheme: str, wg: str, f_ghz: float | None, system: str = "metric") -> dict:
     """Mount settings (flanges.mount / plate.design_plate keywords) chosen by the scheme."""
     d = dict(holes=scheme != "none", base_holes="flange", hole_dia=None, plate_hole_dia=None, thread=None,
-             cbore=False, cb_dia=None, cb_depth=None, pins=True, plate_screw=None, plate_head="allen", plate_tap=False)
+             cbore=False, cb_dia=None, cb_depth=None, pins=True, plate_screw=None, plate_head="auto", plate_tap=False)
     if scheme == "feed_side":
         d.update(cbore=True)
     elif scheme == "guide_side":

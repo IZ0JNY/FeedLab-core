@@ -149,8 +149,10 @@ def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: 
     if not fit:
         # no exact length: the next longer screw with one flat washer under the head (ISO 7089 / SAE), as done
         # at the bench (WR-42, 4.6 mm flange, 3.6 mm plate: 4-40 × 5/16" + #4 washer 0.81 mm)
-        w = WASHER_T.get(screw, 0.5)
-        fit = [o for o in opts if lo - 1e-9 <= o[0] - w <= hi + 1e-9]
+        for w in (WASHER_T.get(screw, 0.5), 2 * WASHER_T.get(screw, 0.5)):     # one washer, else two
+            fit = [o for o in opts if lo - 1e-9 <= o[0] - w <= hi + 1e-9]
+            if fit:
+                break
         if not fit:
             return None
     L, lab = fit[-1]
@@ -429,7 +431,8 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
       plate_screw: square flanges — 4 extra screws plate→feed in the free spots, heads in counterbores of the
                    plate (WR side), blind tapped holes in the feed. None = no plate screws.
       pins: round MIL flanges — the 4 dowel holes of the flange, through the plate and into the base.
-      plate_head: plate→feed screws "allen" (socket head in a counterbore) or "flat" (Phillips countersunk).
+      plate_head: plate→feed screws "allen" (socket head in a counterbore), "flat" (Phillips countersunk) or "auto"
+                  (allen, flat when the plate is too thin for the counterbore).
       plate_tap: the flange holes are threaded in the plate (the waveguide screws into the plate).
       plate_hole_dia: diameter of the flange holes in the plate when they are through (default: as the base, or the
                       flange hole); plate_cb_dia / plate_cb_depth: counterbore of the plate→feed screws."""
@@ -540,6 +543,16 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
     screw = screw or ("M2.5" if system != "imperial" else "2-56 UNC")
     d_major, tap, clear = SCREWS[screw]
     dk, k, ang = CSK[screw]
+    if head == "auto":
+        # socket head in a counterbore, unless the plate is so thin that less than 0.8 mm would be left under the
+        # head (24 GHz, Skobelev / Pickett-Potter plates ≈ 3.2 mm): then the flat countersunk head, flush
+        cbk = float(cb_depth) if cb_depth else CBORE[screw][1]
+        head = "flat" if plate_t and cbk > plate_t - 0.8 else "allen"
+        if head == "flat":
+            from . import i18n
+            m.warnings.append(i18n.tr("piastrina sottile ({t:.2f} mm): viti piastrina → feed a testa piana svasata invece "
+                                      "che a brugola, la lamatura avrebbe lasciato meno di 0.8 mm sotto la testa")
+                              .format(t=plate_t))
     if head == "flat":
         cs_d = round(dk + 0.2, 1)                             # countersink diameter at the surface
         cs_k = round((cs_d - clear) / 2 / math.tan(math.radians(ang / 2)), 2)   # countersink depth

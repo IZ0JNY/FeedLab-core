@@ -7,6 +7,11 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 
 ENTRIES = [
     # «ready for production» check (production.py)
+    ('viti piastrina → feed {s} a testa piana svasata, a filo della piastrina', 'plate → feed screws {s} with countersunk flat heads, flush with the plate'),
+    ('nessuna lunghezza esatta per le viti {s}: {l} con due rondelle piane sotto la testa (totale {w})', 'no exact length for the {s} screws: {l} with two flat washers under the head ({w} in all)'),
+    (', con rondelle piane per {w} sotto la testa', ', with flat washers for {w} under the head'),
+    ('Automatica: a brugola, piana svasata se la piastrina è troppo sottile per la lamatura', 'Automatic: socket head, flat countersunk when the plate is too thin for the counterbore'),
+    ('piastrina sottile ({t:.2f} mm): viti piastrina → feed a testa piana svasata invece che a brugola, la lamatura avrebbe lasciato meno di 0.8 mm sotto la testa', 'thin plate ({t:.2f} mm): flat countersunk plate → feed screws instead of socket heads, the counterbore would have left less than 0.8 mm under the head'),
     ('nessuna lunghezza esatta per le viti {s}: {l} con una rondella piana di {w} sotto la testa', 'no exact length for the {s} screws: {l} with a {w} flat washer under the head'),
     ('metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli i fori passanti di sfogo nella base', 'fit the washer (or shorten the screw by {w}); to do without it, measure the waveguide flange or choose the through relief holes in the base'),
     (', con una rondella piana di {w} sotto la testa', ', with a {w} flat washer under the head'),
