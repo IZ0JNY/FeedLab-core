@@ -22,14 +22,14 @@ def length(mm: float, system: str) -> str:
 
 
 def drill(mm: float, system: str, wg: str | None = None) -> str:
-    """Hole diameter: mm with metric screws; with UNC screws the standard drill, «#43 (0.089" / 2.26 mm)», when
+    """Hole diameter: mm with metric screws; with UNC screws the standard drill too, «2.26 mm (#43, 0.089")», when
     flanges.clear_drill_in is available (same format as the drawing callouts), else mm (inch)."""
     if system == "imperial":
         try:
             from .flanges import clear_drill_in
             name, inch, d = clear_drill_in(mm, wg)
             if name:
-                return f'{name} ({inch:.3f}" / {d:.2f} mm)'
+                return f'{d:.2f} mm ({name}, {inch:.3f}")'          # mm first (Ivan, 2026-12-03)
         except Exception:
             pass
     return length(mm, system)
