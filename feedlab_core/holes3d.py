@@ -16,15 +16,16 @@ EPS = 0.05          # mm: a vertex closer than this to a hole surface belongs to
 
 
 def length(mm: float, system: str) -> str:
-    """mm (metric screws) or inch (UNC screws)."""
-    return f'{mm / 25.4:.3f}"' if system == "imperial" else f"{mm:g} mm"
+    """Always mm (Ivan, 2026-12-03); with UNC screws the inch value too, in brackets: '3 mm (0.118")'."""
+    t = f"{mm:.2f}".rstrip("0").rstrip(".") + " mm"
+    return f'{t} ({mm / 25.4:.3f}")' if system == "imperial" else t
 
 
 def pitch(name: str, tr=lambda s: s) -> str:
-    """Thread pitch: mm for metric threads, threads per inch for UNC."""
+    """Thread pitch: mm for metric threads; threads per inch for UNC, with the pitch in mm in brackets."""
     _, _, _, p = _thread_dims(name)
     if "UNC" in name:
-        return tr("{n} filetti per pollice ({p})").format(n=name.split("-")[1].split()[0], p=f'{p / 25.4:.4f}"')
+        return tr("{n} filetti per pollice ({p})").format(n=name.split("-")[1].split()[0], p=f"{p:.3f} mm")
     return f"{p:g} mm"
 
 

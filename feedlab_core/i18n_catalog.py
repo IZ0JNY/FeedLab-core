@@ -2017,4 +2017,6 @@ ENTRIES = [
     ('svasatura Ø {c}', 'countersink Ø {c}'),
     ('{n} filetti per pollice ({p})', '{n} threads per inch ({p})'),
 
+    ("Rotella: scorre la pagina · Ctrl + rotella (⌘ + rotella su Mac): zoom · trascina: ruota · 🏠 nella barra del grafico: torna al pezzo intero",
+     'Wheel: scrolls the page · Ctrl + wheel (⌘ + wheel on a Mac): zoom · drag: rotate · 🏠 in the chart toolbar: back to the whole part'),
 ]
