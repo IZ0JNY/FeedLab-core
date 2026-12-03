@@ -44,11 +44,11 @@ class Screw:
 
     @property
     def designation_both(self) -> str:
-        """Designation with the length also in the other unit: «M3×12 (0.472")», «4-40 UNC × 1/2" (12.7 mm)»."""
+        """Designation; UNC screws also with the length in mm: «M3×12», «4-40 UNC × 1/2" (12.7 mm)»."""
         L = abs(self.z_tip - self.z_bear)
         if not self.length:
             return self.designation
-        return f"{self.designation} ({L:.1f} mm)" if '"' in self.length else f'{self.designation} ({L / 25.4:.3f}")'
+        return f"{self.designation} ({L:.1f} mm)" if '"' in self.length else self.designation   # metric: mm only
 
     @property
     def designation(self) -> str:
