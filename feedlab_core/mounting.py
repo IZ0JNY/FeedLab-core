@@ -40,6 +40,35 @@ def schemes_for(wg: str | None) -> list[str]:
     return ["feed_side", "guide_side", "plate_screwed", "none"]
 
 
+RECOMMEND_WHY = {
+    "plate_screwed": "la guida si avvita alla piastrina e la piastrina al feed con viti cieche: nessuna testa di vite "
+                     "sotto la tromba, la faccia verso la guida resta piana e il feed si smonta senza staccare la guida "
+                     "(schema IZ0JNY).",
+    "guide_side": "le viti della guida si avvitano nella base del feed: nessuna testa sotto la tromba (non c'è spazio "
+                  "per le 4 viti piastrina→feed).",
+    "round_guide_side": "le viti della guida si avvitano nella base del feed e i pin della flangia allineano guida, "
+                        "piastrina e feed: nessuna testa sotto la tromba (schema IZ0JNY).",
+}
+
+
+def recommend(wg: str | None, f_ghz: float | None = None, feed_input_diam: float = 0.0) -> str | None:
+    """Best scheme for this waveguide: square flanges → plate screwed to the feed (IZ0JNY), or the waveguide
+    screws threaded in the base when the 4 plate → feed screws find no free spot; round MIL flanges → waveguide
+    screws threaded in the base with the flange dowels."""
+    fl = FLANGES.get(wg or "")
+    if fl is None:
+        return None
+    if fl.shape == "round":
+        return "round_guide_side"
+    from .flanges import mount
+    try:
+        m = mount(wg, "metric", "V", feed_input_diam, f_ghz, plate_screw=plate_screw_options(f_ghz)[0],
+                  base_holes="none", plate_tap=True)
+    except Exception:
+        return "guide_side"
+    return "plate_screwed" if m.plate_screw else "guide_side"
+
+
 def defaults(scheme: str, wg: str, f_ghz: float | None, system: str = "metric") -> dict:
     """Mount settings (flanges.mount / plate.design_plate keywords) chosen by the scheme."""
     d = dict(holes=scheme != "none", base_holes="flange", hole_dia=None, plate_hole_dia=None, thread=None,
@@ -49,7 +78,8 @@ def defaults(scheme: str, wg: str, f_ghz: float | None, system: str = "metric") 
     elif scheme == "guide_side":
         d.update(base_holes="tap", thread=base_thread_options(wg, f_ghz, system)[0])
     elif scheme == "plate_screwed":
-        d.update(plate_tap=True, plate_screw=plate_screw_options(f_ghz)[0])
+        # the waveguide screws end in the plate: no hole in the feed base at the flange positions (Ivan, 2026-12-03)
+        d.update(plate_tap=True, base_holes="none", plate_screw=plate_screw_options(f_ghz)[0])
     elif scheme == "round_guide_side":
         d.update(base_holes="tap", thread=base_thread_options(wg, f_ghz, system)[0])   # 4-40 UNC, metric M2.5
     return d

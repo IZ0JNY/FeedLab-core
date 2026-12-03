@@ -333,6 +333,12 @@ def _flange_sheet(geo, mnt, title, material, sheet="2/2"):
     if mnt.base_holes == "tap":
         head = [T("Fori della flangia filettati {th} passanti: le viti entrano dal lato della guida, attraversano "
                   "flangia e piastrina e si avvitano in questa base.", th=mnt.thread)]
+    elif mnt.base_holes == "none" and not mnt.feed_cbore:
+        head = [T("Nessun foro della flangia in questa base: le viti {screw} della guida si avvitano nella piastrina.",
+                  screw=mnt.screw)]
+    elif not mnt.feed_cbore:
+        head = [T("Fori della flangia passanti solo come sfogo: le viti {screw} della guida si avvitano nella piastrina.",
+                  screw=mnt.screw)]
     elif any(h.cb_dia for h in mnt.feed_holes):
         head = [T("Viti {screw} inserite dal lato del feed, con la testa nella lamatura (tratteggio magenta, lato tromba): "
                   "attraversano base e piastrina e si avvitano nella flangia della guida.", screw=mnt.screw)]
