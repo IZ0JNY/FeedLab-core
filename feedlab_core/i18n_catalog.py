@@ -6,7 +6,7 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
-    ('corpo del feed ristretto sopra la base per lasciare libere le teste delle viti:', 'feed body narrowed above the base to leave room for the screw heads:'),
+    ('esterno del feed ristretto sopra la base per lasciare libere le teste delle viti (interno invariato):', 'outside of the feed narrowed above the base to leave room for the screw heads (inside unchanged):'),
     ('le teste delle viti toccano il corpo del feed: con questo feed lo schema non si può montare, usa le viti della guida filettate nella base', 'the screw heads touch the feed body: this scheme cannot be mounted with this feed, use the waveguide screws threaded into the base'),
     ('viti dal lato del feed → flangia della guida: {n} × {s} a brugola ({std}), filetto nella flangia della guida {e:.1f} mm', 'screws from the feed side → waveguide flange: {n} × {s} socket head ({std}), thread in the waveguide flange {e:.1f} mm'),
     ('guida → base del feed: {n} × {s} a brugola ({std}), filetto nella base {e:.1f} mm', 'waveguide → feed base: {n} × {s} socket head ({std}), thread in the base {e:.1f} mm'),

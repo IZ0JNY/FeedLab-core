@@ -558,8 +558,8 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
             if rn >= r_in + max(0.8, 0.5 * t):
                 wall_poly = _neck(wall_poly, len(profile), fl_t, z1, rn)
                 params = {**params, "head_neck": (2 * rn, z1)}
-                notes = list(notes or []) + ["corpo del feed ristretto sopra la base per lasciare libere le teste delle "
-                                             f"viti: Ø{2 * rn:.2f} × {z1:.1f} mm"]
+                notes = list(notes or []) + ["esterno del feed ristretto sopra la base per lasciare libere le teste delle "
+                                             f"viti (interno invariato): Ø{2 * rn:.2f} × {z1:.1f} mm"]
             else:
                 notes = list(notes or []) + ["le teste delle viti toccano il corpo del feed: con questo feed lo schema non "
                                              "si può montare, usa le viti della guida filettate nella base"]
