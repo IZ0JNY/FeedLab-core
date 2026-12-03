@@ -411,14 +411,22 @@ def _length_fix(T, L, sc, fm, G, T_pl, tb) -> str:
         if r:
             return T("scegli «Fori passanti (solo sfogo…)» per la base del feed: vanno bene le viti {s} × {l}").format(s=sc.name, l=r[1])
     if sc.shift == "guide" and fm.base_holes == "tap":
-        # a smaller thread in the base first (Ivan, 47 GHz: «offri M2»), the user chooses it in the advanced menu
+        # first the scheme with through holes in the base (Ivan, 47 GHz: «c'è l'opzione fori passanti»), then a
+        # smaller thread in the base (Ivan, 47 GHz: «offri M2»); the user chooses
+        from .mounting import SCHEMES
+        round_ = getattr(fm.flange, "shape", "") == "round"
+        alt = T("scegli lo schema «{n}»: fori passanti nella base del feed, viti nella flangia della guida").format(
+            n=T(SCHEMES["round_feed_side" if round_ else "feed_side"][0]))
         wg = getattr(fm.flange, "wg", "")
         for th in F.base_thread_options(wg, None, sysu) if wg else []:
             if F.SCREWS[th][0] < F.SCREWS[sc.name][0]:
                 r = F.base_tap_screw_length(th, G, T_pl, tb, sysu)
                 if r:
-                    return T("scegli il filetto {th} per i fori della base (opzioni avanzate): vanno bene le viti {th} × {l} "
-                             "senza cambiare spessori").format(th=th, l=r[1])
+                    return alt + T("; oppure il filetto {th} per i fori della base (opzioni avanzate): vanno bene le viti "
+                                   "{th} × {l} senza cambiare spessori").format(th=th, l=r[1])
+        pre = alt + "; " + T("oppure") + " "
+    else:
+        pre = ""
     fn = {"guide": (lambda g: F.guide_screw_length(sc.name, g, T_pl, 0.0, sysu)) if fm.base_holes != "tap"
           else (lambda g: F.base_tap_screw_length(sc.name, g, T_pl, tb, sysu)),
           "feed": lambda g: F.feed_side_screw_length(sc.name, max(tb - max((h.cb_depth for h in fm.feed_holes), default=0.0), 0.0),
@@ -427,9 +435,9 @@ def _length_fix(T, L, sc, fm, G, T_pl, tb) -> str:
         for g in (G - 0.1 * k, G + 0.1 * k):
             r = fn(g) if g > 1.0 else None
             if r:
-                return T("misura la flangia della tua guida e scrivila nelle opzioni avanzate: con {g} va bene la vite "
+                return pre + T("misura la flangia della tua guida e scrivila nelle opzioni avanzate: con {g} va bene la vite "
                          "{s} × {l}; altrimenti cambia lo spessore della base").format(g=L(g, 1), s=sc.name, l=r[1])
-    return T("cambia lo spessore della base o della piastrina, o misura la flangia della guida")
+    return pre + T("cambia lo spessore della base o della piastrina, o misura la flangia della guida")
 
 
 def _engage(it: Item, T, L, s: str, eng: float, d: float, where: str) -> None:
