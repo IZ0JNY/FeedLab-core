@@ -188,6 +188,11 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
             it.checked.append(T("viti della guida {s}: filetto {w} {e} (= {k:.1f} × d)").format(
                 s=sc.designation, w=where, e=L(eng, 1), k=eng / d))
             _engage(it, T, L, sc.name, eng, d, where)
+            if len(gl) > 3 and gl[3]:
+                it.add("warn", T("nessuna lunghezza esatta per le viti {s}: {l} con una rondella piana di {w} sotto la testa").format(
+                    s=sc.name, l=gl[1], w=L(gl[3])),
+                    T("metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli "
+                      "i fori passanti di sfogo nella base").format(w=L(gl[3])))
             # the tip must stay inside the part it is threaded in (blind) or in the relief hole
             if sc.shift == "guide" and fm.base_holes != "tap":
                 room = tb if any(hole_role(h) == "flange" for h in fm.feed_holes) else 0.0

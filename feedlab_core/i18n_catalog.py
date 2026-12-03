@@ -7,6 +7,9 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 
 ENTRIES = [
     # «ready for production» check (production.py)
+    ('nessuna lunghezza esatta per le viti {s}: {l} con una rondella piana di {w} sotto la testa', 'no exact length for the {s} screws: {l} with a {w} flat washer under the head'),
+    ('metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli i fori passanti di sfogo nella base', 'fit the washer (or shorten the screw by {w}); to do without it, measure the waveguide flange or choose the through relief holes in the base'),
+    (', con una rondella piana di {w} sotto la testa', ', with a {w} flat washer under the head'),
     ('cambia lo spessore della base o della piastrina, o misura la flangia della guida', 'change the base or plate thickness, or measure the waveguide flange'),
     ('nessun foro passante: tutte le viti finiscono in fori filettati', 'no through hole: every screw ends in a tapped hole'),
     ('nessun foro filettato', 'no tapped hole'),
@@ -124,7 +127,9 @@ ENTRIES = [
     ('piastrina → feed: 4 × {s} ({std}), nella base del feed {e:.1f} mm', 'plate → feed: 4 × {s} ({std}), {e:.1f} mm in the feed base'),
     ('Viti consigliate (lunghezze commerciali, spessore della flangia della guida {g:.1f} mm):', 'Recommended screws (commercial lengths, waveguide flange thickness {g:.1f} mm):'),
     ('serve per la lunghezza consigliata delle viti', 'used for the recommended screw length'),
-    ('Ø{d:.2f} mm ({i:.3f}") · foro passante per viti {s}', 'Ø{d:.2f} mm ({i:.3f}") · through hole for {s} screws'),
+    ('Ø{d:.2f} mm → punta {n} ({i:.3f}" / {m:.2f} mm) · foro passante per viti {s}', 'Ø{d:.2f} mm → drill {n} ({i:.3f}" / {m:.2f} mm) · through hole for {s} screws'),
+    ('(punta ', '(drill '),
+    ('= punta ', '= drill '),
     ('Ø{d:.2f} mm · foro passante per viti {s}', 'Ø{d:.2f} mm · through hole for {s} screws'),
     ('filetto {th} più piccolo della vite standard {std} della flangia: usa viti {th} (più gioco nei fori della flangia, serraggio più debole)', '{th} thread smaller than the standard {std} screw of the flange: use {th} screws (more play in the flange holes, weaker clamping)'),
     ('(fori della flangia solo nella piastrina, nessuno nella base del feed; coordinate dal centro)', '(flange holes only in the plate, none in the feed base; coordinates from the centre)'),
