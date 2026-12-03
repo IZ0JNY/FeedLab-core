@@ -524,19 +524,16 @@ def cut_angles(plv) -> dict:
 def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guide: bool = True,
                  explode: float = 0.0, height: int | None = None, feed_color: str | None = None, below: bool = False,
                  transparent: bool = False, whole: bool = False, frame_w: int = 1040):
-    """whole=True: the WHOLE feed horn mounted on the plate (and waveguide), not cut, opaque, light screws
-    and no thread surfaces or hole axes: a smooth view to rotate next to the cut-away (Ivan, 2026-12-03)."""
+    """whole=True: the same assembly as the cut-away (feed, plate, waveguide, screws) but whole, not cut, opaque,
+    with light screws and no thread surfaces or hole axes: a smooth view to rotate next to the cut-away
+    (Ivan, 2026-12-03). `assembly_pair` builds the two with the same camera and scale."""
     import plotly.graph_objects as go
 
     s = stack(plv, gfeed)
     T = s["T"]
     if whole:
-        from .cad import mesh as feed_mesh
         cut, transparent = None, False
-        parts = dict(parts_mesh(plv, gfeed, None))
-        parts["feed"] = feed_mesh(gfeed)
-    else:
-        parts = parts_mesh(plv, gfeed, cut)
+    parts = parts_mesh(plv, gfeed, cut)
     dz = {"feed": 0.0, "plate": -explode, "guide": -2.6 * explode}
     fig = go.Figure()
     light = dict(ambient=0.65, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
@@ -544,7 +541,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     if below:                                              # from the waveguide side: counterbores of the plate
         eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
     # plotly's default light position: with the orthographic camera a light "at the viewer" left every face dark
-    names = {"feed": "Feed" if whole else "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
+    names = {"feed": "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
     # see-through parts (Ivan, 2026-12-03): screws, heads and their counterbores show inside the metal
     part_op = PART_OPACITY if transparent else 1.0
     for key in ("feed", "plate", "guide"):
@@ -630,7 +627,47 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                                  camera=dict(eye=eye)))
     # 80 % of the frame (Ivan: the detail a little smaller than the other views), whole
     view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=W_FRAME / (height - TOP), fill=0.90 if whole else 0.80)
+    fig.update_layout(meta={"eye": [eye["x"], eye["y"], eye["z"]]})      # view direction, for assembly_pair
     return fig
+
+
+def assembly_pair(plv, gfeed, cut=None, transparent=False, fill: float = 0.84, **kw):
+    """Cut-away and whole view side by side: same assembly, same camera, same scale and same frame height
+    (Ivan, 2026-12-03: the two must read as the same part). One fit on the points of both, then the same axis
+    ranges, aspect and camera on each. fill 0.84: in this frame (half width, 80 px legend strip) plotly draws the
+    part ~7 % larger than the fit asks, so it comes out at about 90 % of the frame, whole."""
+    import plotly.graph_objects as go
+
+    from . import view3d
+    a = assembly_fig(plv, gfeed, cut=cut, transparent=transparent, **kw)
+    b = assembly_fig(plv, gfeed, whole=True, **kw)
+    pts = np.vstack([view3d._pts(a), view3d._pts(b)])
+    lo, hi = pts.min(0), pts.max(0)
+    eye = _pair_eye(a)
+    # legend strip of the cut-away up to 3 rows in a half-width frame: the same fixed top margin on both (no
+    # autoexpand), otherwise the legend shrinks the cut-away's scene and the two no longer match
+    W, TOP = kw.get("frame_w", 1040), 80
+    # one fit on the points of both views, then the same axis ranges, camera and aspect on the two figures
+    ext = pts[np.r_[pts.argmin(0), pts.argmax(0)]]           # the extreme points (the subsample could miss them)
+    rp = np.vstack([pts[::5], ext])
+    ref = go.Figure(go.Scatter3d(x=rp[:, 0], y=rp[:, 1], z=rp[:, 2], mode="markers"))
+    hr = view3d.shape_ratio(ref, eye)
+    # a little taller than the single view: with the 80 px legend strip the part came out ~7 % too tall and the
+    # bottom (waveguide stub, seen from below) was clipped
+    h = int(min(880, max(380, 1.08 * 0.75 * W * hr / 0.8 + TOP)))
+    view3d.fit(ref, eye, ratio=W / (h - TOP), fill=fill)
+    sc = ref.layout.scene
+    for f in (a, b):
+        f.update_layout(height=h, margin=dict(l=0, r=0, t=TOP, b=0, autoexpand=False), legend_font_size=10,
+                        scene_aspectmode="manual", scene_aspectratio=sc.aspectratio, scene_camera=sc.camera,
+                        scene_xaxis_range=[lo[0], hi[0]], scene_yaxis_range=[lo[1], hi[1]],
+                        scene_zaxis_range=[lo[2], hi[2]])
+    return a, b
+
+
+def _pair_eye(fig):
+    m = fig.layout.meta or {}
+    return tuple(m["eye"])
 
 
 PART_OPACITY = 0.3    # "transparent parts": light enough to see the screws in the counterbores, colours still readable
