@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PITCH, SCREWS, _rot, hole_role
+from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PAN, PITCH, SCREWS, _rot, hole_role
 
 COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#c3c8ce"}     # pins: steel (silver)
 # colours by role: what fixes feed + plate to the external waveguide (orange threads, steel screws) and what
@@ -160,7 +160,8 @@ def stack(plv, gfeed) -> dict:
                 tip = bear + L if L else bear + (T - ph.cb_depth) + (fm.engagement or 2 * SCREWS[ps][0])
                 tip = min(tip, (h.depth or tb) - 0.2)
                 lab = (fm.screw_len_label or pm.screw_len_label) if L and abs(tip - bear - L) < 0.05 else ""
-                out["screws"].append(Screw(ps, h.x, h.y, bear, tip, "flat" if flat else "allen", role, "plate", lab))
+                hd_ = "flat" if flat else "pan" if (fm.plate_head or pm.plate_head) == "pan" else "allen"
+                out["screws"].append(Screw(ps, h.x, h.y, bear, tip, hd_, role, "plate", lab))
         elif role == "pin":
             depth = h.depth or tb
             # waveguide dowels sit 3 mm (at most) in the flange; plate–feed pins start a hair above the plate's
@@ -406,10 +407,18 @@ def _screw_mesh(sh, hd, sk, s: Screw, cut, dz, lite: bool = False):
             pts = np.column_stack([s.x + pts[:, 0] * ca - pts[:, 1] * sa, s.y + pts[:, 0] * sa + pts[:, 1] * ca])
             _polygon(sk, pts, face + dz + sgn * 0.02, cut)
         return
-    dh, kh = HEADS.get(s.name, (1.7 * 2 * r_maj, 2 * r_maj))
+    dh, kh = (PAN if s.head == "pan" else HEADS).get(s.name, (1.7 * 2 * r_maj, 2 * r_maj))
     zf = s.z_bear + sgn * kh                               # free face of the head
     lo, hi = sorted((s.z_bear, zf))
     _revolve(hd, s.x, s.y, lo + dz, hi + dz, lambda th, z: dh / 2 + 0 * th, cut, 2, 40)
+    if s.head == "pan":                                    # Phillips cross on the pan head
+        w, a = 0.5 * dh, 0.12 * dh
+        for ang in (0.0, math.pi / 2):
+            ca, sa = math.cos(ang), math.sin(ang)
+            pts = np.array([(-w / 2, -a / 2), (w / 2, -a / 2), (w / 2, a / 2), (-w / 2, a / 2)])
+            pts = np.column_stack([s.x + pts[:, 0] * ca - pts[:, 1] * sa, s.y + pts[:, 0] * sa + pts[:, 1] * ca])
+            _polygon(sk, pts, zf + dz + sgn * 0.02, cut)
+        return
     sw = 0.8 * 2 * r_maj / math.sqrt(3)                    # hex socket (across flats ≈ 0.8 d)
     hexa = np.array([(s.x + sw * math.cos(math.pi / 6 + k * math.pi / 3), s.y + sw * math.sin(math.pi / 6 + k * math.pi / 3))
                      for k in range(6)])

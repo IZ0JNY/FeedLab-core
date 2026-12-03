@@ -149,8 +149,10 @@ def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: 
     if not fit:
         # no exact length: the next longer screw with one flat washer under the head (ISO 7089 / SAE), as done
         # at the bench (WR-42, 4.6 mm flange, 3.6 mm plate: 4-40 × 5/16" + #4 washer 0.81 mm)
-        w = WASHER_T.get(screw, 0.5)
-        fit = [o for o in opts if lo - 1e-9 <= o[0] - w <= hi + 1e-9]
+        for w in (WASHER_T.get(screw, 0.5), 2 * WASHER_T.get(screw, 0.5)):     # one washer, else two
+            fit = [o for o in opts if lo - 1e-9 <= o[0] - w <= hi + 1e-9]
+            if fit:
+                break
         if not fit:
             return None
     L, lab = fit[-1]
@@ -174,6 +176,17 @@ CBORE = {"M2": (4.4, 2.1), "M2.5": (5.5, 2.5), "M3": (6.5, 3.1), "M4": (8.0, 4.4
 # ISO 7046-1 (90°): head Ø dk, height k; UNC flat head 82° (ASME B18.6.3). Countersink Ø = dk + 0.2 mm.
 CSK = {"M2": (3.8, 1.2, 90), "M2.5": (4.7, 1.5, 90), "M3": (5.5, 1.65, 90), "M4": (8.4, 2.7, 90),
        "2-56 UNC": (4.37, 1.3, 82), "3-48 UNC": (5.05, 1.5, 82), "4-40 UNC": (5.72, 1.7, 82), "8-32 UNC": (8.43, 2.5, 82)}
+# plate → feed screws with a Phillips PAN head (ISO 7045 / ASME B18.6.3): head Ø, height; in a counterbore
+# Ø + 0.4 × height + 0.1 (Ivan, 2026-12-03: M2 Phillips on the thin 24 GHz plates, M2.5 still selectable)
+PAN = {"M2": (4.0, 1.6), "M2.5": (5.0, 2.0), "M3": (5.6, 2.4), "M4": (8.0, 3.1), "2-56 UNC": (4.24, 1.57),
+       "3-48 UNC": (4.83, 1.80), "4-40 UNC": (5.38, 1.98), "6-32 UNC": (6.4, 2.3), "8-32 UNC": (8.0, 2.8)}
+
+
+def pan_cbore(screw: str) -> tuple[float, float]:
+    dk, k = PAN[screw]
+    return round(dk + 0.4, 1), round(k + 0.1, 1)
+
+
 METRIC_FOR = {"4-40 UNC": "M3", "6-32 UNC": "M3", "8-32 UNC": "M4"}
 METRIC_MIN_CLEAR = 0.05       # a metric screw must be at least this much thinner than the flange hole, else M2.5   # passes the standard's clearance holes (M3 on UG-595 as IZ0JNY)
 DOWEL_HOLE_ROUND = 1.65          # MIL round flanges, for Ø1.549/1.562 pins
@@ -228,7 +241,7 @@ class Mount:
     base_holes: str = "flange"   # "flange" | "clear" | "tap" | "none" (see mount)
     thread: str = ""             # thread of the base holes (base_holes "tap")
     guide_in: float = 0.0        # length of the flange screw inside / through the feed base
-    plate_head: str = ""         # plate→feed screws: "allen" (counterbore) | "flat" (countersink)
+    plate_head: str = ""         # plate→feed screws: "allen" (counterbore) | "flat" (countersink) | "pan" (Phillips pan head, counterbore)
     plate_grip_cut: float = 0.0  # depth of their counterbore (the grip is the plate under the head)
 
     @property
@@ -258,6 +271,9 @@ class Mount:
             t_need = max(t_need, cb + 1.5)
         elif self.base_holes == "tap":            # threaded through: the thread engagement is the base
             t_need = max(t_need, self.guide_in)
+        pin_d = max((h.depth or 0.0 for h in self.feed_holes if h.kind in ("dowel", "pin")), default=0.0)
+        if pin_d:                                 # blind dowel holes: 0.8 mm of metal under them
+            t_need = max(t_need, pin_d + 0.8)
         if self.plate_screw:                      # blind tapped holes of the plate→feed screws
             drill = max((h.depth or 0.0 for h in self.feed_holes if h.kind == "tap" and h.depth), default=0.0)
             t_need = max(t_need, self.engagement + 1.0, drill + 0.8)
@@ -429,7 +445,8 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
       plate_screw: square flanges — 4 extra screws plate→feed in the free spots, heads in counterbores of the
                    plate (WR side), blind tapped holes in the feed. None = no plate screws.
       pins: round MIL flanges — the 4 dowel holes of the flange, through the plate and into the base.
-      plate_head: plate→feed screws "allen" (socket head in a counterbore) or "flat" (Phillips countersunk).
+      plate_head: plate→feed screws "allen" (socket head in a counterbore), "flat" (Phillips countersunk), "pan" (Phillips pan head) or "auto"
+                  (allen, flat when the plate is too thin for the counterbore).
       plate_tap: the flange holes are threaded in the plate (the waveguide screws into the plate).
       plate_hole_dia: diameter of the flange holes in the plate when they are through (default: as the base, or the
                       flange hole); plate_cb_dia / plate_cb_depth: counterbore of the plate→feed screws."""
@@ -540,12 +557,29 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
     screw = screw or ("M2.5" if system != "imperial" else "2-56 UNC")
     d_major, tap, clear = SCREWS[screw]
     dk, k, ang = CSK[screw]
+    if head == "auto":
+        # socket head in a counterbore, unless the plate is so thin that less than 0.8 mm would be left under the
+        # head (24 GHz, Skobelev / Pickett-Potter plates ≈ 3.2 mm): then M2 (2-56) Phillips pan heads, lower
+        # (Ivan, 2026-12-03)
+        cbk = float(cb_depth) if cb_depth else CBORE[screw][1]
+        head = "allen"
+        if plate_t and cbk > plate_t - 0.8:
+            head, old = "pan", screw
+            screw = "2-56 UNC" if "UNC" in screw else "M2"
+            d_major, tap, clear = SCREWS[screw]
+            dk, k, ang = CSK[screw]
+            cb_dia = cb_depth = None
+            from . import i18n
+            m.warnings.append(i18n.tr("piastrina sottile ({t:.2f} mm): viti piastrina → feed {s} a testa cilindrica Phillips "
+                                      "(testa Ø{d:g} × {k:g} mm) invece di {o} a brugola, la cui lamatura avrebbe lasciato "
+                                      "meno di 0.8 mm sotto la testa")
+                              .format(t=plate_t, s=screw, d=PAN[screw][0], k=PAN[screw][1], o=old))
     if head == "flat":
         cs_d = round(dk + 0.2, 1)                             # countersink diameter at the surface
         cs_k = round((cs_d - clear) / 2 / math.tan(math.radians(ang / 2)), 2)   # countersink depth
         grip_cut = 0.0                                        # flush: the whole plate is the grip
-    else:                                                     # socket head cap screw in a counterbore
-        cs_d, cs_k = CBORE[screw]
+    else:                                                     # socket head (or Phillips pan head) in a counterbore
+        cs_d, cs_k = pan_cbore(screw) if head == "pan" else CBORE[screw]
         if cb_dia:
             cs_d = round(max(float(cb_dia), clear + 0.2), 2)
         if cb_depth:
@@ -606,7 +640,9 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
                                              f"({screw}{lab} testa piana Phillips {std})", cb_dia=cs_d, cb_depth=cs_k)
                     if head == "flat" else
                     Hole(x, y, clear, "cbore", f"FISSAGGIO PIASTRINA: Ø{clear:g} passante, lamatura Ø{cs_d:g} prof. {cs_k:g} "
-                                               f"lato guida ({screw}{lab} a brugola ISO 4762)", cb_dia=cs_d, cb_depth=cs_k))
+                                               f"lato guida ({screw}{lab} " +
+                         ("testa cilindrica Phillips ISO 7045)" if head == "pan" else "a brugola ISO 4762)"),
+                         cb_dia=cs_d, cb_depth=cs_k))
                 m.feed_holes.append(Hole(x, y, tap, "tap", f"FISSAGGIO PIASTRINA: {screw} filetto prof. {tap_d:.1f} "
                                          f"(preforo Ø{tap:g} prof. {drill_d:.0f})", depth=drill_d))
             m.plate_screw = screw
