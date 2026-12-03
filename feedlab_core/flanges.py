@@ -68,6 +68,7 @@ PITCH = {"M2": 0.4, "M2.5": 0.45, "M3": 0.5, "M4": 0.7, "2-56 UNC": 25.4 / 56, "
 PLATE_SCREWS_10GHZ = ["M3", "M4"]              # 10 GHz band
 PLATE_SCREWS_HIGH = ["M2.5", "M2"]             # 24 GHz and up (first = default); M3 is too big on WR-42
 TEN_GHZ_MAX = 15.0                             # below this the 10 GHz choices apply
+CBORE_MAX_FRACTION = 0.4                        # plate → feed counterbore deeper than this share of the plate: warn
 SCREW_FACTOR = 2.0                             # screw length = 2 × plate thickness, commercial (IZ0JNY)
 # imperial equivalents (nearest UNC size): M2→#2-56 (Ø2.18), M2.5→#3-48 (Ø2.51, less common than 4-40),
 # M3→#4-40 (Ø2.84), M4→#8-32 (Ø4.17)
@@ -95,6 +96,31 @@ def screw_length(plate_t: float, system: str = "metric") -> tuple[float, str]:
         return v * 25.4, lab
     v = min(LENGTHS_MM, key=lambda x: (abs(x - target), -x))
     return float(v), f"{v} mm"
+# commercial lengths of the short socket head cap screws (ISO 4762 / ASME B18.3) for the waveguide screws
+GUIDE_LENGTHS_MM = [4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 25, 30, 35, 40]
+GUIDE_LENGTHS_IN = [(1 / 8, '1/8"'), (3 / 16, '3/16"'), (1 / 4, '1/4"'), (5 / 16, '5/16"'), (3 / 8, '3/8"'),
+                    (7 / 16, '7/16"'), (1 / 2, '1/2"'), (5 / 8, '5/8"'), (3 / 4, '3/4"'), (7 / 8, '7/8"'),
+                    (1.0, '1"'), (1.25, '1-1/4"'), (1.5, '1-1/2"')]
+
+
+def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: float = 0.0,
+                       system: str = "metric") -> tuple[float, str, float] | None:
+    """Waveguide screws threaded into the plate (blind: the tip must not reach the feed base, `room_after` mm of
+    relief hole beyond the plate allowed). The longest commercial length whose tip stays 0.5 mm inside the plate
+    (or the relief), with at least 1.5 × d of thread (≥ 3 mm). Returns (mm, label, thread in the plate) or None
+    when no commercial length fits."""
+    d = SCREWS[screw][0]
+    lo = flange_t + min(max(1.5 * d, 3.0), plate_t - 0.5)
+    hi = flange_t + plate_t + room_after - 0.5
+    opts = ([(v * 25.4, lab) for v, lab in GUIDE_LENGTHS_IN] if system == "imperial" or "UNC" in screw
+            else [(float(v), f"{v} mm") for v in GUIDE_LENGTHS_MM])
+    fit = [o for o in opts if lo - 1e-9 <= o[0] <= hi + 1e-9]
+    if not fit:
+        return None
+    L, lab = fit[-1]
+    return L, lab, round(min(L - flange_t, plate_t), 1)
+
+
 # counterbores for the plate → feed screws: socket head cap screws ISO 4762 / ASME B18.3 (head Ø, height)
 # → counterbore Ø, depth. M2.5: Ø5.5 × 2.5 as in IZ0JNY's WR-42 plate. Check against the screws you buy.
 HEADS = {"M2": (3.8, 2.0), "M2.5": (4.5, 2.5), "M3": (5.5, 3.0), "M4": (7.0, 4.0), "2-56 UNC": (3.56, 2.18),
@@ -156,7 +182,7 @@ class Mount:
     screw_in: float = 0.0        # length of screw inside the feed (screw length − grip in the plate)
     stack: bool = False          # round MIL flange: guide screws through the plate into the feed, no plate screws
     feed_cbore: bool = False     # through holes in the base: screws from the feed side (head in a counterbore or on the base)
-    base_holes: str = "flange"   # "flange" | "clear" | "tap" (see mount)
+    base_holes: str = "flange"   # "flange" | "clear" | "tap" | "none" (see mount)
     thread: str = ""             # thread of the base holes (base_holes "tap")
     guide_in: float = 0.0        # length of the flange screw inside / through the feed base
     plate_head: str = ""         # plate→feed screws: "allen" (counterbore) | "flat" (countersink)
@@ -173,13 +199,13 @@ class Mount:
     @property
     def radius(self) -> float:
         """Outermost hole edge from the axis (feed flange must cover it with margin)."""
-        return max(math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.feed_holes)
+        return max((math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.feed_holes), default=0.0)
 
     def feed_flange_min(self) -> tuple[float, float]:
         """(diameter, thickness) the feed base needs for these holes."""
         d_major = SCREWS[self.thread or self.screw][0]
         guide = [h for h in self.feed_holes if h.kind in ("tap", "cbore_back") and h.depth is None]
-        r_need = self.radius
+        r_need = max((math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.feed_holes), default=0.0)
         t_need = 3.0
         if self.feed_cbore:                       # through holes: counterbore + 1.5 mm seat, or head on the base
             cb = max((h.cb_depth for h in guide if h.kind == "cbore_back"), default=0.0)
@@ -221,7 +247,7 @@ PIN_FROM_GHZ = 47.0             # alignment pins plate ↔ feed from 47 GHz up (
 
 
 # feed-base holes at the positions of the waveguide flange (IZ0JNY, 0.4.19)
-BASE_HOLE_MODES = ("flange", "clear", "tap")
+BASE_HOLE_MODES = ("flange", "clear", "tap", "none")
 # through holes "maggiorati": medium-fit clearance (ISO 273 / ASME B18.2.8) for the flange screw
 CLEAR_MEDIUM = {"M2": 2.4, "M2.5": 2.9, "M3": 3.4, "M4": 4.5, "2-56 UNC": 2.6, "3-48 UNC": 2.9, "4-40 UNC": 3.4,
                 "6-32 UNC": 3.9, "8-32 UNC": 4.5}
@@ -266,7 +292,10 @@ def base_thread_options(wg: str, f_ghz: float | None, system: str = "metric") ->
     """Threads offered for the feed-base holes: 10 GHz M4/M3, 24 GHz M3/M2.5/M2 (or the UNC equivalents);
     round MIL flanges: 4-40 UNC, or M2.5 with metric screws (the flange holes stay the standard Ø3.05 mm)."""
     if FLANGES[wg].shape == "round":
-        return [screw_for(wg, system)]
+        # the standard screw first; smaller threads also pass the Ø3.05 flange holes (Ivan, 2026-12-03: M2 too)
+        small = ["3-48 UNC", "2-56 UNC"] if system == "imperial" else ["M2"]
+        std = screw_for(wg, system)
+        return [std] + [x for x in small if x != std and SCREWS[x][0] < SCREWS[std][0]]
     met = BASE_THREADS_10GHZ if f_ghz is not None and f_ghz < TEN_GHZ_MAX else BASE_THREADS_HIGH
     return [s for s in (plate_screw_name(x, system) for x in met) if _passes(s, wg)]   # through the flange holes
 
@@ -286,6 +315,9 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
                            is screwed onto the external waveguide (relay, LNA) with screws from the feed side;
                  "tap":    threaded through in the base (thread; 10 GHz M4/M3, 24 GHz M3/M2.5/M2, UNC equivalents),
                            the plate keeps the flange-size holes.
+                 "none":   no hole in the base at the flange positions (only with plate_tap: the waveguide screws
+                           end in the plate). With plate_tap, "flange"/"clear" are plain through holes in the base
+                           that only leave room for the tip of the waveguide screws (no screw from the feed side).
       cbore: through holes only — counterbore for the screw head on the horn side of the base.
       plate_screw: square flanges — 4 extra screws plate→feed in the free spots, heads in counterbores of the
                    plate (WR side), blind tapped holes in the feed. None = no plate screws.
@@ -299,6 +331,10 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
     if base_holes not in BASE_HOLE_MODES:
         raise ValueError(f"fori della base: {base_holes}?")
     fl = FLANGES[wg]
+    if base_holes == "none" and not plate_tap:        # the waveguide screws must end somewhere: in the plate
+        base_holes = "flange"
+    if plate_tap and base_holes != "tap":             # waveguide screwed into the plate: no screw from the feed side
+        cbore = False
     screw = screw_for(wg, system)                     # the waveguide flange screw
     m = Mount(fl, screw, polarization)
     m.stack = True                                    # the flange screws always go through the plate
@@ -317,16 +353,24 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
         opts = base_thread_options(wg, f_ghz, system)
         thread = thread if thread in opts else opts[0]
         m.thread = thread
+        if thread != opts[0] and fl.shape == "round":
+            from . import i18n
+            m.warnings.append(i18n.tr("filetto {th} più piccolo della vite standard {std} della flangia: usa viti {th} "
+                                      "(più gioco nei fori della flangia, serraggio più debole)")
+                              .format(th=thread, std=opts[0]))
         d_major, tap, _ = SCREWS[thread]
         d_plate = d_fl
         m.engagement = m.tap_depth = m.guide_in = round(max(1.5 * d_major, 3.0), 1)
+    elif base_holes == "none":
+        d_hole = d_plate = d_fl
+        cb_d = cb_k = 0.0
     else:
         d_max = max_hole_dia(wg, feed_input_diam)
         d_min = round(SCREWS[screw][0] + 0.1, 1)
         d_def = d_fl if base_holes == "flange" else clear_hole(wg, system)
         d_hole = round(min(max(float(hole_dia or d_def), d_min), d_max), 2)
         d_plate = d_hole
-        m.feed_cbore = True                           # screws from the feed side, through base and plate
+        m.feed_cbore = not plate_tap                  # screws from the feed side, through base and plate
         cb_d, cb_k = (CBORE.get(screw, (round(HEADS.get(screw, (d_hole * 1.8, 0))[0] + 0.6, 1), 3.0))
                       if cbore else (0.0, 0.0))
         if cbore and cb_depth:
@@ -345,6 +389,10 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
             m.plate_holes.append(Hole(x, y, d_plate, "clear", f"FLANGIA GUIDA: Ø{d_plate:g} passante"))
         if base_holes == "tap":
             m.feed_holes.append(Hole(x, y, tap, "tap", f"FLANGIA GUIDA: {thread} filettato passante (preforo Ø{tap:g})"))
+        elif base_holes == "none":
+            pass                                      # the waveguide screws end in the plate
+        elif plate_tap:                               # only room for the tip of the waveguide screws
+            m.feed_holes.append(Hole(x, y, d_hole, "clear", f"FLANGIA GUIDA: Ø{d_hole:g} passante (sfogo viti della guida)"))
         else:
             m.feed_holes.append(Hole(x, y, d_hole, "cbore_back",
                                      f"FLANGIA GUIDA: Ø{d_hole:g} passante, lamatura Ø{cb_d:g} prof. {cb_k:g} lato tromba"
@@ -422,6 +470,14 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
                   ("lamatura {s} profonda {k:.2f} mm in una piastrina di {t:.2f} mm: usa viti più piccole o aumenta "
                    "lo spessore della piastrina")
             m.warnings.append(i18n.tr(tpl).format(s=screw, k=cs_k, t=plate_t))
+        elif head != "flat" and cs_k > CBORE_MAX_FRACTION * plate_t:
+            # the counterbore eats a large part of the plate (e.g. M4 Ø8 × 4.4 in 9.3 mm, Ivan 2026-12-03)
+            from . import i18n
+            csk_k = round((dk + 0.2 - clear) / 2 / math.tan(math.radians(ang / 2)), 1)
+            m.warnings.append(i18n.tr("lamatura {s} profonda {k:.1f} mm su {t:.2f} mm di piastrina ({p:.0f}%): sotto la "
+                                      "testa restano solo {r:.1f} mm. Meglio viti più piccole o la testa piana svasata "
+                                      "(svasatura profonda {c:.1f} mm)")
+                              .format(s=screw, k=cs_k, t=plate_t, p=100 * cs_k / plate_t, r=plate_t - cs_k, c=csk_k))
     # hole in the feed (IZ0JNY): even whole millimetres; the thread must reach the screw end and stops
     # 3 pitches (≥ 1 mm) before the bottom of the blind hole (tap lead)
     lead = max(1.0, 3 * PITCH.get(screw, 0.5))

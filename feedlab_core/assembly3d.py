@@ -40,6 +40,15 @@ class Screw:
     head: str                 # "allen" | "flat"
     role: str                 # "flange" | "plate"
     shift: str                # which part it moves with when the view is exploded: "feed" | "guide" | "plate"
+    length: str = ""          # commercial length ("16 mm", '1/2"'), "" = not a commercial length
+
+    @property
+    def designation(self) -> str:
+        """What the tooltip shows: «M3×16», «4-40 UNC × 5/8"»; without a commercial length, the drawn one (≈)."""
+        if self.length:
+            return (f"{self.name}×{self.length.replace(' mm', '')}" if self.length.endswith(" mm")
+                    else f"{self.name} × {self.length}")
+        return f"{self.name} × ≈{abs(self.z_tip - self.z_bear):.1f} mm"
 
 
 @dataclass
@@ -93,14 +102,29 @@ def stack(plv, gfeed) -> dict:
     base_tap = fm.base_holes == "tap"
     feed_side = not plate_tap and not base_tap            # screws from the feed side, threaded in the waveguide flange
     g_screw = fm.thread if base_tap else fm.screw
-    G = guide_thickness(fm.screw)
+    from .geometry import MOUNT
+    G = float(MOUNT.get("guide_t") or guide_thickness(fm.screw))     # the user's waveguide flange, if measured
     out["guide"] = {"wg": wg, "pol": pol, "G": G, "screw": fm.screw,
                     "holes": guide_holes(wg, pol, fm.screw, tapped=feed_side)}
     zg = -T - G                                           # bottom face of the waveguide flange
     d = SCREWS[g_screw][0]
+    in_plate = plate_tap and not base_tap                 # the waveguide screws into the plate (base: no hole/relief)
+    if in_plate:
+        # drawn at the recommended commercial length (blind in the plate, or into the relief holes of the base)
+        from .flanges import guide_screw_length
+        room = tb if any(hole_role(h) == "flange" for h in fm.feed_holes) else 0.0
+        gl = guide_screw_length(g_screw, G, T, room, "imperial" if "UNC" in g_screw else "metric")
+        out["guide_screw"] = gl
+        tip = zg + gl[0] if gl else -0.3
+        for h in pm.plate_holes:
+            if hole_role(h) == "flange":
+                out["screws"].append(Screw(g_screw, h.x, h.y, zg, tip, "allen", "flange", "guide", gl[1] if gl else ""))
+                out["threads"].append(Thread(g_screw, h.x, h.y, -T, 0.0, "plate"))
     for h in fm.feed_holes:
         role = hole_role(h)
         if role == "flange":
+            if in_plate:
+                continue                                  # relief hole only: screw and thread are in the plate
             if feed_side:
                 bear = tb - (h.cb_depth if h.kind == "cbore_back" else 0.0)
                 tip = -T - min(G - 0.5, max(4.0, 1.5 * d))
@@ -109,9 +133,6 @@ def stack(plv, gfeed) -> dict:
             elif base_tap:
                 out["screws"].append(Screw(g_screw, h.x, h.y, zg, tb - 0.3, "allen", role, "guide"))
                 out["threads"].append(Thread(g_screw, h.x, h.y, 0.0, tb, "feed"))
-            else:                                         # the waveguide screws into the plate
-                out["screws"].append(Screw(g_screw, h.x, h.y, zg, -0.3, "allen", role, "guide"))
-                out["threads"].append(Thread(g_screw, h.x, h.y, -T, 0.0, "plate"))
         elif role == "plate" and h.kind == "tap":
             ps = fm.plate_screw or pm.plate_screw
             ph = next((p for p in pm.plate_holes if abs(p.x - h.x) < 1e-6 and abs(p.y - h.y) < 1e-6), None)
@@ -123,7 +144,8 @@ def stack(plv, gfeed) -> dict:
                 L = fm.screw_len or pm.screw_len
                 tip = bear + L if L else bear + (T - ph.cb_depth) + (fm.engagement or 2 * SCREWS[ps][0])
                 tip = min(tip, (h.depth or tb) - 0.2)
-                out["screws"].append(Screw(ps, h.x, h.y, bear, tip, "flat" if flat else "allen", role, "plate"))
+                lab = (fm.screw_len_label or pm.screw_len_label) if L and abs(tip - bear - L) < 0.05 else ""
+                out["screws"].append(Screw(ps, h.x, h.y, bear, tip, "flat" if flat else "allen", role, "plate", lab))
         elif role == "pin":
             depth = h.depth or tb
             # waveguide dowels sit 3 mm (at most) in the flange; plate–feed pins start a hair above the plate's
@@ -181,17 +203,20 @@ def hole_check(plv, gfeed) -> tuple[list[dict], float, list[str]]:
             else:
                 off = max(off, dg)
         sc = screws.get((round(ph.x, 3), round(ph.y, 3)))
-        name = sc.name if sc else ""
-        ok = fh is not None and (role == "plate" or gh is not None) and off < 0.01
+        name = sc.designation if sc else ""
+        no_base = fh is None and role == "flange" and fm.base_holes == "none"   # screws end in the plate
+        if no_base:
+            off = dg if gh is not None else math.inf
+        ok = (fh is not None or no_base) and (role == "plate" or gh is not None) and off < 0.01
         why = ""
-        if fh is None or (role != "plate" and gh is None):
+        if (fh is None and not no_base) or (role != "plate" and gh is None):
             why = "manca il foro corrispondente"
         elif off >= 0.01:
             why = f"fori spostati di {off:.2f} mm"
         elif sc is not None:
             dmaj = SCREWS[sc.name][0]
             # every through hole the screw crosses must be larger than its thread
-            crossed = [h for h in (ph, fh) if h.kind not in ("tap", "dowel", "pin")]
+            crossed = [h for h in (ph, fh) if h is not None and h.kind not in ("tap", "dowel", "pin")]
             if role == "flange" and gh is not None and gh[3] == "clear":
                 crossed.append(type(ph)(gh[0], gh[1], gh[2], "clear", ""))
             small = [h.dia for h in crossed if h.dia <= dmaj]
@@ -209,7 +234,7 @@ def hole_check(plv, gfeed) -> tuple[list[dict], float, list[str]]:
         rows.append({"Foro": ROLE_NAME[role], "x (mm)": round(ph.x, 2), "y (mm)": round(ph.y, 2),
                      "Flangia della guida": g_txt if role != "plate" else "—",
                      "Piastrina": _desc(ph, fm.screw),
-                     "Base del feed": _desc(fh, f_name, f_len),
+                     "Base del feed": "nessun foro (vite nella piastrina)" if no_base else _desc(fh, f_name, f_len),
                      "Vite": name or "—",
                      "Esito": "✓ coincidono" if ok else "⚠ " + why})
     return rows, worst, problems
@@ -562,6 +587,8 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                    (hd[role], ROLE_COL[role]["head"], ROLE_LEG[role][1], role + "_h")]
     groups += [(sk, COL["socket"], None, None), (pins, COL["pin"], "Pin", None)]
     shown = set()
+    # tooltip of screws and heads: their designation with the length (all screws of a role are the same)
+    desig = {sc.role: sc.designation for sc in s["screws"]} if screws else {}
     for acc, col, name, grp in groups:
         a = acc.arrays()
         if a is None:
@@ -569,9 +596,13 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         v, f = a
         leg = name is not None and name not in shown           # heads share the legend entry of their screws
         shown.add(name)
+        role = (grp or "").replace("_h", "")
+        is_screw = acc is sh.get(role) or acc is hd.get(role)
+        hov = dict(hovertemplate=f"{desig[role]}<extra></extra>") if is_screw and role in desig else \
+            dict(hoverinfo="skip" if name is None else "name")
         fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
                                 flatshading=True, lighting=light, name=name or "", showlegend=leg,
-                                legendgroup=name or "", hoverinfo="skip" if name is None else "name"))
+                                legendgroup=name or "", **hov))
     # hole axes: dashed lines through the whole stack, one per hole position of the plate
     if s["pm"] is not None:
         top = s["tb"] + 6.0 + (explode * 1.2 if screws else 0)
