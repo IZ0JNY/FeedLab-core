@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
+"""Holes of the plate and of the feed base in their 3D views (mounting tab), Ivan 2026-12-03.
+
+Hovering a hole shows its diameter in the units of the chosen screws (mm for metric, inch for UNC), the screw,
+the counterbore and, for a tapped hole, the thread and its pitch. Tapped holes show their thread with the true
+pitch, coloured as in the assembly detail (orange: holes of the waveguide flange, magenta: plate → feed)."""
+from __future__ import annotations
+
+import numpy as np
+
+from .assembly3d import ROLE_COL, _Acc, _revolve, _thread_dims, _thread_r, stack
+from .flanges import hole_role
+
+EPS = 0.05          # mm: a vertex closer than this to a hole surface belongs to the hole
+
+
+def length(mm: float, system: str) -> str:
+    """mm (metric screws) or inch (UNC screws)."""
+    return f'{mm / 25.4:.3f}"' if system == "imperial" else f"{mm:g} mm"
+
+
+def pitch(name: str, tr=lambda s: s) -> str:
+    """Thread pitch: mm for metric threads, threads per inch for UNC."""
+    _, _, _, p = _thread_dims(name)
+    if "UNC" in name:
+        return tr("{n} filetti per pollice ({p})").format(n=name.split("-")[1].split()[0], p=f'{p / 25.4:.4f}"')
+    return f"{p:g} mm"
+
+
+def _label(h, screw: str, system: str, tr, depth: float | None = None) -> str:
+    role = hole_role(h)
+    title = {"flange": tr("Foro della flangia della guida"), "plate": tr("Foro di fissaggio piastrina → feed"),
+             "pin": tr("Foro del pin di allineamento")}[role]
+    d = length(h.dia, system)
+    rows = []
+    if h.kind == "tap":
+        rows.append(tr("Filettato {s}, passo {p}").format(s=screw, p=pitch(screw, tr)))
+        rows.append(tr("preforo Ø {d}").format(d=d))
+    else:
+        rows.append(tr("Ø {d} passante").format(d=d) if not depth else
+                    tr("Ø {d}, profondità {k}").format(d=d, k=length(depth, system)))
+        if role != "pin" and screw:
+            rows.append(tr("vite {s}").format(s=screw))
+    if depth and h.kind == "tap":
+        rows.append(tr("profondità {k}").format(k=length(depth, system)))
+    if h.kind in ("cbore", "cbore_back") and h.cb_dia:
+        rows.append(tr("lamatura Ø {c}, profondità {k}").format(c=length(h.cb_dia, system), k=length(h.cb_depth, system)))
+    elif h.kind == "csk" and h.cb_dia:
+        rows.append(tr("svasatura Ø {c}").format(c=length(h.cb_dia, system)))
+    return f"<b>{title}</b><br>" + "<br>".join(rows)
+
+
+def _holes(part, plv, gfeed):
+    """(hole, screw, z range in the part's own mesh frame, depth or None) of the plate or of the feed base."""
+    pm, fm = plv.mount, getattr(gfeed, "mount", None)
+    out = []
+    if part == "plate" and pm is not None:
+        T = float(plv.body_t or plv.thickness)
+        for h in pm.plate_holes:
+            sc = pm.plate_screw if hole_role(h) == "plate" else pm.screw
+            out.append((h, sc, (-EPS, T + EPS), None))
+    elif part == "feed" and fm is not None:
+        tb = float(gfeed.params.get("flange_thickness", 3.0))
+        for h in fm.feed_holes:
+            role = hole_role(h)
+            sc = (fm.plate_screw or (pm.plate_screw if pm else "")) if role == "plate" else \
+                (fm.thread if (h.kind == "tap" and fm.base_holes == "tap") else fm.screw)
+            depth = h.depth if h.depth and h.depth < tb - 1e-6 else None
+            out.append((h, sc, (-EPS, (depth or tb) + EPS), depth))
+    return out
+
+
+def _threads(part, plv, gfeed):
+    """Tapped holes of the part in its own frame (the assembly mirrors the plate: z → −z)."""
+    out = []
+    try:
+        th = stack(plv, gfeed)["threads"]
+    except Exception:
+        return out
+    for t in th:
+        if t.part != part:
+            continue
+        z0, z1 = (-t.z1, -t.z0) if part == "plate" else (t.z0, t.z1)
+        out.append((t, z0, z1))
+    return out
+
+
+def annotate(part: str, plv, gfeed, system: str = "metric", tr=lambda s: s):
+    """Function (v, f) → {"plain": face mask, "hole": face mask, "text": hover text per vertex,
+    "threads": [(V, F, colour, text)]} for app._mesh_fig."""
+    holes = _holes(part, plv, gfeed)
+    threads = _threads(part, plv, gfeed)
+
+    def run(v, f):
+        v, f = np.asarray(v, float), np.asarray(f, int)
+        text = np.full(len(v), "", dtype=object)
+        hid = np.full(len(v), -1)
+        wall = np.zeros(len(v), bool)            # vertex on the bore of a tapped hole, inside its thread
+        out_thr = []
+        for k, (h, sc, (za, zb), depth) in enumerate(holes):
+            rad = np.hypot(v[:, 0] - h.x, v[:, 1] - h.y)
+            r_out = max(h.dia, h.cb_dia if h.kind in ("cbore", "cbore_back", "csk") else 0.0) / 2
+            near = (rad <= r_out + EPS) & (v[:, 2] >= za) & (v[:, 2] <= zb)
+            if not near.any():
+                continue
+            lab = _label(h, sc, system, tr, depth)
+            text[near], hid[near] = lab, k
+            if h.kind == "tap":
+                for t, z0, z1 in threads:
+                    if abs(t.x - h.x) > 1e-3 or abs(t.y - h.y) > 1e-3:
+                        continue
+                    wall |= near & (np.abs(rad - h.dia / 2) <= EPS) & (v[:, 2] >= z0 - EPS) & (v[:, 2] <= z1 + EPS)
+                    r_maj, _, r_in, p = _thread_dims(t.name)
+                    acc = _Acc()
+                    # internal thread between the tap drill and the major diameter, true pitch
+                    _revolve(acc, t.x, t.y, z0, z1, lambda th, z, p=p, a=r_maj, b=r_in: _thread_r(th, z, p, a, b, True),
+                             None, int((z1 - z0) / p * 10) + 2, 40, solid=False)
+                    V, F = acc.arrays()
+                    out_thr.append((V, F, ROLE_COL[hole_role(h) if hole_role(h) in ROLE_COL else "flange"]["thread"], lab))
+        hf = hid[f]
+        hole = (hf[:, 0] >= 0) & (hf[:, 0] == hf[:, 1]) & (hf[:, 0] == hf[:, 2])
+        drop = wall[f].all(axis=1)               # the bore wall under the thread is replaced by the thread
+        return {"plain": ~hole & ~drop, "hole": hole & ~drop, "text": list(text), "threads": out_thr}
+
+    return run

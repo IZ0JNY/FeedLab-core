@@ -2166,4 +2166,18 @@ ENTRIES = [
     ('fori spostati di', 'holes offset by'),
     ('troppo piccolo per la vite', 'too small for the screw'),
     ('filettato prof.', 'threaded, depth'),
+    # hover labels of the holes in the plate and feed 3D views (holes3d)
+    ('Foro della flangia della guida', 'Waveguide flange hole'),
+    ('Foro di fissaggio piastrina → feed', 'Plate → feed fixing hole'),
+    ('Foro del pin di allineamento', 'Alignment pin hole'),
+    ('Filettato {s}, passo {p}', 'Threaded {s}, pitch {p}'),
+    ('preforo Ø {d}', 'tap drill Ø {d}'),
+    ('Ø {d} passante', 'Ø {d} through'),
+    ('Ø {d}, profondità {k}', 'Ø {d}, depth {k}'),
+    ('vite {s}', 'screw {s}'),
+    ('profondità {k}', 'depth {k}'),
+    ('lamatura Ø {c}, profondità {k}', 'counterbore Ø {c}, depth {k}'),
+    ('svasatura Ø {c}', 'countersink Ø {c}'),
+    ('{n} filetti per pollice ({p})', '{n} threads per inch ({p})'),
+
 ]
