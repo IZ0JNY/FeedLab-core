@@ -87,6 +87,15 @@ def _threads(part, plv, gfeed):
     return out
 
 
+def _ring(acc, cx, cy, z, r0, r1, n=40):
+    """Flat annulus (both faces) at height z."""
+    th = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    V = np.vstack([np.column_stack([cx + r * np.cos(th), cy + r * np.sin(th), np.full(n, z)]) for r in (r0, r1)])
+    f = [(j, (j + 1) % n, n + j) for j in range(n)] + [((j + 1) % n, n + (j + 1) % n, n + j) for j in range(n)]
+    f += [(a, c, b) for a, b, c in f]
+    acc.add(V, np.array(f))
+
+
 def annotate(part: str, plv, gfeed, system: str = "metric", tr=lambda s: s):
     """Function (v, f) → {"plain": face mask, "hole": face mask, "text": hover text per vertex,
     "threads": [(V, F, colour, text)]} for app._mesh_fig."""
@@ -99,6 +108,7 @@ def annotate(part: str, plv, gfeed, system: str = "metric", tr=lambda s: s):
         hid = np.full(len(v), -1)
         wall = np.zeros(len(v), bool)            # vertex on the bore of a tapped hole, inside its thread
         out_thr = []
+        ring = max(0.6, 0.012 * float(np.ptp(v, axis=0).max())) if len(v) else 0.6
         for k, (h, sc, (za, zb), depth) in enumerate(holes):
             rad = np.hypot(v[:, 0] - h.x, v[:, 1] - h.y)
             r_out = max(h.dia, h.cb_dia if h.kind in ("cbore", "cbore_back", "csk") else 0.0) / 2
@@ -117,6 +127,10 @@ def annotate(part: str, plv, gfeed, system: str = "metric", tr=lambda s: s):
                     # internal thread between the tap drill and the major diameter, true pitch
                     _revolve(acc, t.x, t.y, z0, z1, lambda th, z, p=p, a=r_maj, b=r_in: _thread_r(th, z, p, a, b, True),
                              None, int((z1 - z0) / p * 10) + 2, 40, solid=False)
+                    # coloured ring on the face around each mouth of the tapped hole: on a big feed (corrugated,
+                    # 100+ mm) a 2 mm thread is a few pixels, the ring shows it without zooming (Ivan)
+                    for zf, dz in ((z0, -0.03), (z1, 0.03)):
+                        _ring(acc, t.x, t.y, zf + dz, r_maj, r_maj + ring)
                     V, F = acc.arrays()
                     out_thr.append((V, F, ROLE_COL[hole_role(h) if hole_role(h) in ROLE_COL else "flange"]["thread"], lab))
         hf = hid[f]
