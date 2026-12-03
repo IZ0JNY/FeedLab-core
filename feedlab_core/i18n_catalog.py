@@ -6,7 +6,7 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
-    ('Ø{d:.2f} mm = {i:.3f}" · foro passante per viti {s}', 'Ø{d:.2f} mm = {i:.3f}" · through hole for {s} screws'),
+    ('Ø{i:.3f}" ({d:.2f} mm) · foro passante per viti {s}', 'Ø{i:.3f}" ({d:.2f} mm) · through hole for {s} screws'),
     ('Ø{d:.2f} mm · foro passante per viti {s}', 'Ø{d:.2f} mm · through hole for {s} screws'),
     ('filetto {th} più piccolo della vite standard {std} della flangia: usa viti {th} (più gioco nei fori della flangia, serraggio più debole)', '{th} thread smaller than the standard {std} screw of the flange: use {th} screws (more play in the flange holes, weaker clamping)'),
     ('(fori della flangia solo nella piastrina, nessuno nella base del feed; coordinate dal centro)', '(flange holes only in the plate, none in the feed base; coordinates from the centre)'),
