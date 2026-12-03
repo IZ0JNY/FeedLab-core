@@ -588,7 +588,7 @@ ENTRIES = [
     ('Viti dal lato del feed + pin di allineamento', 'Screws from the feed side + alignment pins'),
     ('Flangia rotonda MIL: fori passanti in base e piastrina, viti dal lato del feed avvitate nella flangia della guida; i pin della flangia allineano guida, piastrina e feed.', 'Round MIL flange: through holes in base and plate, screws from the feed side into the waveguide flange; the flange pins align waveguide, plate and feed.'),
     ('Viti della guida filettate nella base + pin', 'Waveguide screws threaded into the base + pins'),
-    ('Flangia rotonda MIL: le viti 4-40 della guida attraversano la piastrina e si avvitano nella base del feed (filettata passante); i pin della flangia allineano il tutto.', "Round MIL flange: the waveguide's 4-40 screws pass through the plate and screw into the feed base (threaded through); the flange pins align everything."),
+    ('Flangia rotonda MIL: le viti della guida (4-40 UNC, M2.5 con le metriche) attraversano la piastrina e si avvitano nella base del feed (filettata passante); i pin della flangia allineano il tutto.', "Round MIL flange: the waveguide screws (4-40 UNC, M2.5 with metric) pass through the plate and screw into the feed base (threaded through); the flange pins align everything."),
     ('Nessun foro', 'No holes'),
     ('Base del feed e piastrina senza fori (fissaggio a cura tua).', 'Feed base and plate without holes (fixing up to you).'),
     ('⚙️ Avanzate: fori, filetti, lamature, viti, piastrina', '⚙️ Advanced: holes, threads, counterbores, screws, plate'),

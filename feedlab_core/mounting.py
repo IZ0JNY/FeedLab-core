@@ -24,7 +24,7 @@ SCHEMES = {
                         "Flangia rotonda MIL: fori passanti in base e piastrina, viti dal lato del feed avvitate nella "
                         "flangia della guida; i pin della flangia allineano guida, piastrina e feed."),
     "round_guide_side": ("Viti della guida filettate nella base + pin",
-                         "Flangia rotonda MIL: le viti 4-40 della guida attraversano la piastrina e si avvitano nella "
+                         "Flangia rotonda MIL: le viti della guida (4-40 UNC, M2.5 con le metriche) attraversano la piastrina e si avvitano nella "
                          "base del feed (filettata passante); i pin della flangia allineano il tutto."),
     "none": ("Nessun foro", "Base del feed e piastrina senza fori (fissaggio a cura tua)."),
 }
@@ -51,7 +51,7 @@ def defaults(scheme: str, wg: str, f_ghz: float | None, system: str = "metric") 
     elif scheme == "plate_screwed":
         d.update(plate_tap=True, plate_screw=plate_screw_options(f_ghz)[0])
     elif scheme == "round_guide_side":
-        d.update(base_holes="tap", thread="4-40 UNC")
+        d.update(base_holes="tap", thread=base_thread_options(wg, f_ghz, system)[0])   # 4-40 UNC, metric M2.5
     return d
 
 
