@@ -96,76 +96,117 @@ def section_notes(scheme: str, tr=lambda s: s) -> list[str]:
     else:
         notes = [tr("nessun foro")]
     if scheme.startswith("round"):
-        notes.append(tr("pin di allineamento (grigio)"))
+        notes.append(tr("pin di allineamento (argento)"))
     return notes
 
 
 def section_fig(scheme: str, tr=lambda s: s, screw: str = "", plate_screw: str = "", notes: bool = True):
     """Cross-section sketch (not to scale) of the stack external waveguide | λ/4 plate | feed base for a scheme.
 
-    notes=False leaves the explanation out of the picture (the app shows it as a caption under it)."""
+    Every part of the fixing (screw, through hole, threaded hole, counterbore, alignment pin) carries a numbered
+    marker explained in the legend on the right, so the scheme reads without guessing. Built on a bare matplotlib
+    Figure (no pyplot): the page can draw it from two runs at once after quick clicks without mixing them up
+    (labels on top of the drawing, Ivan 2026-12-03). notes=False leaves the note out (the app shows it as caption)."""
     import textwrap
 
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.patches import Polygon, Rectangle
+    from matplotlib.figure import Figure
+    from matplotlib.patches import Circle, Polygon, Rectangle
 
-    fig, ax = plt.subplots(figsize=(5.0, 2.85 if notes else 2.5), dpi=150)
-    ax.set_xlim(-11.6, 26.5); ax.set_ylim(-7.4 if notes else -5.0, 12.4); ax.set_aspect("equal"); ax.axis("off")
-    EC, LW = "#33414f", 0.7
+    fig = Figure(figsize=(5.6, 2.95 if notes else 2.6), dpi=150)
+    ax = fig.add_axes((0.01, 0.01, 0.98, 0.98))
+    ax.set_xlim(-11.6, 30.5); ax.set_ylim(-7.6 if notes else -5.0, 12.6); ax.set_aspect("equal"); ax.axis("off")
+    EC, LW, TXT = "#33414f", 0.7, "#1f2a36"
+    SCREW, PSCREW, PIN = "#5b6570", "#a0429a", "#c3c8ce"
     layers = [("guide", -3.0, 0.0, "#b4c8e0", tr("flangia della guida esterna")),
               ("plate", 0.0, 2.0, "#ecd892", tr("piastrina λ/4")),
               ("base", 2.0, 4.6, "#d9b443", tr("base del feed"))]
     for _, y0, y1, col, lab in layers:
         for x0, x1 in ((-11, -2.0), (2.0, 11)):                    # the waveguide opening in the middle
-            ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc=col, ec=EC, lw=LW))
+            ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc=col, ec=EC, lw=LW, zorder=1))
         ym = (y0 + y1) / 2
         ax.plot([11.2, 12.6], [ym, ym], color="0.45", lw=0.5)
-        ax.text(12.9, ym, lab, va="center", fontsize=8.5, color="#1f2a36")
+        ax.text(12.9, ym, lab, va="center", fontsize=9, color=TXT)
     # feed horn above the base (thin wall, opening flare)
     for sgn in (-1, 1):
         ax.add_patch(Polygon([(sgn * 2.0, 4.6), (sgn * 2.0, 8.0), (sgn * 5.6, 11.4), (sgn * 6.5, 11.4),
                               (sgn * 2.8, 7.9), (sgn * 2.8, 4.6)], fc="#d9b443", ec=EC, lw=LW))
-    ax.text(0, 10.6, tr("feed"), ha="center", fontsize=8.5, color="#1f2a36",
-            bbox=dict(fc="white", ec="none", pad=0.6))
+    ax.text(0, 10.6, tr("feed"), ha="center", fontsize=9, color=TXT, bbox=dict(fc="white", ec="none", pad=0.6))
     ax.plot([0, 0], [-4.4, 11.9], ls=(0, (6, 2, 1, 2)), lw=0.5, color="0.45")
 
-    def screw(x, y_head, y_tip, up=True, head_w=2.2, head_h=1.0, col="#5b6570"):
+    legend: list[str] = []
+
+    def mark(x, y, text):
+        """Numbered marker at (x, y); the same number explains it in the legend."""
+        if text not in legend:
+            legend.append(text)
+        n = legend.index(text) + 1
+        ax.add_patch(Circle((x, y), 0.68, fc="white", ec=EC, lw=0.6, zorder=6))
+        ax.text(x, y - 0.03, str(n), ha="center", va="center", fontsize=6.8, color=TXT, zorder=7, fontweight="bold")
+
+    def hole(x, y0, y1, w=1.5):                       # through (clearance) hole: white around the shank
+        ax.add_patch(Rectangle((x - w / 2, y0), w, y1 - y0, fc="white", ec=EC, lw=0.5, zorder=2))
+
+    def tapped(x, y0, y1, w=1.5):                     # threaded hole: thread lines across the whole hole
+        ax.add_patch(Rectangle((x - w / 2, y0), w, y1 - y0, fc="white", ec=EC, lw=0.5, zorder=2))
+        n = max(int((y1 - y0) / 0.34), 1)
+        for i in range(n + 1):
+            y = y0 + (y1 - y0) * i / n
+            ax.plot([x - w / 2 - 0.15, x + w / 2 + 0.15], [y, min(y + 0.2, y1)], lw=0.45, color=TXT, zorder=5)
+
+    def cbore(x, y0, y1, w=2.7):
+        ax.add_patch(Rectangle((x - w / 2, y0), w, y1 - y0, fc="white", ec=EC, lw=0.6, zorder=2))
+
+    def draw_screw(x, y_head, y_tip, up=True, head_w=2.2, head_h=1.0, col=SCREW):
         """head at y_head, shank to y_tip; up=True: head below, shank going up."""
         if up:
-            ax.add_patch(Rectangle((x - head_w / 2, y_head - head_h), head_w, head_h, fc=col, ec=EC, lw=0.6))
-            ax.add_patch(Rectangle((x - 0.5, y_head), 1.0, y_tip - y_head, fc=col, ec=EC, lw=0.6))
+            ax.add_patch(Rectangle((x - head_w / 2, y_head - head_h), head_w, head_h, fc=col, ec=EC, lw=0.6, zorder=4))
+            ax.add_patch(Rectangle((x - 0.5, y_head), 1.0, y_tip - y_head, fc=col, ec=EC, lw=0.6, zorder=4))
         else:
-            ax.add_patch(Rectangle((x - head_w / 2, y_head), head_w, head_h, fc=col, ec=EC, lw=0.6))
-            ax.add_patch(Rectangle((x - 0.5, y_tip), 1.0, y_head - y_tip, fc=col, ec=EC, lw=0.6))
+            ax.add_patch(Rectangle((x - head_w / 2, y_head), head_w, head_h, fc=col, ec=EC, lw=0.6, zorder=4))
+            ax.add_patch(Rectangle((x - 0.5, y_tip), 1.0, y_head - y_tip, fc=col, ec=EC, lw=0.6, zorder=4))
 
-    def thread(x, y0, y1):
-        n = int((y1 - y0) / 0.32)
-        for i in range(n + 1):
-            y = y0 + 0.32 * i
-            ax.plot([x - 0.75, x + 0.75], [y, y + 0.18], lw=0.4, color="#1f2a36")
-
-    def cbore(x, y0, y1, w=2.6):
-        ax.add_patch(Rectangle((x - w / 2, y0), w, y1 - y0, fc="white", ec=EC, lw=0.6))
-
+    gs = (" " + screw) if screw else ""
+    ps = (" " + plate_screw) if plate_screw else ""
+    T_SCREW = tr("vite della flangia della guida") + gs
+    T_HOLE, T_TAP, T_CB = tr("foro passante"), tr("foro filettato"), tr("lamatura per la testa")
     if scheme in ("feed_side", "round_feed_side"):
-        cbore(7.0, 3.6, 4.6)
-        screw(7.0, 3.6, -2.6, up=False)
-        thread(7.0, -2.6, -0.2)
+        hole(7.0, 0.0, 3.6); cbore(7.0, 3.6, 4.6); tapped(7.0, -2.6, 0.0)
+        draw_screw(7.0, 3.6, -2.6, up=False)
+        mark(9.8, 5.5, T_SCREW); ax.plot([8.1, 9.2], [4.6, 5.2], color=EC, lw=0.5)
+        mark(9.6, 4.1, T_CB)
+        mark(9.6, 1.0, T_HOLE)
+        mark(9.6, -1.5, T_TAP)
     elif scheme in ("guide_side", "round_guide_side"):
-        screw(7.0, -3.0, 4.4, up=True)
-        thread(7.0, 2.2, 4.4)
+        hole(7.0, -3.0, 2.0); tapped(7.0, 2.0, 4.6)
+        draw_screw(7.0, -3.0, 4.4, up=True)
+        mark(9.6, -3.9, T_SCREW)
+        mark(9.6, -1.5, T_HOLE)
+        mark(9.6, 3.3, T_TAP)
     elif scheme == "plate_screwed":
-        screw(7.5, -3.0, 1.8, up=True)
-        thread(7.5, 0.2, 1.8)
-        cbore(-7.0, 0.0, 1.0, w=2.2)
-        screw(-7.0, 1.0, 4.1, up=True, head_w=1.8, head_h=0.9, col="#a0429a")
-        thread(-7.0, 2.2, 4.1)
+        hole(7.5, -3.0, 0.0); tapped(7.5, 0.0, 1.8)
+        draw_screw(7.5, -3.0, 1.8, up=True)
+        mark(9.9, -3.9, T_SCREW)
+        mark(9.9, -1.5, T_HOLE)
+        mark(9.9, 1.0, T_TAP)
+        cbore(-7.0, 0.0, 1.0, w=2.3); hole(-7.0, 1.0, 2.0, w=1.3); tapped(-7.0, 2.0, 4.1, w=1.3)
+        draw_screw(-7.0, 1.0, 4.1, up=True, head_w=1.8, head_h=0.9, col=PSCREW)
+        mark(-9.4, 3.3, tr("vite piastrina → feed") + ps)
+        mark(-9.4, 0.5, T_CB)
+        mark(-4.6, 3.3, T_TAP)
     if scheme.startswith("round"):
-        ax.add_patch(Rectangle((-8.0, -1.4), 0.7, 4.6, fc="#c3c8ce", ec=EC, lw=0.5))
+        hole(-7.6, -1.6, 3.4, w=0.95)
+        ax.add_patch(Rectangle((-7.95, -1.4), 0.7, 4.6, fc=PIN, ec=EC, lw=0.5, zorder=4))
+        ax.add_patch(Rectangle((-7.85, -1.3), 0.18, 4.4, fc="white", ec="none", alpha=0.7, zorder=4))  # metal shine
+        mark(-9.6, 1.0, tr("pin di allineamento"))
+    if scheme == "none":
+        legend.append(tr("nessun foro: il fissaggio è a cura tua"))
+    y = 11.9
+    for i, text in enumerate(legend):                    # legend above the layer names, on the right
+        lines = textwrap.wrap(text, 31)
+        num = f"{i + 1}  " if scheme != "none" else ""
+        ax.text(12.9, y, num + "\n    ".join(lines) if num else "\n".join(lines), va="top", fontsize=7.8, color=TXT)
+        y -= 1.35 + 1.05 * (len(lines) - 1)
     if notes:
-        txt = "\n".join(textwrap.wrap(" · ".join(section_notes(scheme, tr)), 80))
+        txt = "\n".join(textwrap.wrap(" · ".join(section_notes(scheme, tr)), 90))
         ax.text(-11.5, -5.0, txt, fontsize=7, va="top", color="#33414f")
-    fig.subplots_adjust(0.01, 0.01, 0.99, 0.99)
     return fig

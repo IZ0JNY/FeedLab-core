@@ -54,6 +54,30 @@ class MatchingPlate:
         return 0.0 if self.polarization == "V" else 90.0
 
 
+class CutoffError(ValueError):
+    """The band is below the cutoff of the feed's circular guide or of the WR: says which guide, its size and its
+    cutoff (mm and inch), and the size it would need."""
+
+    def __init__(self, f_ghz: float, guide: str, size_mm: float, fc_ghz: float, need_mm: float, circ: bool):
+        self.f_ghz, self.guide, self.size_mm, self.fc_ghz, self.need_mm, self.circ = \
+            f_ghz, guide, size_mm, fc_ghz, need_mm, circ
+        super().__init__(self.text())
+
+    def text(self, imperial: bool = False) -> str:
+        from . import i18n
+
+        def L(mm):                                # chosen unit first, the other in brackets (Ivan's rule)
+            return f'{mm / 25.4:.3f}" ({mm:.2f} mm)' if imperial else f'{mm:.2f} mm ({mm / 25.4:.3f}")'
+        if self.circ:
+            tpl = ("{f:g} GHz è sotto il cutoff della guida circolare del feed: Ø{d} ha il cutoff TE11 a {fc:.2f} GHz. "
+                   "A {f:g} GHz serve un Ø di almeno {n}: controlla il «Ø guida circolare del feed» nella scheda "
+                   "Piastrina WR o la banda scelta.")
+        else:
+            tpl = ("{f:g} GHz è sotto il cutoff della guida {g}: lato largo a = {d}, cutoff TE10 a {fc:.2f} GHz. "
+                   "A {f:g} GHz serve una guida con a di almeno {n}: scegli un'altra guida nella barra laterale.")
+        return i18n.tr(tpl).format(f=self.f_ghz, g=self.guide, d=L(self.size_mm), fc=self.fc_ghz, n=L(self.need_mm))
+
+
 def _zte(k, kc):
     beta = math.sqrt(k * k - kc * kc)
     return ETA0 * k / beta
@@ -73,8 +97,11 @@ def design_plate(f_ghz: float, wg: str, circ_diam_mm: float, polarization: str =
     k = 2 * math.pi * f_ghz * 1e9 / C0                    # 1/m
     kc_r = math.pi / (w.a_mm * 1e-3)
     kc_c = 1.841 * 2 / (circ_diam_mm * 1e-3)
-    if k <= kc_r or k <= kc_c:
-        raise ValueError("frequenza sotto il cutoff di una delle guide")
+    if k <= kc_c:          # TE11 of the feed's circular guide: fc = 1.841 c / (π D)
+        raise CutoffError(f_ghz, "circ", circ_diam_mm, 1.841 * C0 / (math.pi * circ_diam_mm * 1e-3) / 1e9,
+                          1.841 * C0 / (math.pi * f_ghz * 1e9) * 1e3, True)
+    if k <= kc_r:          # TE10 of the WR: fc = c / (2 a)
+        raise CutoffError(f_ghz, wg, w.a_mm, C0 / (2 * w.a_mm * 1e-3) / 1e9, C0 / (2 * f_ghz * 1e9) * 1e3, False)
     z0 = math.sqrt(_zte(k, kc_r) * _zte(k, kc_c))
     a = 1000 * math.pi / math.sqrt(k * k - (k * ETA0 / z0) ** 2)
     lg = 2 * math.pi / math.sqrt(k * k - (math.pi / a * 1000) ** 2) * 1000
