@@ -138,7 +138,9 @@ def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: 
     (or the relief), with at least 1.5 × d of thread (≥ 3 mm). Returns (mm, label, thread in the plate) or None
     when no commercial length fits."""
     d = SCREWS[screw][0]
-    lo = flange_t + min(max(1.5 * d, 3.0), plate_t - 0.5)
+    # as pick_length: a thread down to 60 % of the wanted 1.5 × d is still a solution (WR-90, 8-32 × 1/2" in a
+    # 9 mm plate: 6 mm of thread = 1.4 × d, refused before), the longest length is always preferred
+    lo = flange_t + 0.6 * min(max(1.5 * d, 3.0), plate_t - 0.5)
     hi = flange_t + plate_t + room_after - 0.5
     opts = ([(v * 25.4, lab) for v, lab in GUIDE_LENGTHS_IN] if system == "imperial" or "UNC" in screw
             else [(float(v), f"{v} mm") for v in GUIDE_LENGTHS_MM])
