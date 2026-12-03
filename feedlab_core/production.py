@@ -74,7 +74,9 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
         return []
     if inch is None:
         inch = "UNC" in (fm.screw or "")
-    L = lambda v, nd=2: length(v, inch, nd)                                  # noqa: E731
+    # all in mm; hole and screw diameters also in inch with UNC screws (Ivan, 2026-12-03 «tutto in mm, però almeno i fori»)
+    L = lambda v, nd=2: f"{v:.{nd}f} mm"                                     # noqa: E731
+    LD = lambda v, nd=2: length(v, False, nd) if inch else f"{v:.{nd}f} mm"  # noqa: E731
     T = lambda s: tr(s)                                                      # noqa: E731
     T_pl, tb, G = st["T"], st["tb"], st["guide"]["G"]
     items = {k: Item(k, TITLES[k]) for k in TITLES}
@@ -125,13 +127,13 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
             continue
         seen.add(key)
         it.checked.append(T("{p}: Ø{h} per {s} (Ø filetto {d}), gioco {c}").format(
-            p=part, h=L(h.dia), s=s, d=L(dmaj), c=L(c)))
+            p=part, h=LD(h.dia), s=s, d=LD(dmaj), c=L(c)))
         if c <= 0:
-            it.add("fail", T("{p}: foro Ø{h} non più largo della vite {s}").format(p=part, h=L(h.dia), s=s),
-                   T("allarga il foro ad almeno Ø{m} o usa una vite più piccola").format(m=L(dmaj + CLEAR_MIN + 0.1)))
+            it.add("fail", T("{p}: foro Ø{h} non più largo della vite {s}").format(p=part, h=LD(h.dia), s=s),
+                   T("allarga il foro ad almeno Ø{m} o usa una vite più piccola").format(m=LD(dmaj + CLEAR_MIN + 0.1)))
         elif c < CLEAR_MIN - 1e-9:
-            it.add("warn", T("{p}: foro Ø{h} con solo {c} di gioco sulla vite {s}").format(p=part, h=L(h.dia), c=L(c), s=s),
-                   T("allarga il foro ad almeno Ø{m}").format(m=L(dmaj + CLEAR_MIN)))
+            it.add("warn", T("{p}: foro Ø{h} con solo {c} di gioco sulla vite {s}").format(p=part, h=LD(h.dia), c=L(c), s=s),
+                   T("allarga il foro ad almeno Ø{m}").format(m=LD(dmaj + CLEAR_MIN)))
     if not screws_here:
         it.checked.append(T("nessun foro passante: tutte le viti finiscono in fori filettati"))
 
@@ -155,9 +157,9 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
             continue
         seen.add((part, s))
         drill = SCREWS[s][1]
-        it.checked.append(T("{p}: {s}, preforo Ø{d}").format(p=part, s=s, d=L(h.dia)))
+        it.checked.append(T("{p}: {s}, preforo Ø{d}").format(p=part, s=s, d=LD(h.dia)))
         if abs(h.dia - drill) > 0.02:
-            it.add("fail", T("{p}: preforo Ø{h} non adatto al filetto {s} (serve Ø{d})").format(p=part, h=L(h.dia), s=s, d=L(drill)),
+            it.add("fail", T("{p}: preforo Ø{h} non adatto al filetto {s} (serve Ø{d})").format(p=part, h=LD(h.dia), s=s, d=LD(drill)),
                    T("rigenera i fori con lo schema di montaggio"))
     for s in {sc.name for sc in st["screws"]}:
         if s not in SCREWS:
@@ -165,7 +167,7 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
     if fm.base_holes == "tap":
         g_hole = max((g[2] for g in st["guide"]["holes"] if g[3] == "clear"), default=0.0)
         if g_hole and SCREWS[fm.thread][0] >= g_hole:
-            it.add("fail", T("il filetto {s} della base non passa nei fori Ø{h} della flangia della guida").format(s=fm.thread, h=L(g_hole)),
+            it.add("fail", T("il filetto {s} della base non passa nei fori Ø{h} della flangia della guida").format(s=fm.thread, h=LD(g_hole)),
                    T("scegli un filetto più piccolo"))
     if not taps:
         it.checked.append(T("nessun foro filettato"))
@@ -246,10 +248,10 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
                      if abs(h.x - sc.x) < 1e-6 and abs(h.y - sc.y) < 1e-6), None)
         if sc.role == "plate" and hole is not None:
             it.checked.append(T("teste {s} Ø{d} × {k} nella lamatura Ø{cd} prof. {ck} della piastrina").format(
-                s=sc.name, d=L(hd), k=L(hk), cd=L(hole.cb_dia), ck=L(hole.cb_depth)))
+                s=sc.name, d=LD(hd), k=L(hk), cd=LD(hole.cb_dia), ck=L(hole.cb_depth)))
             if hole.cb_dia < hd + HEAD_GAP - 1e-6:
-                it.add("fail", T("lamatura Ø{cd} troppo stretta per la testa {s} Ø{d}").format(cd=L(hole.cb_dia), s=sc.name, d=L(hd)),
-                       T("lamatura Ø{m} (standard {std})").format(m=L(hd + HEAD_GAP), std=L(CBORE[sc.name][0])))
+                it.add("fail", T("lamatura Ø{cd} troppo stretta per la testa {s} Ø{d}").format(cd=LD(hole.cb_dia), s=sc.name, d=LD(hd)),
+                       T("lamatura Ø{m} (standard {std})").format(m=LD(hd + HEAD_GAP), std=LD(CBORE[sc.name][0])))
             if hole.cb_depth < hk - 1e-6:
                 it.add("fail", T("la testa {s} (alta {k}) sporge dalla lamatura prof. {ck}: la flangia della guida non appoggia piana").format(
                     s=sc.name, k=L(hk), ck=L(hole.cb_depth)),
@@ -257,7 +259,7 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
             break
     for sc in st["screws"]:
         if sc.role == "flange" and sc.shift == "feed" and sc.name in HEADS:
-            it.checked.append(T("teste {s} Ø{d} sulla base del feed, lato tromba").format(s=sc.name, d=L(HEADS[sc.name][0])))
+            it.checked.append(T("teste {s} Ø{d} sulla base del feed, lato tromba").format(s=sc.name, d=LD(HEADS[sc.name][0])))
             break
     for n in notes:
         if "teste delle viti toccano" in n:
@@ -325,7 +327,7 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
             frac = h.cb_depth / T_pl if T_pl else 1.0
             what = T("svasatura") if h.kind == "csk" else T("lamatura")
             it.checked.append(T("piastrina {t}: {w} Ø{d} prof. {k} ({p:.0f}% dello spessore), sotto restano {r}").format(
-                t=L(T_pl), w=what, d=L(h.cb_dia), k=L(h.cb_depth), p=100 * frac, r=L(T_pl - h.cb_depth)))
+                t=L(T_pl), w=what, d=LD(h.cb_dia), k=L(h.cb_depth), p=100 * frac, r=L(T_pl - h.cb_depth)))
             if T_pl - h.cb_depth < MIN_BOTTOM - 1e-6:
                 it.add("fail", T("{w} prof. {k} in una piastrina di {t}: sotto restano meno di {m}").format(
                     w=what, k=L(h.cb_depth), t=L(T_pl), m=L(MIN_BOTTOM, 1)),
@@ -338,7 +340,7 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
     for h in fm.feed_holes:
         if h.kind == "cbore_back" and h.cb_depth:
             any_cb = True
-            it.checked.append(T("base del feed {t}: lamatura Ø{d} prof. {k}").format(t=L(tb), d=L(h.cb_dia), k=L(h.cb_depth)))
+            it.checked.append(T("base del feed {t}: lamatura Ø{d} prof. {k}").format(t=L(tb), d=LD(h.cb_dia), k=L(h.cb_depth)))
             if tb - h.cb_depth < MIN_BOTTOM - 1e-6 and not it.problems:
                 it.add("fail", T("lamatura prof. {k} in una base di {t}").format(k=L(h.cb_depth), t=L(tb)),
                        T("aumenta lo spessore della base"))
