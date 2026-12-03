@@ -103,6 +103,34 @@ GUIDE_LENGTHS_IN = [(1 / 8, '1/8"'), (3 / 16, '3/16"'), (1 / 4, '1/4"'), (5 / 16
                     (1.0, '1"'), (1.25, '1-1/4"'), (1.5, '1-1/2"')]
 
 
+def pick_length(screw: str, grip: float, thread_min: float, thread_max: float,
+                system: str = "metric") -> tuple[float, str, float] | None:
+    """Longest commercial socket-head length L with grip + thread_min ≤ L ≤ grip + thread_max (grip = material
+    under the head that the screw only crosses). Returns (mm, label, thread length) or None."""
+    opts = ([(v * 25.4, lab) for v, lab in GUIDE_LENGTHS_IN] if system == "imperial" or "UNC" in screw
+            else [(float(v), f"{v} mm") for v in GUIDE_LENGTHS_MM])
+    # the nearest commercial length that does not bottom out: the longest one within grip + thread_max; a much
+    # shorter thread than thread_min (less than 60 % of it) is no solution
+    fit = [o for o in opts if o[0] <= grip + thread_max + 1e-9]
+    if not fit or fit[-1][0] - grip < min(thread_min, thread_max) * 0.6 - 1e-9:
+        return None
+    L, lab = fit[-1]
+    return L, lab, round(L - grip, 1)
+
+
+def feed_side_screw_length(screw: str, base_grip: float, plate_t: float, flange_t: float,
+                           system: str = "metric"):
+    """Screws from the feed side: base under the head + plate, thread in the waveguide flange (blind, ≤ flange − 0.5)."""
+    d = SCREWS[screw][0]
+    return pick_length(screw, base_grip + plate_t, min(max(1.5 * d, 3.0), flange_t - 0.5), flange_t - 0.5, system)
+
+
+def base_tap_screw_length(screw: str, flange_t: float, plate_t: float, base_t: float, system: str = "metric"):
+    """Waveguide screws threaded through the feed base: flange + plate, thread in the base (tip ≤ base face)."""
+    d = SCREWS[screw][0]
+    return pick_length(screw, flange_t + plate_t, min(max(1.5 * d, 3.0), base_t - 0.3), base_t - 0.3, system)
+
+
 def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: float = 0.0,
                        system: str = "metric") -> tuple[float, str, float] | None:
     """Waveguide screws threaded into the plate (blind: the tip must not reach the feed base, `room_after` mm of

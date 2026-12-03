@@ -6,6 +6,13 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
+    ('viti dal lato del feed → flangia della guida: {n} × {s} a brugola ({std}), filetto nella flangia della guida {e:.1f} mm', 'screws from the feed side → waveguide flange: {n} × {s} socket head ({std}), thread in the waveguide flange {e:.1f} mm'),
+    ('guida → base del feed: {n} × {s} a brugola ({std}), filetto nella base {e:.1f} mm', 'waveguide → feed base: {n} × {s} socket head ({std}), thread in the base {e:.1f} mm'),
+    ('guida → piastrina: {n} × {s} a brugola ({std}), filetto nella piastrina {e:.1f} mm', 'waveguide → plate: {n} × {s} socket head ({std}), thread in the plate {e:.1f} mm'),
+    ('Viti {s}: nessuna lunghezza commerciale va bene con questi spessori (flangia della guida {g:.1f} mm): cambia lo spessore della base o della flangia, o scegli i fori passanti di sfogo.', '{s} screws: no commercial length fits these thicknesses (waveguide flange {g:.1f} mm): change the base or flange thickness, or choose the through relief holes.'),
+    ('piastrina → feed: 4 × {s} ({std}), nella base del feed {e:.1f} mm', 'plate → feed: 4 × {s} ({std}), {e:.1f} mm in the feed base'),
+    ('Viti consigliate (lunghezze commerciali, spessore della flangia della guida {g:.1f} mm):', 'Recommended screws (commercial lengths, waveguide flange thickness {g:.1f} mm):'),
+    ('serve per la lunghezza consigliata delle viti', 'used for the recommended screw length'),
     ('Ø{i:.3f}" ({d:.2f} mm) · foro passante per viti {s}', 'Ø{i:.3f}" ({d:.2f} mm) · through hole for {s} screws'),
     ('Ø{d:.2f} mm ({i:.3f}") · foro passante per viti {s}', 'Ø{d:.2f} mm ({i:.3f}") · through hole for {s} screws'),
     ('filetto {th} più piccolo della vite standard {std} della flangia: usa viti {th} (più gioco nei fori della flangia, serraggio più debole)', '{th} thread smaller than the standard {std} screw of the flange: use {th} screws (more play in the flange holes, weaker clamping)'),

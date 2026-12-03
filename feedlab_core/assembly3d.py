@@ -43,6 +43,14 @@ class Screw:
     length: str = ""          # commercial length ("16 mm", '1/2"'), "" = not a commercial length
 
     @property
+    def designation_both(self) -> str:
+        """Designation with the length also in the other unit: «M3×12 (0.472")», «4-40 UNC × 1/2" (12.7 mm)»."""
+        L = abs(self.z_tip - self.z_bear)
+        if not self.length:
+            return self.designation
+        return f"{self.designation} ({L:.1f} mm)" if '"' in self.length else f'{self.designation} ({L / 25.4:.3f}")'
+
+    @property
     def designation(self) -> str:
         """What the tooltip shows: «M3×16», «4-40 UNC × 5/8"»; without a commercial length, the drawn one (≈)."""
         if self.length:
@@ -125,13 +133,20 @@ def stack(plv, gfeed) -> dict:
         if role == "flange":
             if in_plate:
                 continue                                  # relief hole only: screw and thread are in the plate
-            if feed_side:
+            from .flanges import base_tap_screw_length, feed_side_screw_length
+            sysu = "imperial" if "UNC" in g_screw else "metric"
+            if feed_side:                                 # drawn at the recommended commercial length
                 bear = tb - (h.cb_depth if h.kind == "cbore_back" else 0.0)
-                tip = -T - min(G - 0.5, max(4.0, 1.5 * d))
-                out["screws"].append(Screw(g_screw, h.x, h.y, bear, tip, "allen", role, "feed"))
+                gl = feed_side_screw_length(g_screw, bear, T, G, sysu)
+                out["guide_screw"] = gl
+                tip = bear - gl[0] if gl else -T - min(G - 0.5, max(4.0, 1.5 * d))
+                out["screws"].append(Screw(g_screw, h.x, h.y, bear, tip, "allen", role, "feed", gl[1] if gl else ""))
                 out["threads"].append(Thread(g_screw, h.x, h.y, zg, -T, "guide"))
             elif base_tap:
-                out["screws"].append(Screw(g_screw, h.x, h.y, zg, tb - 0.3, "allen", role, "guide"))
+                gl = base_tap_screw_length(g_screw, G, T, tb, sysu)
+                out["guide_screw"] = gl
+                out["screws"].append(Screw(g_screw, h.x, h.y, zg, zg + gl[0] if gl else tb - 0.3, "allen", role, "guide",
+                                           gl[1] if gl else ""))
                 out["threads"].append(Thread(g_screw, h.x, h.y, 0.0, tb, "feed"))
         elif role == "plate" and h.kind == "tap":
             ps = fm.plate_screw or pm.plate_screw
