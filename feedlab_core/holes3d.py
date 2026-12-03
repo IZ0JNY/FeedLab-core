@@ -21,6 +21,20 @@ def length(mm: float, system: str) -> str:
     return f'{t} ({mm / 25.4:.3f}")' if system == "imperial" else t
 
 
+def drill(mm: float, system: str, wg: str | None = None) -> str:
+    """Hole diameter: mm with metric screws; with UNC screws the standard drill, «#43 (0.089" / 2.26 mm)», when
+    flanges.clear_drill_in is available (same format as the drawing callouts), else mm (inch)."""
+    if system == "imperial":
+        try:
+            from .flanges import clear_drill_in
+            name, inch, d = clear_drill_in(mm, wg)
+            if name:
+                return f'{name} ({inch:.3f}" / {d:.2f} mm)'
+        except Exception:
+            pass
+    return length(mm, system)
+
+
 def pitch(name: str, tr=lambda s: s) -> str:
     """Thread pitch: mm for metric threads; threads per inch for UNC, with the pitch in mm in brackets."""
     _, _, _, p = _thread_dims(name)
@@ -29,11 +43,11 @@ def pitch(name: str, tr=lambda s: s) -> str:
     return f"{p:g} mm"
 
 
-def _label(h, screw: str, system: str, tr, depth: float | None = None) -> str:
+def _label(h, screw: str, system: str, tr, depth: float | None = None, wg: str | None = None) -> str:
     role = hole_role(h)
     title = {"flange": tr("Foro della flangia della guida"), "plate": tr("Foro di fissaggio piastrina → feed"),
              "pin": tr("Foro del pin di allineamento")}[role]
-    d = length(h.dia, system)
+    d = drill(h.dia, system, wg)
     rows = []
     if h.kind == "tap":
         rows.append(tr("Filettato {s}, passo {p}").format(s=screw, p=pitch(screw, tr)))
@@ -115,7 +129,7 @@ def annotate(part: str, plv, gfeed, system: str = "metric", tr=lambda s: s):
             near = (rad <= r_out + EPS) & (v[:, 2] >= za) & (v[:, 2] <= zb)
             if not near.any():
                 continue
-            lab = _label(h, sc, system, tr, depth)
+            lab = _label(h, sc, system, tr, depth, getattr(plv, "wg", None))
             text[near], hid[near] = lab, k
             if h.kind == "tap":
                 for t, z0, z1 in threads:
