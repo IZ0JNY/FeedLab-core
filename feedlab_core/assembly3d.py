@@ -385,7 +385,7 @@ def _screw_mesh(sh, hd, sk, s: Screw, cut, dz, lite: bool = False):
     s = Screw(s.name, s.x, s.y, s.z_bear + (-GAP_HEAD if up else GAP_HEAD), s.z_tip, s.head, s.role, s.shift)
     z0, z1 = sorted((s.z_bear, s.z_tip))
     if lite:                                               # whole view: plain shank (light mesh, smooth rotation)
-        _revolve(sh, s.x, s.y, z0 + dz, z1 + dz, lambda th, z: r_maj - GAP_SCREW + 0 * th, cut, 2, 24)
+        _revolve(sh, s.x, s.y, z0 + dz, z1 + dz, lambda th, z: r_maj - GAP_SCREW + 0 * th, cut, 2, 48)
     else:
         nz = int(abs(z1 - z0) / p * 10) + 2
         _revolve(sh, s.x, s.y, z0 + dz, z1 + dz, lambda th, z: _thread_r(th, z - dz, p, r_maj - GAP_SCREW, r_min),
@@ -454,7 +454,7 @@ def _wedge(cq, cut, R, z0, h):
     return cq.Workplane("XY").workplane(offset=z0).polyline(pts).close().extrude(h)
 
 
-def _parts(plv, gfeed, cut, above, tol):
+def _parts(plv, gfeed, cut, above, tol, fine=False):
     """Meshes of feed base, plate and waveguide flange (tapped holes opened to the major diameter: the
     thread is drawn as its own surface)."""
     import cadquery as cq
@@ -472,7 +472,7 @@ def _parts(plv, gfeed, cut, above, tol):
     # only the base and the first millimetres of the horn, no wider than the base (a corrugated horn's big
     # flanges or chokes would otherwise hide the detail)
     w = max(plv.outer, float(gfeed.params.get("flange_diam") or 0.0), float(gfeed.params.get("base_square") or 0.0)) + 2.0
-    feed = cad.solid(gfeed).intersect(cq.Workplane("XY").workplane(offset=-1.0).rect(w, w).extrude(tb + above + 1.0))
+    feed = cad.solid(gfeed) if fine else cad.solid(gfeed).intersect(cq.Workplane("XY").workplane(offset=-1.0).rect(w, w).extrude(tb + above + 1.0))
     # plate_solid has the feed side at z = 0 and the WR side (λ/4 aperture, counterbores) at z = T: mirror it so
     # that the WR side faces the waveguide (z = −T) and the feed side touches the base (z = 0)
     pl = plate_mod.plate_solid(plv).mirror("XY")
@@ -512,9 +512,24 @@ def _parts(plv, gfeed, cut, above, tol):
             continue
         if cut is not None:
             body = body.cut(_wedge(cq, cut, R, -T - 60.0 - 2 * a_ref, tb + above + 140.0 + 2 * a_ref))
-        v, f = body.val().tessellate(tol, 0.2)
+        # fine (whole view): the whole horn, curved faces in ~0.07 rad segments and the edges of every face, so
+        # the parts read as machined metal and not as flat blocks (Ivan, 2026-12-03)
+        v, f = body.val().tessellate(tol, 0.07 if fine else 0.2)
         out[key] = (np.array([(p.x, p.y, p.z) for p in v]), np.array(f, dtype=int))
+        if fine:
+            out[key + "_edges"] = _edge_lines(body.val())
     return out
+
+
+def _edge_lines(shape) -> np.ndarray:
+    """Polylines of the edges of a solid (NaN rows between edges), for the outline of the parts."""
+    rows = []
+    for e in shape.Edges():
+        n = 2 if e.geomType() == "LINE" else max(8, int(e.Length() / 0.4) + 2)
+        n = min(n, 96)
+        rows.append(np.array([(p.x, p.y, p.z) for p in e.positions(np.linspace(0.0, 1.0, n))]))
+        rows.append(np.full((1, 3), np.nan))
+    return np.vstack(rows) if rows else np.zeros((0, 3))
 
 
 # lengths relative to a_ref = the larger of the broad wall a of the waveguide and half the plate width
@@ -522,10 +537,10 @@ FEED_STUB = 0.6      # horn above the feed base (at least 3 mm)
 GUIDE_STUB = 1.0     # waveguide below its flange
 
 
-def parts_mesh(plv, gfeed, cut=None, above=None, tol=None):
+def parts_mesh(plv, gfeed, cut=None, above=None, tol=None, fine=False):
     from .cad import _memo
     tol = tol or max(0.02, min(0.08, plv.outer / 600))
-    return _memo("asm", lambda o, c, a, t: _parts(o[0], o[1], c, a, t), (plv, gfeed), cut, above, tol)
+    return _memo("asm", lambda o, c, a, t, fi: _parts(o[0], o[1], c, a, t, fi), (plv, gfeed), cut, above, tol, fine)
 
 
 # ------------------------------------------------------------------ figure
@@ -564,22 +579,25 @@ def cut_angles(plv) -> dict:
 def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guide: bool = True,
                  explode: float = 0.0, height: int | None = None, feed_color: str | None = None, below: bool = False,
                  transparent: bool = False, whole: bool = False, frame_w: int = 1040):
-    """whole=True: the WHOLE feed horn mounted on the plate (and waveguide), not cut, opaque, light screws
-    and no thread surfaces or hole axes: a smooth view to rotate next to the cut-away (Ivan, 2026-12-03)."""
+    """whole=True: the WHOLE feed horn mounted on the plate (and waveguide flange), not cut, opaque, with light
+    screws and no thread surfaces or hole axes: a smooth view to rotate next to the cut-away (Ivan, 2026-12-03).
+    `assembly_pair` builds the two with the same view direction and frame height."""
     import plotly.graph_objects as go
 
     s = stack(plv, gfeed)
     T = s["T"]
     if whole:
-        from .cad import mesh as feed_mesh
         cut, transparent = None, False
-        parts = dict(parts_mesh(plv, gfeed, None))
-        parts["feed"] = feed_mesh(gfeed)
+        parts = parts_mesh(plv, gfeed, None, fine=True)     # the whole horn, smooth curved faces, edges
     else:
         parts = parts_mesh(plv, gfeed, cut)
     dz = {"feed": 0.0, "plate": -explode, "guide": -2.6 * explode}
     fig = go.Figure()
     light = dict(ambient=0.65, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
+    # whole view: a little more contrast and a metallic highlight (fine facets, so flat shading reads as smooth;
+    # plotly's smooth shading came out dark with the orthographic camera)
+    light_w = dict(ambient=0.66, diffuse=0.8, specular=0.5, roughness=0.4, fresnel=0.1,
+                   facenormalsepsilon=0, vertexnormalsepsilon=0)
     eye = _eye(cut, ZOOM + 0.02 * explode)              # pulled apart: taller stack, camera further back
     if below:                                              # from the waveguide side: counterbores of the plate
         eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
@@ -593,8 +611,12 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         v, f = parts[key]
         col = feed_color if (key == "feed" and feed_color) else COL[key]
         fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2] + dz[key], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                opacity=part_op, flatshading=True, lighting=light, name=names[key], showlegend=True,
-                                hoverinfo="name"))
+                                opacity=part_op, flatshading=True, lighting=light_w if whole else light,
+                                name=names[key], showlegend=True, hoverinfo="name"))
+        e = parts.get(key + "_edges")
+        if whole and e is not None and len(e):
+            fig.add_trace(go.Scatter3d(x=e[:, 0], y=e[:, 1], z=e[:, 2] + dz[key], mode="lines", hoverinfo="skip",
+                                       showlegend=False, name="", line=dict(color=_darker(col), width=2)))
     thr = {"flange": _Acc(), "plate": _Acc()}
     sh = {"flange": _Acc(), "plate": _Acc()}
     hd = {"flange": _Acc(), "plate": _Acc()}
@@ -643,7 +665,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         hov = dict(hovertemplate=f"{desig[role]}<extra></extra>") if is_screw and role in desig else \
             dict(hoverinfo="skip" if name is None else "name")
         fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                flatshading=True, lighting=light, name=name or "", showlegend=leg,
+                                flatshading=True, lighting=light_w if whole else light, name=name or "", showlegend=leg,
                                 legendgroup=name or "", **hov))
     # hole axes: dashed lines through the whole stack, one per hole position of the plate
     if s["pm"] is not None and not whole:
@@ -676,7 +698,39 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                                  camera=dict(eye=eye)))
     # 80 % of the frame (Ivan: the detail a little smaller than the other views), whole
     view3d.fit(fig, (eye["x"], eye["y"], eye["z"]), ratio=W_FRAME / (height - TOP), fill=0.90 if whole else 0.80)
+    fig.update_layout(meta={"eye": [eye["x"], eye["y"], eye["z"]]})      # view direction, for assembly_pair
     return fig
+
+
+def assembly_pair(plv, gfeed, cut=None, transparent=False, fill: float = 0.92, **kw):
+    """Cut-away and, beside it, the whole feed mounted on the plate: same view direction and frame height, each
+    fitted to its own frame (the whole horn can be much taller than the cut-away detail). fill 0.92: in this
+    frame (half width, 80 px legend strip) the part comes out at about 90 % of the frame, whole."""
+    from . import view3d
+    a = assembly_fig(plv, gfeed, cut=cut, transparent=transparent, **kw)
+    b = assembly_fig(plv, gfeed, whole=True, **kw)
+    eye = _pair_eye(a)
+    # legend strip of the cut-away up to 3 rows in a half-width frame: the same fixed top margin on both (no
+    # autoexpand), otherwise the legend shrinks the cut-away's scene
+    W, TOP = kw.get("frame_w", 1040), 80
+    hr = max(view3d.shape_ratio(a, eye), view3d.shape_ratio(b, eye))
+    # a little taller than the single view: with the 80 px legend strip the bottom was clipped
+    h = int(min(880, max(380, 1.08 * 0.75 * W * hr / 0.8 + TOP)))
+    for f in (a, b):
+        f.update_layout(height=h, margin=dict(l=0, r=0, t=TOP, b=0, autoexpand=False), legend_font_size=10)
+        view3d.fit(f, eye, ratio=W / (h - TOP), fill=fill)
+    return a, b
+
+
+def _pair_eye(fig):
+    m = fig.layout.meta or {}
+    return tuple(m["eye"])
+
+
+def _darker(hex_col: str, k: float = 0.55) -> str:
+    h = hex_col.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return "#%02x%02x%02x" % (int(r * k), int(g * k), int(b * k))
 
 
 PART_OPACITY = 0.3    # "transparent parts": light enough to see the screws in the counterbores, colours still readable
