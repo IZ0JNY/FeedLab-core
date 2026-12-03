@@ -508,7 +508,8 @@ def cut_angles(plv) -> dict:
 
 
 def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guide: bool = True,
-                 explode: float = 0.0, height: int | None = None, feed_color: str | None = None, below: bool = False):
+                 explode: float = 0.0, height: int | None = None, feed_color: str | None = None, below: bool = False,
+                 transparent: bool = False):
     import plotly.graph_objects as go
 
     s = stack(plv, gfeed)
@@ -522,13 +523,16 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
     # plotly's default light position: with the orthographic camera a light "at the viewer" left every face dark
     names = {"feed": "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
+    # see-through parts (Ivan, 2026-12-03): screws, heads and their counterbores show inside the metal
+    part_op = PART_OPACITY if transparent else 1.0
     for key in ("feed", "plate", "guide"):
         if key not in parts or (key == "guide" and not guide):
             continue
         v, f = parts[key]
         col = feed_color if (key == "feed" and feed_color) else COL[key]
         fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2] + dz[key], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                flatshading=True, lighting=light, name=names[key], showlegend=True, hoverinfo="name"))
+                                opacity=part_op, flatshading=True, lighting=light, name=names[key], showlegend=True,
+                                hoverinfo="name"))
     thr = {"flange": _Acc(), "plate": _Acc()}
     sh = {"flange": _Acc(), "plate": _Acc()}
     hd = {"flange": _Acc(), "plate": _Acc()}
@@ -605,6 +609,7 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
     return fig
 
 
+PART_OPACITY = 0.3    # "transparent parts": light enough to see the screws in the counterbores, colours still readable
 ZOOM = 1.1            # camera this much further back than plotly's default distance: the whole stack fits
 
 
