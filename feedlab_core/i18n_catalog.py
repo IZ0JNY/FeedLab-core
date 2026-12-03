@@ -2130,8 +2130,8 @@ ENTRIES = [
      "Suitable Pythons already on this PC (the guided installation uses them by itself):"),
     # 3D detail of the plate – feed coupling (0.4.34)
     ("🔍 Dettaglio 3D dell'accoppiamento piastrina – feed", '🔍 3D detail of the plate – feed coupling'),
-    ("Flangia della guida, piastrina e base del feed montate e tagliate a metà attraverso i fori. Filettature dei fori e viti sono disegnate col passo vero: in arancione (viti grigie) quelle che fissano feed e piastrina alla guida d'onda esterna, in magenta (viti viola) quelle che tengono la piastrina sul feed. Gli assi tratteggiati attraversano tutti i pezzi, così si vede subito se un foro non coincide. Ruota trascinando col mouse; per ingrandire usa la barra del grafico.",
-     'Waveguide flange, plate and feed base assembled and cut in half through the holes. Hole threads and screws are drawn with their true pitch: in orange (grey screws) the ones fixing feed and plate to the external waveguide, in magenta (purple screws) the ones holding the plate on the feed. The dashed axes cross every part, so a hole that does not line up shows at once. Rotate by dragging with the mouse; to zoom use the chart toolbar.'),
+    ("Flangia della guida, piastrina e base del feed montate e tagliate a metà attraverso i fori. Filettature dei fori e viti sono disegnate col passo vero: in arancione (viti grigie) quelle che fissano feed e piastrina alla guida d'onda esterna, in magenta (viti viola) quelle che tengono la piastrina sul feed. Gli assi tratteggiati attraversano tutti i pezzi, così si vede subito se un foro non coincide. Trascina per ruotare; Ctrl + rotella (⌘ + rotella su Mac) per ingrandire.",
+     'Waveguide flange, plate and feed base assembled and cut in half through the holes. Hole threads and screws are drawn with their true pitch: in orange (grey screws) the ones fixing feed and plate to the external waveguide, in magenta (purple screws) the ones holding the plate on the feed. The dashed axes cross every part, so a hole that does not line up shows at once. Drag to rotate; Ctrl + wheel (⌘ + wheel on a Mac) to zoom.'),
     ('Sezione', 'Section'),
     ('Nessuna sezione (pezzi interi)', 'No section (whole parts)'),
     ('Sezione attraverso i fori della flangia', 'Section through the flange holes'),
@@ -2140,7 +2140,7 @@ ENTRIES = [
     ('Punto di vista', 'Point of view'),
     ('Da sotto (lato guida: lamature della piastrina)', 'From below (waveguide side: plate counterbores)'),
     ("Dall'alto", 'From above'),
-    ('la vista si può sempre ruotare col mouse (trascina); per ingrandire usa la barra del grafico', 'the view can always be rotated with the mouse (drag); to zoom use the chart toolbar'),
+    ('la vista si può sempre ruotare col mouse (trascina) e ingrandire con Ctrl + rotella (⌘ + rotella su Mac)', 'the view can always be rotated with the mouse (drag) and zoomed with Ctrl + wheel (⌘ + wheel on a Mac)'),
     ('🔲 Disegno della piastrina λ/4 (PDF)', '🔲 Drawing of the λ/4 plate (PDF)'),
     ('Viti e pin', 'Screws and pins'),
     ('spegnile per vedere le filettature interne dei fori', 'turn them off to see the internal threads of the holes'),
@@ -2185,4 +2185,6 @@ ENTRIES = [
     ('svasatura Ø {c}', 'countersink Ø {c}'),
     ('{n} filetti per pollice ({p})', '{n} threads per inch ({p})'),
 
+    ("Rotella: scorre la pagina · Ctrl + rotella (⌘ + rotella su Mac): zoom · trascina: ruota · 🏠 nella barra del grafico: torna al pezzo intero",
+     'Wheel: scrolls the page · Ctrl + wheel (⌘ + wheel on a Mac): zoom · drag: rotate · 🏠 in the chart toolbar: back to the whole part'),
 ]

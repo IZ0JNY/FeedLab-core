@@ -161,17 +161,16 @@ def export_stl(geo, path: str | Path, tol: float | None = None) -> Path:
     return path
 
 
-def mesh_base(geo, above_mm: float = 4.0, tol: float | None = None, width: float | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """Mesh of the feed base only (z from 0 to flange thickness + above_mm, no wider than `width` when given):
-    holes and counterbores at a glance."""
-    return _memo("base", _mesh_base, geo, above_mm, tol, width)
+def mesh_base(geo, above_mm: float = 4.0, tol: float | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Mesh of the feed base only (z from 0 to flange thickness + above_mm): holes and counterbores at a glance."""
+    return _memo("base", _mesh_base, geo, above_mm, tol)
 
 
-def _mesh_base(geo, above_mm, tol, width=None):
+def _mesh_base(geo, above_mm, tol):
     cq = _cq()
     tol = tol or max(0.02, geo.lam / 80)
     t = float(geo.params.get("flange_thickness", 3.0))
-    R = width or float(getattr(geo, "outer_radius", 0) or 50.0) * 2.5 + 10.0
+    R = float(getattr(geo, "outer_radius", 0) or 50.0) * 2.5 + 10.0
     box = cq.Workplane("XY").workplane(offset=-1.0).rect(R, R).extrude(t + above_mm + 1.0)
     shape = solid(geo).intersect(box).val()
     verts, tris = shape.tessellate(tol, 0.2)
