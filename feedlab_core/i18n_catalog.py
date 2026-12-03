@@ -7,11 +7,18 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 
 ENTRIES = [
     # «ready for production» check (production.py)
+    ('Automatica: a brugola; su piastrine sottili M2 a testa cilindrica Phillips', 'Automatic: socket head; on thin plates M2 Phillips pan head'),
+    ('Testa cilindrica Phillips con lamatura (ISO 7045)', 'Phillips pan head in a counterbore (ISO 7045)'),
+    ('piastrina sottile ({t:.2f} mm): viti piastrina → feed {s} a testa cilindrica Phillips (testa Ø{d:g} × {k:g} mm) invece di {o} a brugola, la cui lamatura avrebbe lasciato meno di 0.8 mm sotto la testa', 'thin plate ({t:.2f} mm): plate → feed screws {s} with a Phillips pan head (head Ø{d:g} × {k:g} mm) instead of {o} socket heads, whose counterbore would have left less than 0.8 mm under the head'),
+    ('4 viti piastra→feed {ps} × {ln} a testa cilindrica Phillips, con la testa nella lamatura (lato guida).', '4 plate→feed screws {ps} × {ln} with a Phillips pan head, the head in the counterbore (waveguide side).'),
+    ('Viti piastra → feed: {ps} a testa cilindrica Phillips (testa nella lamatura della piastrina).', 'Plate → feed screws: {ps} Phillips pan head (head in the plate counterbore).'),
+    ('viti piastra→feed: 4 × {ps} × {ln} a testa cilindrica Phillips ISO 7045 (testa nella lamatura)', 'plate→feed screws: 4 × {ps} × {ln} Phillips pan head ISO 7045 (head in the counterbore)'),
+    ('teste cilindriche Phillips {s} Ø{d} × {k} nella lamatura Ø{cd} prof. {ck} della piastrina', '{s} Phillips pan heads Ø{d} × {k} in the plate counterbore Ø{cd} depth {ck}'),
+    ('testa cilindrica Phillips ISO 7045)', 'Phillips pan head ISO 7045)'),
     ('scegli il filetto {th} per i fori della base (opzioni avanzate): vanno bene le viti {th} × {l} senza cambiare spessori', 'choose the {th} thread for the base holes (advanced options): {th} × {l} screws fit without changing thicknesses'),
     ('viti piastrina → feed {s} a testa piana svasata, a filo della piastrina', 'plate → feed screws {s} with countersunk flat heads, flush with the plate'),
     ('nessuna lunghezza esatta per le viti {s}: {l} con due rondelle piane sotto la testa (totale {w})', 'no exact length for the {s} screws: {l} with two flat washers under the head ({w} in all)'),
     (', con rondelle piane per {w} sotto la testa', ', with flat washers for {w} under the head'),
-    ('Automatica: a brugola, piana svasata se la piastrina è troppo sottile per la lamatura', 'Automatic: socket head, flat countersunk when the plate is too thin for the counterbore'),
     ('piastrina sottile ({t:.2f} mm): viti piastrina → feed a testa piana svasata invece che a brugola, la lamatura avrebbe lasciato meno di 0.8 mm sotto la testa', 'thin plate ({t:.2f} mm): flat countersunk plate → feed screws instead of socket heads, the counterbore would have left less than 0.8 mm under the head'),
     ('nessuna lunghezza esatta per le viti {s}: {l} con una rondella piana di {w} sotto la testa', 'no exact length for the {s} screws: {l} with a {w} flat washer under the head'),
     ('metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli i fori passanti di sfogo nella base', 'fit the washer (or shorten the screw by {w}); to do without it, measure the waveguide flange or choose the through relief holes in the base'),
@@ -77,6 +84,8 @@ ENTRIES = [
     ('base del feed {b} sotto la lamatura delle teste: {r}', 'feed base {b}, under the head counterbore: {r}'),
     ('piastrina {t}: {w} Ø{d} prof. {k} ({p:.0f}% dello spessore), sotto restano {r}', 'plate {t}: {w} Ø{d} depth {k} ({p:.0f}% of the thickness), {r} left under it'),
     ('meglio viti più piccole o la testa piana svasata', 'better smaller screws or countersunk flat heads'),
+    ('va bene così: la testa cilindrica Phillips M2 è già la più bassa; per una piastrina più robusta usa la testa piana svasata', 'this is fine: the M2 Phillips pan head is already the lowest; for a sturdier plate use countersunk flat heads'),
+    ('metti le due rondelle (o accorcia la vite di {w}); per non usarle misura la flangia della guida o scegli i fori passanti di sfogo nella base', 'fit the two washers (or shorten the screw by {w}); to do without them, measure the waveguide flange or choose the through relief holes in the base'),
     ('base del feed {t}: lamatura Ø{d} prof. {k}', 'feed base {t}: counterbore Ø{d} depth {k}'),
     ('misura la flangia della tua guida e scrivila nelle opzioni avanzate: con {g} va bene la vite {s} × {l}; altrimenti cambia lo spessore della base', 'measure your waveguide flange and enter it in the advanced options: with {g} the {s} × {l} screw fits; otherwise change the base thickness'),
     ('viti {s}: filetto corto {w}, {e} (meno di 1 × d = {m})', '{s} screws: short thread {w}, {e} (less than 1 × d = {m})'),

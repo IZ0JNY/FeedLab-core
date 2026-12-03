@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .flanges import CBORE, HEADS, PITCH, SCREWS, hole_role
+from .flanges import CBORE, HEADS, PAN, PITCH, SCREWS, hole_role, pan_cbore
 
 ALIGN_TOL = 0.01        # mm: the same hole in flange, plate and base may be off by at most this much
 CLEAR_MIN = 0.05        # mm: a through hole at least this much larger than the screw thread (as flanges.METRIC_MIN_CLEAR)
@@ -197,8 +197,10 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
                                 if n_w == 1 else
                                 T("nessuna lunghezza esatta per le viti {s}: {l} con due rondelle piane sotto la testa (totale {w})"))
                        .format(s=sc.name, l=gl[1], w=L(gl[3])),
-                    T("metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli "
-                      "i fori passanti di sfogo nella base").format(w=L(gl[3])))
+                    (T("metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli "
+                       "i fori passanti di sfogo nella base") if n_w == 1 else
+                     T("metti le due rondelle (o accorcia la vite di {w}); per non usarle misura la flangia della guida o "
+                       "scegli i fori passanti di sfogo nella base")).format(w=L(gl[3])))
             # the tip must stay inside the part it is threaded in (blind) or in the relief hole
             if sc.shift == "guide" and fm.base_holes != "tap":
                 room = tb if any(hole_role(h) == "flange" for h in fm.feed_holes) else 0.0
@@ -245,17 +247,20 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
     it = items["heads"]
     notes = getattr(gfeed, "notes", []) or []
     for sc in st["screws"]:
-        if sc.head != "allen" or sc.name not in HEADS:
+        if sc.head not in ("allen", "pan") or sc.name not in HEADS:
             continue
-        hd, hk = HEADS[sc.name]
+        hd, hk = (PAN if sc.head == "pan" else HEADS)[sc.name]
         hole = next((h for h in (pm.plate_holes if sc.role == "plate" else fm.feed_holes)
                      if abs(h.x - sc.x) < 1e-6 and abs(h.y - sc.y) < 1e-6), None)
         if sc.role == "plate" and hole is not None:
-            it.checked.append(T("teste {s} Ø{d} × {k} nella lamatura Ø{cd} prof. {ck} della piastrina").format(
+            it.checked.append((T("teste cilindriche Phillips {s} Ø{d} × {k} nella lamatura Ø{cd} prof. {ck} della piastrina")
+                               if sc.head == "pan" else
+                               T("teste {s} Ø{d} × {k} nella lamatura Ø{cd} prof. {ck} della piastrina")).format(
                 s=sc.name, d=LD(hd), k=L(hk), cd=LD(hole.cb_dia), ck=L(hole.cb_depth)))
             if hole.cb_dia < hd + HEAD_GAP - 1e-6:
                 it.add("fail", T("lamatura Ø{cd} troppo stretta per la testa {s} Ø{d}").format(cd=LD(hole.cb_dia), s=sc.name, d=LD(hd)),
-                       T("lamatura Ø{m} (standard {std})").format(m=LD(hd + HEAD_GAP), std=LD(CBORE[sc.name][0])))
+                       T("lamatura Ø{m} (standard {std})").format(m=LD(hd + HEAD_GAP), std=LD(
+                           (pan_cbore(sc.name) if sc.head == "pan" else CBORE[sc.name])[0])))
             if hole.cb_depth < hk - 1e-6:
                 it.add("fail", T("la testa {s} (alta {k}) sporge dalla lamatura prof. {ck}: la flangia della guida non appoggia piana").format(
                     s=sc.name, k=L(hk), ck=L(hole.cb_depth)),
@@ -277,7 +282,7 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
         if sc.head == "flat":
             it.checked.append(T("viti piastrina → feed {s} a testa piana svasata, a filo della piastrina").format(s=sc.name))
             break
-    if not any(sc.head == "allen" for sc in st["screws"]) and not any(sc.head == "flat" for sc in st["screws"]):
+    if not any(sc.head in ("allen", "pan", "flat") for sc in st["screws"]):
         it.checked.append(T("nessuna testa a brugola tra i pezzi"))
     elif all(sc.shift == "guide" for sc in st["screws"]):
         it.checked.append(T("teste delle viti della guida sotto la flangia della guida: nessun contatto col feed"))
@@ -343,7 +348,9 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
             elif h.kind == "cbore" and frac > CBORE_WARN + 1e-9:
                 it.add("warn", T("lamatura {p:.0f}% dello spessore della piastrina (oltre {lim:.0f}%)").format(
                     p=100 * frac, lim=100 * CBORE_WARN),
-                    T("meglio viti più piccole o la testa piana svasata"))
+                    T("va bene così: la testa cilindrica Phillips M2 è già la più bassa; per una piastrina più robusta "
+                      "usa la testa piana svasata") if getattr(pm, "plate_head", "") == "pan"
+                    else T("meglio viti più piccole o la testa piana svasata"))
             break
     for h in fm.feed_holes:
         if h.kind == "cbore_back" and h.cb_depth:

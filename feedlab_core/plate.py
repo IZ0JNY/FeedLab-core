@@ -383,6 +383,8 @@ def _holes_text(p: MatchingPlate) -> str:
         drill = max((h.depth or 0.0 for h in m.feed_holes if h.kind == "tap" and h.depth), default=0.0)
         for x in ((T("viti piastra→feed: 4 × {ps} × {ln} a testa piana Phillips (svasate, a filo)", ps=m.plate_screw,
                      ln=m.screw_len_label) if m.plate_head == "flat" else
+                   T("viti piastra→feed: 4 × {ps} × {ln} a testa cilindrica Phillips ISO 7045 (testa nella lamatura)",
+                     ps=m.plate_screw, ln=m.screw_len_label) if m.plate_head == "pan" else
                    T("viti piastra→feed: 4 × {ps} × {ln} a brugola ISO 4762 (testa nella lamatura)", ps=m.plate_screw,
                      ln=m.screw_len_label)),
                   T("(2 × spessore {t:.2f} → {ln}); nel feed: vite {s:.1f}, foro prof. {d:.0f} (pari), filetto prof. {tp:.1f}",
