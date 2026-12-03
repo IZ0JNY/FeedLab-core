@@ -123,7 +123,7 @@ def stack(plv, gfeed) -> dict:
         room = tb if any(hole_role(h) == "flange" for h in fm.feed_holes) else 0.0
         gl = guide_screw_length(g_screw, G, T, room, "imperial" if "UNC" in g_screw else "metric")
         out["guide_screw"] = gl
-        tip = zg + gl[0] if gl else -0.3
+        tip = zg + gl[0] - (gl[3] if len(gl) > 3 else 0.0) if gl else -0.3     # washer under the head
         for h in pm.plate_holes:
             if hole_role(h) == "flange":
                 out["screws"].append(Screw(g_screw, h.x, h.y, zg, tip, "allen", "flange", "guide", gl[1] if gl else ""))

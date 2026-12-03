@@ -7,6 +7,9 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 
 ENTRIES = [
     # «ready for production» check (production.py)
+    ('nessuna lunghezza esatta per le viti {s}: {l} con una rondella piana di {w} sotto la testa', 'no exact length for the {s} screws: {l} with a {w} flat washer under the head'),
+    ('metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli i fori passanti di sfogo nella base', 'fit the washer (or shorten the screw by {w}); to do without it, measure the waveguide flange or choose the through relief holes in the base'),
+    (', con una rondella piana di {w} sotto la testa', ', with a {w} flat washer under the head'),
     ('cambia lo spessore della base o della piastrina, o misura la flangia della guida', 'change the base or plate thickness, or measure the waveguide flange'),
     ('nessun foro passante: tutte le viti finiscono in fori filettati', 'no through hole: every screw ends in a tapped hole'),
     ('nessun foro filettato', 'no tapped hole'),

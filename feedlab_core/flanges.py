@@ -132,11 +132,11 @@ def base_tap_screw_length(screw: str, flange_t: float, plate_t: float, base_t: f
 
 
 def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: float = 0.0,
-                       system: str = "metric") -> tuple[float, str, float] | None:
+                       system: str = "metric") -> tuple[float, str, float, float] | None:
     """Waveguide screws threaded into the plate (blind: the tip must not reach the feed base, `room_after` mm of
     relief hole beyond the plate allowed). The longest commercial length whose tip stays 0.5 mm inside the plate
-    (or the relief), with at least 1.5 × d of thread (≥ 3 mm). Returns (mm, label, thread in the plate) or None
-    when no commercial length fits."""
+    (or the relief), with at least 60 % of 1.5 × d of thread. Returns (mm, label, thread in the plate, washer
+    thickness under the head, 0 = none) or None when no commercial length fits, not even with a washer."""
     d = SCREWS[screw][0]
     # as pick_length: a thread down to 60 % of the wanted 1.5 × d is still a solution (WR-90, 8-32 × 1/2" in a
     # 9 mm plate: 6 mm of thread = 1.4 × d, refused before), the longest length is always preferred
@@ -145,10 +145,21 @@ def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: 
     opts = ([(v * 25.4, lab) for v, lab in GUIDE_LENGTHS_IN] if system == "imperial" or "UNC" in screw
             else [(float(v), f"{v} mm") for v in GUIDE_LENGTHS_MM])
     fit = [o for o in opts if lo - 1e-9 <= o[0] <= hi + 1e-9]
+    w = 0.0
     if not fit:
-        return None
+        # no exact length: the next longer screw with one flat washer under the head (ISO 7089 / SAE), as done
+        # at the bench (WR-42, 4.6 mm flange, 3.6 mm plate: 4-40 × 5/16" + #4 washer 0.81 mm)
+        w = WASHER_T.get(screw, 0.5)
+        fit = [o for o in opts if lo - 1e-9 <= o[0] - w <= hi + 1e-9]
+        if not fit:
+            return None
     L, lab = fit[-1]
-    return L, lab, round(min(L - flange_t, plate_t), 1)
+    return L, lab, round(min(L - w - flange_t, plate_t), 1), w
+
+
+# flat washers: ISO 7089 (metric) and SAE narrow (#2 … #8) thickness, mm
+WASHER_T = {"M2": 0.3, "M2.5": 0.5, "M3": 0.5, "M4": 0.8, "2-56 UNC": 0.5, "3-48 UNC": 0.81, "4-40 UNC": 0.81,
+            "6-32 UNC": 0.81, "8-32 UNC": 0.81}
 
 
 # counterbores for the plate → feed screws: socket head cap screws ISO 4762 / ASME B18.3 (head Ø, height)
