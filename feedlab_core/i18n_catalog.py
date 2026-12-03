@@ -1976,7 +1976,7 @@ ENTRIES = [
     ('Punto di vista', 'Point of view'),
     ('Da sotto (lato guida: lamature della piastrina)', 'From below (waveguide side: plate counterbores)'),
     ("Dall'alto", 'From above'),
-    ('la vista si può sempre ruotare col mouse (trascina) e ingrandire con la rotella', 'the view can always be rotated with the mouse (drag) and zoomed with the wheel'),
+    ('la vista si può sempre ruotare col mouse (trascina) e ingrandire con Ctrl + rotella (⌘ + rotella su Mac)', 'the view can always be rotated with the mouse (drag) and zoomed with Ctrl + wheel (⌘ + wheel on a Mac)'),
     ('🔲 Disegno della piastrina λ/4 (PDF)', '🔲 Drawing of the λ/4 plate (PDF)'),
     ('Viti e pin', 'Screws and pins'),
     ('spegnile per vedere le filettature interne dei fori', 'turn them off to see the internal threads of the holes'),
