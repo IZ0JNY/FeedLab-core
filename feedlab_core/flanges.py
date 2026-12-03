@@ -153,8 +153,10 @@ def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: 
 # → counterbore Ø, depth. M2.5: Ø5.5 × 2.5 as in IZ0JNY's WR-42 plate. Check against the screws you buy.
 HEADS = {"M2": (3.8, 2.0), "M2.5": (4.5, 2.5), "M3": (5.5, 3.0), "M4": (7.0, 4.0), "2-56 UNC": (3.56, 2.18),
          "3-48 UNC": (4.09, 2.51), "4-40 UNC": (4.65, 2.84), "6-32 UNC": (5.46, 3.51), "8-32 UNC": (6.86, 4.17)}
-CBORE = {"M2": (4.4, 2.1), "M2.5": (5.5, 2.5), "M3": (6.5, 3.1), "M4": (8.0, 4.4), "2-56 UNC": (4.2, 2.3),
-         "3-48 UNC": (4.8, 2.7), "4-40 UNC": (5.3, 3.0), "6-32 UNC": (6.1, 3.7), "8-32 UNC": (7.9, 4.4)}
+CBORE = {"M2": (4.4, 2.1), "M2.5": (5.5, 2.5), "M3": (6.5, 3.1), "M4": (8.0, 4.4),
+         # UNC: standard inch counterbores for socket head cap screws (Ø × depth, fractions of an inch; Ivan 2026-12-03)
+         "2-56 UNC": (4.763, 2.381), "3-48 UNC": (5.556, 2.778), "4-40 UNC": (5.556, 3.175),
+         "6-32 UNC": (7.144, 3.969), "8-32 UNC": (7.938, 4.763)}
 # plate → feed screws: Phillips FLAT (countersunk) head, flush in the plate (IZ0JNY, 0.4.19).
 # ISO 7046-1 (90°): head Ø dk, height k; UNC flat head 82° (ASME B18.6.3). Countersink Ø = dk + 0.2 mm.
 CSK = {"M2": (3.8, 1.2, 90), "M2.5": (4.7, 1.5, 90), "M3": (5.5, 1.65, 90), "M4": (8.4, 2.7, 90),
@@ -247,6 +249,70 @@ class Mount:
             drill = max((h.depth or 0.0 for h in self.feed_holes if h.kind == "tap" and h.depth), default=0.0)
             t_need = max(t_need, self.engagement + 1.0, drill + 0.8)
         return 2 * (r_need + max(1.5, 0.75 * d_major)), t_need
+
+
+# inch drills (Ivan, 2026-12-03: with UNC screws every hole is a standard inch drill): number drills #1…#60 and
+# fractions in 1/64"; tap drills for 75 % thread (Machinery's Handbook)
+NUMBER_DRILLS = {1: .2280, 2: .2210, 3: .2130, 4: .2090, 5: .2055, 6: .2040, 7: .2010, 8: .1990, 9: .1960, 10: .1935,
+                 11: .1910, 12: .1890, 13: .1850, 14: .1820, 15: .1800, 16: .1770, 17: .1730, 18: .1695, 19: .1660,
+                 20: .1610, 21: .1590, 22: .1570, 23: .1540, 24: .1520, 25: .1495, 26: .1470, 27: .1440, 28: .1405,
+                 29: .1360, 30: .1285, 31: .1200, 32: .1160, 33: .1130, 34: .1110, 35: .1100, 36: .1065, 37: .1040,
+                 38: .1015, 39: .0995, 40: .0980, 41: .0960, 42: .0935, 43: .0890, 44: .0860, 45: .0820, 46: .0810,
+                 47: .0785, 48: .0760, 49: .0730, 50: .0700, 51: .0670, 52: .0635, 53: .0595, 54: .0550, 55: .0520,
+                 56: .0465, 57: .0430, 58: .0420, 59: .0410, 60: .0400}
+TAP_DRILL_IN = {"2-56 UNC": "#50", "3-48 UNC": "#47", "4-40 UNC": "#43", "6-32 UNC": "#36", "8-32 UNC": "#29"}
+
+
+def _frac(n64: int) -> str:
+    g = math.gcd(n64, 64)
+    return f'{n64 // g}/{64 // g}"'
+
+
+def _inch_drills() -> list[tuple[str, float]]:
+    out = [(f"#{k}", v) for k, v in NUMBER_DRILLS.items()] + [(_frac(k), k / 64) for k in range(1, 33)]
+    return sorted(out, key=lambda x: x[1])
+
+
+def inch_drill(d_mm: float, name: str | None = None) -> tuple[str, float, float]:
+    """Standard inch drill: the named one, or the smallest one not smaller than d_mm (0.01 mm tolerance).
+    Returns (name, inch, mm)."""
+    drills = _inch_drills()
+    if name:
+        v = dict(drills)[name]
+        return name, v, round(v * 25.4, 3)
+    for n, v in drills:
+        if v * 25.4 >= d_mm - 0.01:
+            return n, v, round(v * 25.4, 3)
+    n, v = drills[-1]
+    return n, v, round(v * 25.4, 3)
+
+
+def clear_drill_in(d_mm: float, wg: str | None = None) -> tuple[str, float, float]:
+    """Inch drill for a through hole of d_mm; the flange's own hole (rounded up to 0.1 mm by flange_hole) snaps from
+    its standard value (Ø3.05 → #31 0.120")."""
+    if wg and abs(d_mm - flange_hole(wg)) < 1e-6:
+        d_mm = FLANGES[wg].hole or MIL_HOLE
+    return inch_drill(d_mm)
+
+
+def _to_inch_drills(m: "Mount", wg: str) -> None:
+    """UNC screws: every through hole becomes the next standard inch drill, every tapped hole the standard tap drill
+    of its thread; the callouts name the drill («punta #43 = 0.089"»). Dowel holes stay as they are (H7 reamed)."""
+    import re
+    for h in m.plate_holes + m.feed_holes:
+        if h.kind == "tap":
+            th = next((t for t in TAP_DRILL_IN if t in h.callout), None)
+            if th is None:
+                continue
+            n, v, mm = inch_drill(0, TAP_DRILL_IN[th])
+            h.callout = re.sub(r"preforo Ø[0-9.]+", f'preforo Ø{mm:.2f} = punta {n}, {v:.3f}"', h.callout)
+            h.dia = mm
+        elif h.kind in ("clear", "cbore", "cbore_back", "csk"):
+            n, v, mm = clear_drill_in(h.dia, wg)
+            old = h.dia
+            h.dia = mm
+            h.callout = re.sub(r"Ø%s passante" % re.escape(f"{old:g}"), f'Ø{mm:.2f} passante (punta {n}, {v:.3f}")',
+                               h.callout, count=1)
 
 
 def screw_for(wg: str, system: str = "metric") -> str:
@@ -437,6 +503,8 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
             next((k for k, v in UNC_FOR_METRIC.items() if v == plate_screw), choices[0]))
         _plate_screws(m, system, feed_input_diam, wg, screw=plate_screw_name(metric, system), plate_t=plate_t,
                       head=plate_head, cb_dia=plate_cb_dia, cb_depth=plate_cb_depth)
+    if system == "imperial":
+        _to_inch_drills(m, wg)
     # interference with the feed's circular input guide
     if feed_input_diam:
         for h in m.feed_holes:
