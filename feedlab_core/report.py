@@ -48,6 +48,10 @@ def _table(ax, rows, col_w=(0.55, 0.45), fs=8):
     t.set_fontsize(fs)
     t.scale(1, 1.25)
     for (r, c), cell in t.get_celld().items():
+        n = cell.get_text().get_text().count("\n") + 1      # wrapped cell (long scheme names): taller row
+        if n > 1:
+            for cc in range(len(col_w)):
+                t[r, cc].set_height(t[r, cc].get_height() * n)
         cell.set_edgecolor("0.85")
         if c == 0:
             cell.set_facecolor("#f3f5f8")
@@ -230,18 +234,30 @@ def _assembly_pages(pdf, proj, S):
     from . import mounting
     fig = _fig()
     _header(fig, proj, "Feed + piastrina (montaggio)")
+    import textwrap
+
+    from . import flanges
     mu = S.get("mount_ui") or {}
     scheme = mu.get("scheme") or "none"
-    rows = [("Schema di montaggio", _tr(mounting.SCHEMES.get(scheme, ("—",))[0])),
-            ("Guida d'onda, flangia rotonda" if _round_flange(proj["inputs"].get("wr_wg")) else "Guida d'onda rettangolare",
-             _fmt(proj["inputs"].get("wr_wg"))),
-            ("Viti della flangia", _fmt((proj["inputs"].get("mount_cfg") or {}).get("thread") or mu.get("screw"))),
-            ("Viti piastrina → feed", _fmt(mu.get("plate_screw"))), ("Spessore della piastrina (mm)", _fmt((proj.get("plate") or {}).get("body_t"), 3)),
+    system = mu.get("system") or "metric"
+    wg = proj["inputs"].get("wr_wg")
+    # screws named in the system chosen in the app (with UNC: 4-40 UNC, 3-48 UNC…), as in the Feed + plate tab:
+    # the page showed «M2.5» for the plate screws with UNC chosen and «—» for the waveguide screws (check 1.0.4)
+    g_screw = ""
+    if scheme != "none" and wg in flanges.FLANGES:
+        g_screw = (mu.get("thread") if mu.get("base_holes") == "tap" and mu.get("thread") else
+                   flanges.screw_for(wg, system))
+    p_screw = flanges.plate_screw_name(mu["plate_screw"], system) if mu.get("plate_screw") else ""
+    title = "\n".join(textwrap.wrap(_tr(mounting.SCHEMES.get(scheme, ("—",))[0]), 62)) or "—"
+    rows = [("Schema di montaggio", title),
+            ("Guida d'onda, flangia rotonda" if _round_flange(wg) else "Guida d'onda rettangolare", _fmt(wg)),
+            ("Viti della flangia", g_screw or "—"),
+            ("Viti piastrina → feed", p_screw or "—"), ("Spessore della piastrina (mm)", _fmt((proj.get("plate") or {}).get("body_t"), 3)),
             ("Spessore della base del feed (mm)", _fmt(proj["geometry"]["params"].get("flange_thickness"), 3)),
             ("Lunghezza del feed (mm)", _fmt(proj["geometry"].get("length_mm"), 2))]
-    _table(fig.add_axes([0.06, 0.66, 0.88, 0.26]), rows, (0.45, 0.55))
+    _table(fig.add_axes([0.06, 0.66, 0.88, 0.26]), rows, (0.36, 0.64))
     try:
-        sf = mounting.section_fig(scheme, _tr, mu.get("screw", ""), mu.get("plate_screw") or "")
+        sf = mounting.section_fig(scheme, _tr, g_screw, p_screw)
         buf = io.BytesIO()
         sf.savefig(buf, format="png", dpi=160)
         import matplotlib.image as mpimg

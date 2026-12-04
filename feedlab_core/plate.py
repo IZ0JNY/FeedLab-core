@@ -386,7 +386,8 @@ def _holes_text(p: MatchingPlate) -> str:
                            T("(stessi 4 fori della flangia nella piastrina e nella base del feed; coordinate dal centro)"), 58)
     for h in m.plate_holes:
         cw = textwrap.wrap(i18n.tr(h.callout), 38) or [""]
-        lines.append(f"  x {h.x:+7.2f}  y {h.y:+7.2f}  {cw[0]}")
+        x_, y_ = (0.0 if abs(v) < 0.005 else v for v in (h.x, h.y))     # «0.00», not «-0.00» / «+0.00»
+        lines.append(f"  x {x_:+7.2f}  y {y_:+7.2f}  {cw[0]}".replace("+0.00", " 0.00"))
         lines += [" " * 22 + c for c in cw[1:]]
     if m.base_holes == "tap":
         lines += ["  " + x for x in textwrap.wrap(T("base del feed: fori filettati {th} passanti; viti della guida: flangia "

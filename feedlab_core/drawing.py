@@ -34,8 +34,13 @@ def _dim_h(ax, x0, x1, y, text, off=0.0):
     ax.text((x0 + x1) / 2, y + off, text, ha="center", va="bottom", fontsize=6.5)
 
 
-def _dim_v(ax, x, y0, y1, text):
+def _dim_v(ax, x, y0, y1, text, dpp: float = 0.0):
+    """Vertical dimension; `dpp` (data units per point) > 0: a text longer than the arrow goes above it, so
+    that it does not run below the axis onto the neighbouring callouts (small diameters, 122 GHz corrugated)."""
     ax.annotate("", (x, y0), (x, y1), arrowprops=dict(arrowstyle="<->", lw=0.6))
+    if dpp and len(text) * 6.5 * 0.6 * dpp > 0.9 * abs(y1 - y0):
+        ax.text(x, max(y0, y1) + 2 * dpp, text, ha="right", va="bottom", fontsize=6.5, rotation=90)
+        return
     ax.text(x, (y0 + y1) / 2, text, ha="right", va="center", fontsize=6.5, rotation=90)
 
 
@@ -146,6 +151,9 @@ def _section_axes(fig, geo: FeedGeometry, half: bool = False):
     ax.set_xlim(-0.08 * L - 4, (L + (n_d + 1) * sp if side else L * 1.08) + 4)
     ax.set_ylim(-Rmax * (0.25 if half else 1.5) - 5, Rmax * (1.5 if side else 1.35) + 3)
     ax.set_aspect("equal"); ax.set_axis_off()
+    _bb = ax.get_position(); _fw, _fh = fig.get_size_inches()
+    dpp = max(abs(ax.get_xlim()[1] - ax.get_xlim()[0]) / (_bb.width * _fw * 72),
+              abs(ax.get_ylim()[1] - ax.get_ylim()[0]) / (_bb.height * _fh * 72))     # data units per point
     ax.set_title("Mezza sezione assiale, scala doppia (asse in basso)" if half else
                  "Sezione assiale (metà superiore = sezione, metà inferiore = specchio)", fontsize=8)
     # dimensions along the inner profile
@@ -175,7 +183,7 @@ def _section_axes(fig, geo: FeedGeometry, half: bool = False):
             ax.plot([z, x], [r, r], color="0.5", lw=0.3, ls=":")          # extension lines
             if not half:
                 ax.plot([z, x], [-r, -r], color="0.5", lw=0.3, ls=":")
-        _dim_v(ax, x, 0 if half else -r, r, f"Ø{2 * r:.3f}" + (f" = {k}" if k else ""))
+        _dim_v(ax, x, 0 if half else -r, r, f"Ø{2 * r:.3f}" + (f" = {k}" if k else ""), dpp if half else 0.0)
     ax.text(L, -Rmax * (0.12 if half else 1.3), f"Ø esterno max {2 * geo.outer_radius:.2f}", fontsize=6.5, ha="right")
     _wall_dims(ax, geo)
     if geo.kind in CORRUGATED_KINDS:
@@ -357,7 +365,8 @@ def _flange_sheet(geo, mnt, title, material, sheet="2/2"):
     lines += ["", f"{'#':>2s} {'x':>8s} {'y':>8s}  " + T("lavorazione")]
     for i, h in enumerate(mnt.feed_holes, 1):
         cw = textwrap.wrap(i18n.tr(h.callout), 44) or [""]
-        lines.append(f"{i:>2d} {h.x:>8.2f} {h.y:>8.2f}  {cw[0]}")
+        x_, y_ = (0.0 if abs(v) < 0.005 else v for v in (h.x, h.y))     # no «-0.00» in the table
+        lines.append(f"{i:>2d} {x_:>8.2f} {y_:>8.2f}  {cw[0]}")
         lines += [" " * 22 + c for c in cw[1:]]
     lines.append("")
     notes_ = [T("Coordinate in mm dal centro della guida.")]

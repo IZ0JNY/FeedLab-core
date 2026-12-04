@@ -104,18 +104,23 @@ GUIDE_LENGTHS_IN = [(1 / 8, '1/8"'), (3 / 16, '3/16"'), (1 / 4, '1/4"'), (5 / 16
 
 
 def pick_length(screw: str, grip: float, thread_min: float, thread_max: float,
-                system: str = "metric") -> tuple[float, str, float] | None:
+                system: str = "metric") -> tuple[float, str, float, float] | None:
     """Longest commercial socket-head length L with grip + thread_min ≤ L ≤ grip + thread_max (grip = material
-    under the head that the screw only crosses). Returns (mm, label, thread length) or None."""
+    under the head that the screw only crosses). Returns (mm, label, thread length, washer thickness under the
+    head, 0 = none) or None."""
     opts = ([(v * 25.4, lab) for v, lab in GUIDE_LENGTHS_IN] if system == "imperial" or "UNC" in screw
             else [(float(v), f"{v} mm") for v in GUIDE_LENGTHS_MM])
     # the nearest commercial length that does not bottom out: the longest one within grip + thread_max; a much
     # shorter thread than thread_min (less than 60 % of it) is no solution
-    fit = [o for o in opts if o[0] <= grip + thread_max + 1e-9]
-    if not fit or fit[-1][0] - grip < min(thread_min, thread_max) * 0.6 - 1e-9:
-        return None
-    L, lab = fit[-1]
-    return L, lab, round(L - grip, 1)
+    lo = min(thread_min, thread_max) * 0.6
+    for w in (0.0, WASHER_T.get(screw, 0.5), 2 * WASHER_T.get(screw, 0.5)):
+        # no exact length: the next longer screw with one flat washer under the head (two at most), as for the
+        # screws threaded in the plate (10 GHz UNC, feed side: 8-32 × 5/8" + #8 washer 0.81 mm)
+        fit = [o for o in opts if o[0] - w <= grip + thread_max + 1e-9]
+        if fit and fit[-1][0] - w - grip >= lo - 1e-9:
+            L, lab = fit[-1]
+            return L, lab, round(L - w - grip, 1), w
+    return None
 
 
 def feed_side_screw_length(screw: str, base_grip: float, plate_t: float, flange_t: float,
@@ -328,7 +333,15 @@ def _to_inch_drills(m: "Mount", wg: str) -> None:
     """UNC screws: every through hole becomes the next standard inch drill, every tapped hole the standard tap drill
     of its thread; the callouts name the drill («punta #43 = 0.089"»). Dowel holes stay as they are (H7 reamed)."""
     import re
+
+    def _cb(mo):           # counterbore/countersink Ø with the inch value, 2 decimals («Ø5.556 prof. 2.778» before)
+        d = float(mo.group(2))
+        out = f'{mo.group(1)}Ø{d:.2f} ({d / 25.4:.3f}")'
+        return out + (f" prof. {float(mo.group(4)):.2f}" if mo.group(3) else "")
+
     for h in m.plate_holes + m.feed_holes:
+        h.callout = re.sub(r'(lamatura |svasatura \d+° )Ø(\d+(?:\.\d+)?)(?![\d."]| \()( prof\. (\d+(?:\.\d+)?))?', _cb,
+                           h.callout)
         if h.kind == "tap":
             th = next((t for t in TAP_DRILL_IN if t in h.callout), None)
             if th is None:
@@ -341,6 +354,11 @@ def _to_inch_drills(m: "Mount", wg: str) -> None:
             old = h.dia
             h.dia = mm
             h.callout = re.sub(r"Ø%s passante" % re.escape(f"{old:g}"), f'Ø{mm:.2f} passante (punta {n}, {v:.3f}")',
+                               h.callout, count=1)
+        elif h.kind in ("dowel", "pin") and '"' not in h.callout:
+            # reamed pin holes keep their size, but with UNC screws they show the inch value too (Ivan's rule:
+            # both units on holes and screws; the drilling table had «Ø1.65 prof. 3» only, check 1.0.4)
+            h.callout = re.sub(r"Ø%s(?![\d.])" % re.escape(f"{h.dia:g}"), f'Ø{h.dia:g} ({h.dia / 25.4:.3f}")',
                                h.callout, count=1)
 
 

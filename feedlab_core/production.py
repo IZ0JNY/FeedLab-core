@@ -197,10 +197,19 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
                                 if n_w == 1 else
                                 T("nessuna lunghezza esatta per le viti {s}: {l} con due rondelle piane sotto la testa (totale {w})"))
                        .format(s=sc.name, l=gl[1], w=L(gl[3])),
-                    (T("metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli "
-                       "i fori passanti di sfogo nella base") if n_w == 1 else
-                     T("metti le due rondelle (o accorcia la vite di {w}); per non usarle misura la flangia della guida o "
-                       "scegli i fori passanti di sfogo nella base")).format(w=L(gl[3])))
+                    ((T("metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o scegli "
+                        "i fori passanti di sfogo nella base") if n_w == 1 else
+                      T("metti le due rondelle (o accorcia la vite di {w}); per non usarle misura la flangia della guida o "
+                        "scegli i fori passanti di sfogo nella base"))
+                     if sc.shift == "guide" and fm.base_holes != "tap" else
+                     (T("metti la rondella (o accorcia la vite di {w}); per non usarla misura la flangia della guida o "
+                        "cambia lo spessore della base") if n_w == 1 else
+                      T("metti le due rondelle (o accorcia la vite di {w}); per non usarle misura la flangia della guida o "
+                        "cambia lo spessore della base"))).format(w=L(gl[3])) +
+                    # two washers with the waveguide screws threaded in the base: also the clean alternatives (feed-side
+                    # scheme, smaller thread in the base) that _length_fix offers when nothing fits
+                    ("; " + T("oppure") + " " + _length_fix(T, L, sc, fm, G, T_pl, tb, alt_only=True)
+                     if n_w > 1 and sc.shift == "guide" and fm.base_holes == "tap" else ""))
             # the tip must stay inside the part it is threaded in (blind) or in the relief hole
             if sc.shift == "guide" and fm.base_holes != "tap":
                 room = tb if any(hole_role(h) == "flange" for h in fm.feed_holes) else 0.0
@@ -401,7 +410,7 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
     return list(items.values())
 
 
-def _length_fix(T, L, sc, fm, G, T_pl, tb) -> str:
+def _length_fix(T, L, sc, fm, G, T_pl, tb, alt_only: bool = False) -> str:
     """What to change when no commercial length fits the waveguide screws: the relief holes in the base, or the
     flange thickness that the nearest commercial length needs (measure the real flange first)."""
     from . import flanges as F
@@ -421,9 +430,11 @@ def _length_fix(T, L, sc, fm, G, T_pl, tb) -> str:
         for th in F.base_thread_options(wg, None, sysu) if wg else []:
             if F.SCREWS[th][0] < F.SCREWS[sc.name][0]:
                 r = F.base_tap_screw_length(th, G, T_pl, tb, sysu)
-                if r:
+                if r and not r[3]:
                     return alt + T("; oppure il filetto {th} per i fori della base (opzioni avanzate): vanno bene le viti "
                                    "{th} × {l} senza cambiare spessori").format(th=th, l=r[1])
+        if alt_only:
+            return alt
         pre = alt + "; " + T("oppure") + " "
     else:
         pre = ""

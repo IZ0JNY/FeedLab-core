@@ -429,7 +429,9 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
             mnt.guide_in = fl_t
             t_thr = max(3.0, 1.5 * SCREWS[mnt.thread][0])
             if fl_t < t_thr - 1e-9:
-                notes = list(notes or []) + [f"base {fl_t:.2f} mm: filetto {mnt.thread} utile {fl_t:.2f} mm "
+                # variable parts at the edges of the phrases: «filetto utile» translates as a whole (the English
+                # drawing read «base 6.20 mm: filetto 8-32 UNC utile 6.20 mm», check 1.0.4)
+                notes = list(notes or []) + [f"{mnt.thread}: base {fl_t:.2f} mm, filetto utile {fl_t:.2f} mm "
                                              f"(consigliati ≥ {t_thr:.1f} mm)"]
         if fl_t < t_need - 1e-9 and mnt.screw_len:
             # plate→feed screws: the longest commercial one whose tip stays inside the base
