@@ -198,7 +198,8 @@ def _mesh(geo, tol, cut):
             R = 85.0
         body = body.cut(cq.Workplane("XY").workplane(offset=-1.0).center(R / 2, R / 2).rect(R, R).extrude(L + 2.0))
     shape = body.val()
-    verts, tris = shape.tessellate(tol, 0.2)
+    from .view3d import FINE_ANGLE           # round faces in ≈ 3° segments: smooth, no stripes (Ivan, 2026-12-04)
+    verts, tris = shape.tessellate(tol, FINE_ANGLE)
     v = np.array([(p.x, p.y, p.z) for p in verts])
     f = np.array(tris, dtype=int)
     return v, f

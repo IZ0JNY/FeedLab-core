@@ -186,8 +186,9 @@ def mesh(p: MatchingPlate, tol: float = 0.02):
 
 def _plate_mesh(p, tol):
     import numpy as np
+    from .view3d import FINE_ANGLE
     shape = plate_solid(p).val()
-    verts, tris = shape.tessellate(tol, 0.2)
+    verts, tris = shape.tessellate(tol, FINE_ANGLE)
     return np.array([(v.x, v.y, v.z) for v in verts]), np.array(tris, dtype=int)
 
 

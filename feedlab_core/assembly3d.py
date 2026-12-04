@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import view3d
 from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PAN, PITCH, SCREWS, _rot, hole_role
 
 COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#c3c8ce"}     # pins: steel (silver)
@@ -535,7 +536,7 @@ def _parts(plv, gfeed, cut, above, tol, fine=False):
             body = body.cut(_wedge(cq, cut, R, -T - 60.0 - 2 * a_ref, tb + above + 140.0 + 2 * a_ref))
         # fine (whole view): the whole horn, curved faces in ~0.07 rad segments and the edges of every face, so
         # the parts read as machined metal and not as flat blocks (Ivan, 2026-12-03)
-        v, f = body.val().tessellate(tol, 0.07 if fine else 0.2)
+        v, f = body.val().tessellate(tol, view3d.FINE_ANGLE)
         out[key] = (np.array([(p.x, p.y, p.z) for p in v]), np.array(f, dtype=int))
         if fine:
             out[key + "_edges"] = _edge_lines(body.val())
@@ -614,14 +615,11 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         parts = parts_mesh(plv, gfeed, cut)
     dz = {"feed": 0.0, "plate": -explode, "guide": -2.6 * explode}
     fig = go.Figure()
-    light = dict(ambient=0.65, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
-    # whole view: a little more contrast and a metallic highlight (fine facets, so flat shading reads as smooth;
-    # plotly's smooth shading came out dark with the orthographic camera)
-    light_w = dict(ambient=0.66, diffuse=0.8, specular=0.5, roughness=0.4, fresnel=0.1,
-                   facenormalsepsilon=0, vertexnormalsepsilon=0)
+    # smooth metal surfaces, light from the upper left (view3d.surface; Ivan 2026-12-04: no stripes)
     eye = _eye(cut, ZOOM + 0.02 * explode)              # pulled apart: taller stack, camera further back
     if below:                                              # from the waveguide side: counterbores of the plate
         eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
+    _e3 = (eye["x"], eye["y"], eye["z"])                 # shading seen from this view (view3d.shade)
     # plotly's default light position: with the orthographic camera a light "at the viewer" left every face dark
     names = {"feed": "Feed" if whole else "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
     # see-through parts (Ivan, 2026-12-03): screws, heads and their counterbores show inside the metal
@@ -631,8 +629,8 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
             continue
         v, f = parts[key]
         col = feed_color if (key == "feed" and feed_color) else COL[key]
-        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2] + dz[key], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                opacity=part_op, flatshading=True, lighting=light_w if whole else light,
+        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2] + dz[key], i=f[:, 0], j=f[:, 1], k=f[:, 2],
+                                opacity=part_op, **view3d.surface(v, f, col, _e3),
                                 name=names[key], showlegend=True, hoverinfo="name"))
         e = parts.get(key + "_edges")
         if whole and e is not None and len(e):
@@ -685,8 +683,8 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         is_screw = acc is sh.get(role) or acc is hd.get(role)
         hov = dict(hovertemplate=f"{desig[role]}<extra></extra>") if is_screw and role in desig else \
             dict(hoverinfo="skip" if name is None else "name")
-        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                flatshading=True, lighting=light_w if whole else light, name=name or "", showlegend=leg,
+        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2],
+                                **view3d.surface(v, f, col, _e3), name=name or "", showlegend=leg,
                                 legendgroup=name or "", **hov))
     # hole axes: dashed lines through the whole stack, one per hole position of the plate
     if s["pm"] is not None and not whole:
@@ -706,7 +704,6 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                                            legendgroup="axes", showlegend=first,
                                            line=dict(color=ROLE_COL[role]["axis"], width=3, dash="dash")))
                 first = False
-    from . import view3d
     W_FRAME, TOP = frame_w, 30              # frame width in a 1500 px window; legend strip above the scene
     if height is None:                      # frame height follows the shape of the part: no empty bands
         hr = view3d.shape_ratio(fig, (eye["x"], eye["y"], eye["z"]))
@@ -727,7 +724,6 @@ def assembly_pair(plv, gfeed, cut=None, transparent=False, fill: float = 0.92, *
     """Cut-away and, beside it, the whole feed mounted on the plate: same view direction and frame height, each
     fitted to its own frame (the whole horn can be much taller than the cut-away detail). fill 0.92: in this
     frame (half width, 80 px legend strip) the part comes out at about 90 % of the frame, whole."""
-    from . import view3d
     a = assembly_fig(plv, gfeed, cut=cut, transparent=transparent, **kw)
     b = assembly_fig(plv, gfeed, whole=True, **kw)
     eye = _pair_eye(a)
