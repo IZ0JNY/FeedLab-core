@@ -219,6 +219,7 @@ def _seed_widgets(S) -> None:
     wg = S.get("wr_wg")
     if mu.get("system"):
         S["mount_sys"] = mu["system"]
+        S["_mount_sys_auto"] = False                    # the project's choice, not the band default
     if wg and mu.get("scheme"):
         k_ = f"{mu['scheme']}_{wg}_{mu.get('system', 'metric')}"
         for w, f in (("thread", "thread"), ("bdia", "hole_dia"), ("cb", "cbore"), ("cbd", "cb_dia"), ("cbk", "cb_depth"),
