@@ -112,7 +112,7 @@ def plate_obj(S, f):
                                 plate_t=mu.get("plate_t"), plate_head=mu.get("plate_head", "allen"),
                                 plate_tap=bool(mu.get("plate_tap")), outer_mm=mu.get("outer_mm"), outer_r=mu.get("outer_r", 0.0),
                                 plate_hole_dia=mu.get("plate_hole_dia"), plate_cb_dia=mu.get("plate_cb_dia"),
-                                plate_cb_depth=mu.get("plate_cb_depth"))
+                                plate_cb_depth=mu.get("plate_cb_depth"), guide_screw=mu.get("guide_screw"))
 
 
 def plate_of(S, f):

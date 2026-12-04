@@ -360,8 +360,10 @@ def _flange_sheet(geo, mnt, title, material, sheet="2/2"):
     size = f"□ {side:.2f} × {side:.2f}" if side else f"Ø{2 * R:.2f}"
     pol = T("verticale" if mnt.polarization == "V" else "orizzontale")
     from .flanges import role_legend
-    ax.set_title(T("Flangia d'ingresso: vista dalla faccia z = 0 ({size}, spessore {t:.2f} mm)", size=size,
-                   t=geo.params["flange_thickness"]) + "\n" +
+    ax.set_title((T("Flangia d'ingresso: vista dalla faccia z = 0 ({size}, fondo del cilindro pieno)", size=size)
+                  if geo.params.get("base_merged") else
+                  T("Flangia d'ingresso: vista dalla faccia z = 0 ({size}, spessore {t:.2f} mm)", size=size,
+                    t=geo.params["flange_thickness"])) + "\n" +
                  T("lato largo della guida {wg} lungo x (polarizzazione {pol})", wg=mnt.flange.wg, pol=pol) + "\n" +
                  "\n".join(textwrap.wrap(role_legend(mnt.feed_holes, i18n.tr), 70)), fontsize=8)
     ax2 = fig.add_axes([0.58, 0.25, 0.4, 0.68]); ax2.set_axis_off()

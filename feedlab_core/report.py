@@ -246,14 +246,16 @@ def _assembly_pages(pdf, proj, S):
     g_screw = ""
     if scheme != "none" and wg in flanges.FLANGES:
         g_screw = (mu.get("thread") if mu.get("base_holes") == "tap" and mu.get("thread") else
-                   flanges.screw_for(wg, system))
+                   mu.get("guide_screw") or flanges.screw_for(wg, system))
     p_screw = flanges.plate_screw_name(mu["plate_screw"], system) if mu.get("plate_screw") else ""
     title = "\n".join(textwrap.wrap(_tr(mounting.SCHEMES.get(scheme, ("—",))[0]), 62)) or "—"
     rows = [("Schema di montaggio", title),
             ("Guida d'onda, flangia rotonda" if _round_flange(wg) else "Guida d'onda rettangolare", _fmt(wg)),
             ("Viti della flangia", g_screw or "—"),
             ("Viti piastrina → feed", p_screw or "—"), ("Spessore della piastrina (mm)", _fmt((proj.get("plate") or {}).get("body_t"), 3)),
-            ("Spessore della base del feed (mm)", _fmt(proj["geometry"]["params"].get("flange_thickness"), 3)),
+            ("Spessore della base del feed (mm)", _tr("— (fondo del cilindro pieno)")
+             if proj["geometry"]["params"].get("base_merged") else
+             _fmt(proj["geometry"]["params"].get("flange_thickness"), 3)),
             ("Lunghezza del feed (mm)", _fmt(proj["geometry"].get("length_mm"), 2))]
     _table(fig.add_axes([0.06, 0.66, 0.88, 0.26]), rows, (0.36, 0.64))
     try:

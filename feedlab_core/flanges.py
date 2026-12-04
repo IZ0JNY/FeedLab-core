@@ -195,6 +195,10 @@ def pan_cbore(screw: str) -> tuple[float, float]:
 METRIC_FOR = {"4-40 UNC": "M3", "6-32 UNC": "M3", "8-32 UNC": "M4"}
 METRIC_MIN_CLEAR = 0.05       # a metric screw must be at least this much thinner than the flange hole, else M2.5   # passes the standard's clearance holes (M3 on UG-595 as IZ0JNY)
 DOWEL_HOLE_ROUND = 1.65          # MIL round flanges, for Ø1.549/1.562 pins
+# the two pins of a MIL round flange stick out of its face by about 0.100" (2.54 mm; pins 1.56 × 7.92 mm pressed into
+# the flange): they cross the λ/4 plate and enter the feed base only by what is left (Ivan, 2026-12-04: «the
+# alignment pins are MUCH shorter» than the ones drawn through plate and base)
+DOWEL_PROTRUSION_ROUND = 2.54
 DOWEL_PIN_SQUARE = 2.0           # alignment pins added by FeedLab on square flanges (Ø2 m6, holes Ø2 H7)
 
 
@@ -235,6 +239,7 @@ class Mount:
     plate_holes: list = field(default_factory=list)
     feed_holes: list = field(default_factory=list)
     engagement: float = 0.0      # thread length in the feed flange
+    pin_protrusion: float = 0.0  # MIL round flanges: how far the alignment pins stick out of the flange face
     warnings: list = field(default_factory=list)
     plate_screw: str = ""        # screws holding the plate on the feed (heads in counterbores, WR side)
     screw_len: float = 0.0       # their length (mm), 0 = not set (plate thickness unknown)
@@ -447,7 +452,7 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
           cbore: bool = False, cb_depth: float | None = None, cb_dia: float | None = None,
           pins: bool = True, plate_head: str = "allen", plate_tap: bool = False,
           plate_hole_dia: float | None = None, plate_cb_dia: float | None = None,
-          plate_cb_depth: float | None = None) -> Mount:
+          plate_cb_depth: float | None = None, guide_screw: str | None = None) -> Mount:
     """Holes of the plate and of the feed base for waveguide `wg`.
 
     The 4 holes of the standard flange are reproduced, at the same positions, in the plate and in the feed base:
@@ -467,7 +472,10 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
                   (allen, flat when the plate is too thin for the counterbore).
       plate_tap: the flange holes are threaded in the plate (the waveguide screws into the plate).
       plate_hole_dia: diameter of the flange holes in the plate when they are through (default: as the base, or the
-                      flange hole); plate_cb_dia / plate_cb_depth: counterbore of the plate→feed screws."""
+                      flange hole); plate_cb_dia / plate_cb_depth: counterbore of the plate→feed screws.
+      guide_screw: waveguide screw chosen by the user (metric or UNC, whatever the system; Ivan 2026-12-04), None =
+                   the flange's own screw (screw_for). Yellow warnings when it does not pass the flange holes or
+                   is smaller than the standard one."""
     if wg not in FLANGES:
         raise ValueError(f"nessuna flangia standard in tabella per {wg}")
     if base_holes not in BASE_HOLE_MODES:
@@ -477,8 +485,22 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
         base_holes = "flange"
     if plate_tap and base_holes != "tap":             # waveguide screwed into the plate: no screw from the feed side
         cbore = False
-    screw = screw_for(wg, system)                     # the waveguide flange screw
+    std_screw = screw_for(wg, system)                 # the waveguide flange screw
+    screw = guide_screw if guide_screw in SCREWS else std_screw
     m = Mount(fl, screw, polarization)
+    if screw != std_screw:
+        from . import i18n
+        hole = fl.hole or MIL_HOLE
+        if SCREWS[screw][0] >= hole - 1e-9:
+            m.warnings.append(i18n.tr("vite {s} (Ø{d:g} mm) più grossa dei fori Ø{h:g} mm della flangia {wg}: non passa, "
+                                      "usa una vite più piccola o allarga i fori della flangia")
+                              .format(s=screw, d=SCREWS[screw][0], h=hole, wg=wg))
+        elif not _passes(screw, wg):
+            m.warnings.append(i18n.tr("vite {s} quasi uguale ai fori Ø{h:g} mm della flangia {wg}: gioco minimo, può "
+                                      "non entrare").format(s=screw, h=hole, wg=wg))
+        elif SCREWS[screw][0] < SCREWS[std_screw][0] - 1e-9:
+            m.warnings.append(i18n.tr("vite {s} più piccola della vite standard {std} della flangia {wg}: più gioco nei "
+                                      "fori della flangia, serraggio più debole").format(s=screw, std=std_screw, wg=wg))
     m.stack = True                                    # the flange screws always go through the plate
     m.base_holes = base_holes
     if fl.note:
@@ -540,11 +562,15 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
                                      f"FLANGIA GUIDA: Ø{d_hole:g} passante, lamatura Ø{cb_d:g} prof. {cb_k:g} lato tromba"
                                      if cbore else f"FLANGIA GUIDA: Ø{d_hole:g} passante", cb_dia=cb_d, cb_depth=cb_k))
     if pins and dowel_xy:
+        into = DOWEL_PROTRUSION_ROUND - float(plate_t or 0.0)      # pin length left past the plate
+        d_feed = round(into + 0.5, 1) if into > 0.2 else 0.0       # blind hole with 0.5 mm of room at the bottom
+        m.pin_protrusion = DOWEL_PROTRUSION_ROUND
         for x, y in dowel_xy:
             x, y = _rot(x, y, polarization)
             m.plate_holes.append(Hole(x, y, DOWEL_HOLE_ROUND, "dowel", f"PIN ALLINEAMENTO: Ø{DOWEL_HOLE_ROUND:g} passante (pin Ø1.56)"))
-            m.feed_holes.append(Hole(x, y, DOWEL_HOLE_ROUND, "dowel", f"PIN ALLINEAMENTO: Ø{DOWEL_HOLE_ROUND:g} prof. 3 (pin Ø1.56)",
-                                     depth=3.0))
+            if d_feed:
+                m.feed_holes.append(Hole(x, y, DOWEL_HOLE_ROUND, "dowel",
+                                         f"PIN ALLINEAMENTO: Ø{DOWEL_HOLE_ROUND:g} prof. {d_feed:g} (pin Ø1.56)", depth=d_feed))
     if plate_screw and fl.shape == "square":
         choices = plate_screw_options(f_ghz)
         metric = plate_screw if plate_screw in choices else (

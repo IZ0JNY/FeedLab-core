@@ -197,8 +197,11 @@ def axial_corrugated_oe2igl(f_ghz: float, opening_angle_deg: float) -> Design:
     tol = 0.1 if f_ghz < 30 else 0.05 if f_ghz < 55 else 0.02
     notes = [f"tolleranza di lavorazione ±{tol} mm (OE2IGL)",
              "valido 10–76 GHz, prime focus f/D 0.33–0.90, offset 0.33–0.80"]
-    if not 10 <= f_ghz <= 76:
-        notes.append("ATTENZIONE: fuori dall'intervallo di frequenza validato (10–76 GHz)")
+    # the 76 GHz band (75.5–81 GHz, 76.032) is inside the guide's 76 GHz; above it the dimensions are the same rule
+    # scaled with λ, never checked by OE2IGL: a yellow warning in the app (Ivan, 2026-12-04, 122 GHz)
+    if not 10 <= f_ghz <= 81:
+        notes.append("ATTENZIONE: a questa frequenza la design guide OE2IGL non è stata verificata (vale 10–76 GHz): "
+                     "le quote sono la stessa regola scalata con λ, verifica il feed con openEMS prima di costruirlo")
     return Design("Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL", f_ghz, {**d, **eff}, "OE2IGL high-performance-axial-corrugated-feed v1.4", notes)
 
 

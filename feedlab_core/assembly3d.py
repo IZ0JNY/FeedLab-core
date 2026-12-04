@@ -169,7 +169,15 @@ def stack(plv, gfeed) -> dict:
             # waveguide dowels sit 3 mm (at most) in the flange; plate–feed pins start a hair above the plate's
             # waveguide face, so that their end never lies in the plane of the flange face
             z0 = -T - min(3.0, G - 0.5) + 0.05 if h.kind == "dowel" else -T + 0.05
-            out["pins"].append((h.x, h.y, h.dia, z0, depth - 0.2))
+            # MIL round flanges: the pins stick out of the flange face only ~2.54 mm (Ivan, 2026-12-04)
+            prot = getattr(fm, "pin_protrusion", 0.0) or getattr(pm, "pin_protrusion", 0.0)
+            z1 = min(depth - 0.2, -T + prot) if (h.kind == "dowel" and prot) else depth - 0.2
+            out["pins"].append((h.x, h.y, h.dia, z0, z1))
+    # pins too short to reach the feed base (thick plate): they end in the plate, still drawn
+    prot = getattr(fm, "pin_protrusion", 0.0) or getattr(pm, "pin_protrusion", 0.0)
+    for h in pm.plate_holes:
+        if h.kind == "dowel" and prot and not any(abs(p[0] - h.x) < 1e-6 and abs(p[1] - h.y) < 1e-6 for p in out["pins"]):
+            out["pins"].append((h.x, h.y, h.dia, -T - min(3.0, G - 0.5) + 0.05, -T + prot))
     return out
 
 
@@ -494,7 +502,11 @@ def _parts(plv, gfeed, cut, above, tol, fine=False):
     # only the base and the first millimetres of the horn, no wider than the base (a corrugated horn's big
     # flanges or chokes would otherwise hide the detail)
     w = max(plv.outer, float(gfeed.params.get("flange_diam") or 0.0), float(gfeed.params.get("base_square") or 0.0)) + 2.0
-    feed = cad.solid(gfeed) if fine else cad.solid(gfeed).intersect(cq.Workplane("XY").workplane(offset=-1.0).rect(w, w).extrude(tb + above + 1.0))
+    # cropped by a square for a square base, by a circle for a round one: a square crop made the round head of a
+    # corrugated horn look square in the cut-away and round in the whole view (Ivan, 2026-12-04, 76 GHz)
+    _crop = cq.Workplane("XY").workplane(offset=-1.0)
+    _crop = (_crop.rect(w, w) if gfeed.params.get("base_square") else _crop.circle(w / 2)).extrude(tb + above + 1.0)
+    feed = cad.solid(gfeed) if fine else cad.solid(gfeed).intersect(_crop)
     # plate_solid has the feed side at z = 0 and the WR side (λ/4 aperture, counterbores) at z = T: mirror it so
     # that the WR side faces the waveguide (z = −T) and the feed side touches the base (z = 0)
     pl = plate_mod.plate_solid(plv).mirror("XY")

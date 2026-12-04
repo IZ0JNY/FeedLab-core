@@ -430,6 +430,125 @@ def _feed_side_screw_note(screw: str, grip: float) -> str:
 
 
 def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=None, flange=True):
+    """Close the feed (base, holes, CNC outer options). With CNC option 1, when the solid cylinder reaches the bottom
+    the base is just the bottom of the cylinder: there is no base thickness to choose (Ivan, 2026-12-04: «how can
+    you let me choose the feed base thickness if with the cylinder down to the bottom there is no base?»). A
+    thickness typed by the user is then ignored and the automatic one is used (params base_t_ignored)."""
+    g = _finish_impl(kind, f, params, profile, t, extra_polys, notes, design, flange)
+    if g.params.get("base_merged") and BASE.get("thickness"):
+        t_user = BASE["thickness"]
+        BASE["thickness"] = None
+        try:
+            g = _finish_impl(kind, f, params, profile, t, extra_polys, notes, design, flange)
+        finally:
+            BASE["thickness"] = t_user
+        if g.params.get("base_merged"):
+            g.params = {**g.params, "base_t_ignored": float(t_user)}
+    return g
+
+
+def _corrugated_cnc(wall_poly, head, profile, fl_r, fl_t, mnt, params, notes):
+    """CNC options of the Axial Corrugated feed (Ivan, 2026-12-04, 122/134 GHz: «a body as wide as the plate», «or join
+    the big top face to the flange below»): the thin input tube between the base and the corrugated head becomes
+    "cone1": a solid body as wide as the base (= the plate), from the base up to the head;
+    "hull":  a cone from the rim of the base to the rim of the head.
+    Only material outside the input tube is added: the inside does not change. Not with screws from the feed side
+    (their heads sit on the base, in the space around the tube)."""
+    mode = OUTER_PROFILE.get("mode")
+    notes = list(notes or [])
+    if mnt is not None and mnt.feed_cbore:
+        notes.append("profilo esterno: con le viti dal lato del feed lo spazio sopra la base serve per le teste delle "
+                     "viti, il corpo resta com'è")
+        return wall_poly, params, notes
+    H = [tuple(map(float, q)) for q in np.asarray(head)]
+    z_h = min(z for _, z in H)                              # bottom face of the corrugated head
+    if z_h <= fl_t + 1e-6:
+        return wall_poly, params, notes
+    r_head = max(r for r, z in H if abs(z - z_h) < 1e-6)
+    r_in = profile[0][1]
+    if mode == "hull" and abs(r_head - fl_r) < max(0.3, 0.02 * fl_r):
+        mode = "cone1"                                      # head as wide as the base: the cone is the solid body
+    if mode == "cone1":
+        poly = [(r_in, 0.0), (r_in, z_h), (fl_r, z_h), (fl_r, 0.0)]
+        params = {**params, "base_merged": True}
+        notes.append(f"esterno a corpo pieno Ø{2 * fl_r:.2f} mm dalla base al disco corrugato (interno invariato)")
+    else:
+        poly = [(r_in, 0.0), (r_in, z_h), (r_head, z_h), (fl_r, fl_t), (fl_r, 0.0)]
+        notes.append(f"esterno a raccordo conico dalla base Ø{2 * fl_r:.2f} al disco corrugato Ø{2 * r_head:.2f} mm "
+                     "(interno invariato)")
+    return np.array(poly), {**params, "outer_profile": mode}, notes
+
+
+def _body_to_base(wall_poly, n_inner, fl_r, fl_t, extra_polys, mode):
+    """CNC options of the feeds whose outside is already one straight tube on a wider base (coffee-can, VE4MA,
+    Chaparral, small feeds at 47 GHz and up), where "fill the 1st cone" and "no recesses" change nothing (Ivan,
+    2026-12-04: «you must add them»):
+    "cone1": a solid body as wide as the base (= the plate), from the base up to the choke, or the whole length;
+    "hull":  a cone from the rim of the base to the rim of the choke, or to the rim of the mouth.
+    Only material outside the tube is added: the inside does not change. Returns (polygon, note, z_top) or None."""
+    P = [tuple(map(float, q)) for q in wall_poly]
+    inner, outer = P[:n_inner], P[n_inner:]
+    above = [(r, z) for r, z in outer if z > fl_t + 1e-6]
+    if not above:
+        return None
+    r_o = above[0][0]
+    # a base only a little wider than the tube: option 1 just removes the step; a cone would be pointless
+    if any(abs(r - r_o) > 1e-6 for r, _ in above) or fl_r - r_o < (0.2 if mode == "cone1" else max(0.5, 0.05 * fl_r)):
+        return None
+    z_end = max(z for _, z in above)
+    if abs(inner[-1][1] - z_end) > 1e-6:
+        return None
+    z_top, r_head = z_end, r_o
+    for q in extra_polys or []:                    # choke ring touching the tube: fill / taper up to its bottom
+        Q = [tuple(map(float, x)) for x in q]
+        zb = min(z for _, z in Q)
+        if fl_t + 1e-6 < zb < z_top and min(r for r, _ in Q) <= r_o + 0.05:
+            z_top, r_head = zb, max(r for r, z in Q if abs(z - zb) < 1e-6)
+    if z_top < z_end - 1e-6:                       # Chaparral: rings side by side on the same bottom face
+        r_head = max([r_head] + [float(x[0]) for q in extra_polys or [] for x in q
+                                 if abs(min(float(y[1]) for y in q) - z_top) < 1e-6 and abs(float(x[1]) - z_top) < 1e-6])
+    r_in0 = inner[0][0]
+    to = "al choke" if z_top < z_end - 1e-6 else "alla bocca"
+    if mode == "cone1":
+        out = ([(r_o, z_end), (r_o, z_top), (fl_r, z_top)] if z_top < z_end - 1e-6 else [(fl_r, z_end)]) + [(fl_r, 0.0)]
+        note = f"esterno a corpo pieno Ø{2 * fl_r:.2f} mm dalla base {to} (interno invariato)"
+    else:
+        if abs(r_head - fl_r) < max(0.3, 0.02 * fl_r) and z_top < z_end - 1e-6:
+            return None                            # choke as wide as the base: the cone is the solid body
+        out = ([(r_o, z_end), (r_o, z_top)] if z_top < z_end - 1e-6 else [(r_o, z_end)]) + \
+              ([(r_head, z_top)] if z_top < z_end - 1e-6 else []) + [(fl_r, fl_t), (fl_r, 0.0)]
+        note = (f"esterno a raccordo conico dalla base Ø{2 * fl_r:.2f} {to} Ø{2 * r_head:.2f} mm "
+                "(interno invariato)")
+    return np.array(inner + out + [(r_in0, 0.0)]), note, z_top
+
+
+def shape_key(poly) -> tuple:
+    """Outline of a polygon without repeated points and without points in the middle of a straight edge: two
+    geometries with the same keys are the same part (section, 3D model, STEP)."""
+    out = []
+    for q in (tuple(round(float(v), 4) for v in p) for p in poly):
+        if not out or abs(q[0] - out[-1][0]) + abs(q[1] - out[-1][1]) > 1e-6:
+            out.append(q)
+    if len(out) > 1 and out[0] == out[-1]:
+        out.pop()
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for i in range(len(out)):
+            a, b, c = out[i - 1], out[i], out[(i + 1) % len(out)]
+            if abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) < 1e-6:
+                out.pop(i)
+                changed = True
+                break
+    return tuple(out)
+
+
+def same_part(g1, g2) -> bool:
+    """True when two feed geometries give the same part (same outlines, ignoring redundant points)."""
+    return [shape_key(p) for p in g1.polygons] == [shape_key(p) for p in g2.polygons]
+
+
+def _finish_impl(kind, f, params, profile, t, extra_polys=None, notes=None, design=None, flange=True):
     lam = wavelength_mm(f)
     mnt = None
     if flange and MOUNT.get("wg"):
@@ -439,7 +558,7 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
                     MOUNT.get("hole_dia"), MOUNT.get("thread"), bool(MOUNT.get("cbore")),
                     MOUNT.get("cb_depth"), MOUNT.get("cb_dia"), MOUNT.get("pins", True),
                     MOUNT.get("plate_head") or "allen", bool(MOUNT.get("plate_tap")), MOUNT.get("plate_hole_dia"),
-                    MOUNT.get("plate_cb_dia"), MOUNT.get("plate_cb_depth"))
+                    MOUNT.get("plate_cb_dia"), MOUNT.get("plate_cb_depth"), MOUNT.get("guide_screw"))
         d_need, t_need = mnt.feed_flange_min()
     # base (flange) thickness: chosen by the user (≥ 1 mm) or automatic (enough for the threaded holes)
     t_user = BASE.get("thickness")
@@ -635,7 +754,14 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     mode = OUTER_PROFILE.get("mode", "wall") if cnc_ok else "wall"
     if mode != "wall":
         simpler = cnc_outer(wall_poly, len(profile), fl_t, mode)
-        if simpler is wall_poly or np.array_equal(simpler, wall_poly):
+        same = simpler is wall_poly or np.array_equal(simpler, wall_poly)
+        body = (_body_to_base(wall_poly, len(profile), fl_r, fl_t, extra_polys, mode)
+                if same and fl_r and fl_t and not (mnt is not None and mnt.feed_cbore) else None)
+        if body is not None:                       # straight tube on a wider base: body as wide as the base
+            wall_poly = body[0]
+            params = {**params, "outer_profile": mode, "outer_body": "base"}
+            notes = list(notes or []) + [body[1]]
+        elif same:
             notes = list(notes or []) + [{"cone1": "profilo esterno: nessun primo cono da riempire, parete costante",
                                           "hull": "profilo esterno: già senza rientranze"}.get(mode, "")]
         else:
@@ -689,6 +815,11 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
         outer = max(outer, fl_r) if fl_r > outer else outer
     if fl_r:
         params = {**params, "flange_diam": 2 * fl_r, "flange_thickness": fl_t}
+    if fl_r and fl_t and params.get("outer_profile") == "cone1":
+        # base merged into the solid cylinder: no corner of the outside at the top of the base
+        outer_pts = [q for q in shape_key(wall_poly) if q[0] > profile[0][1] + 1e-6]
+        if not any(abs(z - fl_t) < 1e-4 for _, z in outer_pts):
+            params = {**params, "base_merged": True}
     if in_solid:                                   # depth of the blind plate-screw holes in the solid cylinder
         params = {**params, "solid_hole_depth": max(mnt.feed_holes[i].depth for i in in_solid)}
     if side:
@@ -941,7 +1072,22 @@ def _axial_corrugated(f_ghz, opening_deg, t, kw):
         params = {**params, "L_guide": L_g, "z_head": L_g, "length": z_top + L_g,
                   **{k: tube.params[k] for k in ("flange_diam", "flange_thickness", "base_square") if k in tube.params}}
         notes = notes + [n for n in tube.notes if n not in notes]
-        g = FeedGeometry("axial_corrugated", f_ghz, params, profile, [tube.polygons[0], head], z_top + L_g,
+        body = tube.polygons[0]
+        fl_t = tube.params.get("flange_thickness")
+        if OUTER_PROFILE.get("mode") in ("cone1", "hull") and fl_t and tube.params.get("flange_diam"):
+            body, params, notes = _corrugated_cnc(body, head, tube.profile, tube.params["flange_diam"] / 2, fl_t,
+                                                  tube.mount, params, notes)
+            if params.get("base_merged") and BASE.get("thickness"):
+                # body as wide as the base: no base thickness to choose (as for the other feeds), automatic one
+                t_user = BASE["thickness"]
+                BASE["thickness"] = None
+                try:
+                    g = _axial_corrugated(f_ghz, opening_deg, t, kw)
+                finally:
+                    BASE["thickness"] = t_user
+                g.params = {**g.params, "base_t_ignored": float(t_user)}
+                return g
+        g = FeedGeometry("axial_corrugated", f_ghz, params, profile, [body, head], z_top + L_g,
                          r_out[-1], ai, R, notes, des)
         g.mount = tube.mount
         return g

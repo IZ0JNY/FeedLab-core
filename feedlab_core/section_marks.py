@@ -73,7 +73,7 @@ def _wall(geo):
 def _base(geo):
     """Feed base thickness: axial line through the base (flange), halfway between the bore and the rim."""
     fl_t = float(geo.params.get("flange_thickness", 0) or 0)
-    if fl_t <= 0:
+    if fl_t <= 0 or geo.params.get("base_merged"):     # CNC option 1: the base is the bottom of the solid cylinder
         return []
     z0 = min(float(p_[:, 1].min()) for p_ in geo.polygons)
     rims = [float(r) for p_ in geo.polygons for r, z in p_ if z <= z0 + fl_t + 1e-6]
