@@ -70,6 +70,20 @@ def _wall(geo):
     return [(zz, r, zz, r + t)]
 
 
+def _base(geo):
+    """Feed base thickness: axial line through the base (flange), halfway between the bore and the rim."""
+    fl_t = float(geo.params.get("flange_thickness", 0) or 0)
+    if fl_t <= 0:
+        return []
+    z0 = min(float(p_[:, 1].min()) for p_ in geo.polygons)
+    rims = [float(r) for p_ in geo.polygons for r, z in p_ if z <= z0 + fl_t + 1e-6]
+    r_in, r_out = geo.profile[0][1], max(rims, default=0.0)
+    if r_out <= r_in + 1e-6:
+        return []
+    rm = (r_in + r_out) / 2
+    return [(z0, rm, z0 + fl_t, rm)]
+
+
 def _corrugated(geo):
     p = geo.params
     zh = float(p.get("z_head", 0.0) or 0.0)
@@ -150,4 +164,7 @@ def marks(geo) -> dict:
     w = _wall(geo)
     if w:
         out["wall"] = w
+    b = _base(geo)
+    if b:
+        out["base_t"] = b
     return {k: v for k, v in out.items() if v}

@@ -427,7 +427,7 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     # base (flange) thickness: chosen by the user (≥ 1 mm) or automatic (enough for the threaded holes)
     t_user = BASE.get("thickness")
     fl_t = (max(1.0, float(t_user)) if t_user else
-            max(max(1.5, 0.12 * lam), t_need if mnt is not None else 0.0)) if flange else None
+            max(max(2.5, 0.12 * lam), t_need if mnt is not None else 0.0)) if flange else None
     neck_plan = None
     # CNC option 1 (solid cylinder): the blind holes of the plate→feed screws go into the solid metal above the
     # base, as in IZ0JNY's 24 GHz W2IMU (M2.5, Ø2.3 × 12 mm in a Ø27.86 cylinder; Ivan, 2026-12-04)

@@ -267,7 +267,7 @@ class Mount:
         d_major = SCREWS[self.thread or self.screw][0]
         guide = [h for h in self.feed_holes if h.kind in ("tap", "cbore_back") and h.depth is None]
         r_need = max((math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.feed_holes), default=0.0)
-        t_need = 3.0
+        t_need = 2.5                              # Ivan, 2026-12-04: the automatic base starts from 2.5 mm
         if self.feed_cbore:                       # through holes: counterbore + 1.5 mm seat, or head on the base
             cb = max((h.cb_depth for h in guide if h.kind == "cbore_back"), default=0.0)
             if not cb:
