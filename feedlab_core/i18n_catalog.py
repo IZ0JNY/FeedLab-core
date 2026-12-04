@@ -6,6 +6,29 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
+    # production cost estimate and quote package (costing.py, cnc_services.py)
+    ('💶 Quanto costa farlo? STIMA del prezzo e preventivo', '💶 What does it cost to make? Price ESTIMATE and quote'),
+    ('1 pezzo', '1 piece'),
+    ('Europa', 'Europe'),
+    ("Stima calcolata da FeedLab sul modello 3D. Per il prezzo vero carica il pacchetto qui sotto sul sito di un'officina: FeedLab non invia nessun file.",
+     'Estimate computed by FeedLab from the 3D model. For the real price upload the package below to a workshop website: FeedLab sends no file.'),
+    ('10 pezzi (cad.)', '10 pieces (each)'),
+    ('Totale feed + piastrina', 'Total feed + plate'),
+    ("⚠️ **È solo una STIMA**, non un preventivo: il prezzo vero lo dà l'officina quando carichi il pacchetto. IVA e spedizione escluse.",
+     '⚠️ **It is only an ESTIMATE**, not a quote: the real price comes from the workshop when you upload the package. VAT and shipping excluded.'),
+    ('Stima non disponibile: {e}', 'Estimate not available: {e}'),
+    ('Stima dei costi non disponibile: {e}', 'Cost estimate not available: {e}'),
+    ('Stima non disponibile per i pezzi stampati in 3D: scegli un metallo nella barra laterale.', 'No estimate for 3D-printed parts: choose a metal in the sidebar.'),
+    ('Tolleranza ±{t:g} mm: non tutte le officine online la garantiscono; scrivila nella richiesta e controlla che sia confermata nel preventivo.',
+     'Tolerance ±{t:g} mm: not every online workshop guarantees it; write it in the request and check that the quote confirms it.'),
+    ('Argentatura/doratura stimata a parte per ogni pezzo: chiedila esplicitamente.', 'Silver/gold plating estimated separately for each part: ask for it explicitly.'),
+    ('Pacchetto per il preventivo', 'Package for the quote'),
+    ('gli STEP di feed e piastrina per tutta la lavorazione e i due PDF per i fori filettati.', 'the STEP files of feed and plate for the whole machining and the two PDFs for the tapped holes.'),
+    ('📦 Prepara il pacchetto (STEP + PDF)', '📦 Prepare the package (STEP + PDF)'),
+    ('⬇️ Scarica il pacchetto (ZIP)', '⬇️ Download the package (ZIP)'),
+    ('🌍 Officine CNC online: carica il pacchetto e ricevi il preventivo', '🌍 Online CNC workshops: upload the package and get a quote'),
+    ('Solo servizi online: carichi i file e il prezzo compare sul sito. Tutti accettano i file STEP; allega anche i PDF per i fori filettati. Nessun accordo commerciale con FeedLab.',
+     'Online services only: you upload the files and the price appears on the website. They all accept STEP files; attach the PDFs too, for the tapped holes. No business agreement with FeedLab.'),
     # «ready for production» check (production.py)
     ('Automatica: a brugola; su piastrine sottili M2 a testa cilindrica Phillips', 'Automatic: socket head; on thin plates M2 Phillips pan head'),
     ('Testa cilindrica Phillips con lamatura (ISO 7045)', 'Phillips pan head in a counterbore (ISO 7045)'),
