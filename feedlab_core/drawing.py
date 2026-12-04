@@ -186,6 +186,7 @@ def _section_axes(fig, geo: FeedGeometry, half: bool = False):
         _dim_v(ax, x, 0 if half else -r, r, f"Ø{2 * r:.3f}" + (f" = {k}" if k else ""), dpp if half else 0.0)
     ax.text(L, -Rmax * (0.12 if half else 1.3), f"Ø esterno max {2 * geo.outer_radius:.2f}", fontsize=6.5, ha="right")
     _wall_dims(ax, geo)
+    _solid_holes(ax, geo, half)
     if geo.kind in CORRUGATED_KINDS:
         _corrugated_dims(ax, geo, half)
     if geo.kind in CHOKE_KINDS:
@@ -193,6 +194,32 @@ def _section_axes(fig, geo: FeedGeometry, half: bool = False):
     if geo.kind == "iz0jny":
         _step_dims(ax, geo)
     return ax
+
+
+def _solid_holes(ax, geo, half=False):
+    """CNC option 1 (solid cylinder): the blind holes of the plate→feed screws, dashed, where they cross the section
+    plane (as in IZ0JNY's 24 GHz W2IMU drawing: Ø2.30 × 12 from the base face), with their depth."""
+    mnt = getattr(geo, "mount", None)
+    if mnt is None or not geo.params.get("solid_hole_depth"):
+        return
+    done = False
+    for h in mnt.feed_holes:
+        if h.kind != "tap" or not h.depth or abs(h.y) > 1e-6:
+            continue
+        for s in ((1,) if half else (1, -1)):
+            r = s * abs(h.x) if h.x > 0 else -s * abs(h.x)
+            if half and r < 0:
+                continue
+            ax.plot([0, h.depth, h.depth, 0], [r - h.dia / 2, r - h.dia / 2, r + h.dia / 2, r + h.dia / 2],
+                    color="k", lw=0.7, ls=(0, (4, 2)))
+        if not done and not half:                  # depth below the part, clear of the hatching
+            y = -geo.outer_radius - 0.12 * geo.outer_radius
+            ax.annotate("", (0, y), (h.depth, y), arrowprops=dict(arrowstyle="<->", lw=0.6))
+            for zz in (0, h.depth):
+                ax.plot([zz, zz], [y - 0.03 * geo.outer_radius, -abs(h.x) - h.dia / 2], color="0.5", lw=0.3, ls=":")
+            ax.text(h.depth / 2, y - 0.04 * geo.outer_radius, f"{sum(q.kind == 'tap' and bool(q.depth) for q in mnt.feed_holes)}× Ø{h.dia:g} × {h.depth:g}", ha="center", va="top",
+                    fontsize=6.5)
+            done = True
 
 
 def _step_dims(ax, geo):

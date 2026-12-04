@@ -102,6 +102,7 @@ def stack(plv, gfeed) -> dict:
     fm = getattr(gfeed, "mount", None)
     T = float(plv.body_t or plv.thickness)
     tb = float(gfeed.params.get("flange_thickness", 3.0))
+    tb_tap = max(tb, float(gfeed.params.get("solid_hole_depth") or 0.0))   # blind holes in the solid cylinder
     out = {"T": T, "tb": tb, "screws": [], "threads": [], "pins": [], "guide": None, "pm": pm, "fm": fm}
     if pm is None or fm is None:
         return out
@@ -152,7 +153,7 @@ def stack(plv, gfeed) -> dict:
             ps = fm.plate_screw or pm.plate_screw
             ph = next((p for p in pm.plate_holes if abs(p.x - h.x) < 1e-6 and abs(p.y - h.y) < 1e-6), None)
             tap_len = fm.tap_depth or (h.depth or tb)
-            out["threads"].append(Thread(ps, h.x, h.y, 0.0, min(tap_len, h.depth or tb, tb), "feed", "plate"))
+            out["threads"].append(Thread(ps, h.x, h.y, 0.0, min(tap_len, h.depth or tb, tb_tap), "feed", "plate"))
             if ph is not None:
                 flat = ph.kind == "csk"
                 bear = -T if flat else -T + ph.cb_depth
@@ -487,6 +488,7 @@ def _parts(plv, gfeed, cut, above, tol, fine=False):
     a_ref = max(RECT_WG[plv.wg].a_mm if plv.wg in RECT_WG else 10.0, 0.5 * plv.outer)
     if above is None:
         above = max(3.0, FEED_STUB * a_ref)
+        above = max(above, float(gfeed.params.get("solid_hole_depth") or 0.0) - tb + 2.0)   # whole blind holes
     R = max(plv.outer, 2 * float(getattr(gfeed, "outer_radius", 0) or 30.0)) + 20.0
     # only the base and the first millimetres of the horn, no wider than the base (a corrugated horn's big
     # flanges or chokes would otherwise hide the detail)

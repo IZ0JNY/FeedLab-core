@@ -246,10 +246,34 @@ def _upper_envelope(pts):
     return h
 
 
+def _first_cone(zr):
+    """(index of the end point, radius) of the first cone of an outer wall [(z, r)] listed from the base top to the
+    aperture: the first rising stretch (z and r both growing, consecutive segments of the same slope merged). None
+    when the outside has no cone (open waveguide, choke feeds)."""
+    i = 1
+    while i < len(zr):
+        (z0, r0), (z1, r1) = zr[i - 1], zr[i]
+        if z1 > z0 + 1e-9 and r1 > r0 + 1e-9:
+            s = (r1 - r0) / (z1 - z0)
+            while i + 1 < len(zr):
+                (za, ra), (zb, rb) = zr[i], zr[i + 1]
+                if zb > za + 1e-9 and abs((rb - ra) / (zb - za) - s) < 1e-6:
+                    i += 1
+                else:
+                    break
+            return i, max(r for _, r in zr[:i + 1])
+        i += 1
+    return None
+
+
 def cnc_outer(poly, n_inner: int, flange_t: float, mode: str):
     """Outer surface simplified for CNC turning/milling, inner surface untouched (material only added):
-    "cone1": solid from the base up to the end of the first cone (no step / neck next to the base);
-    "hull": the whole outside without dents. Anything else: constant wall (unchanged)."""
+    "cone1": solid cylinder from the base up to the end of the first cone, as wide as the cone end (W2IMU,
+             Skobelev, Pickett-Potter: one cylinder for the whole length, like IZ0JNY's 24 GHz W2IMU, with
+             metal around the blind holes of the plate screws; IZ0JNY Dual-Flare: cylinder then the 2nd cone);
+    "hull": the whole outside without dents (cones kept as tapers). Anything else: constant wall (unchanged).
+    Before 1.0.4 "cone1" was the tapered envelope up to the end of the 1st cone: on a feed with one cone it was
+    the same as "hull" (Ivan, 2026-12-04: «option 1 or 2 changes nothing»)."""
     if mode not in ("cone1", "hull") or not flange_t:
         return poly
     P = [tuple(map(float, p)) for p in poly]
@@ -262,16 +286,35 @@ def cnc_outer(poly, n_inner: int, flange_t: float, mode: str):
     if mode == "hull":
         new = _upper_envelope(zr)
     else:
-        i_end = None                                          # end of the first cone (slope drops after it)
-        for i in range(1, len(zr) - 1):
-            (z0, r0), (z1, r1), (z2, r2) = zr[i - 1], zr[i], zr[i + 1]
-            if z1 > z0 + 1e-9 and r1 > r0 + 1e-9 and (z2 <= z1 + 1e-9 or (r2 - r1) / (z2 - z1) < (r1 - r0) / (z1 - z0) - 1e-6):
-                i_end = i
-                break
-        if i_end is None:
+        fc = _first_cone(zr)
+        if fc is None:
             return poly
-        new = _upper_envelope(zr[:i_end + 1]) + zr[i_end + 1:]
+        i_end, rc = fc
+        after = zr[i_end + 1:]
+        while after and abs(after[0][1] - rc) < 1e-9:          # straight on at the same radius: one cylinder
+            i_end += 1
+            after = after[1:]
+        new = [(zr[0][0], rc), (zr[i_end][0], rc)] + after
     return np.array(inner + [(r, z) for z, r in new[::-1]] + tail)
+
+
+def solid_cylinder(profile, t: float, flange_t: float):
+    """(radius, top z) of the solid outer cylinder of the "cone1" CNC option for this inner profile, or None."""
+    if not flange_t:
+        return None
+    poly = _wall_polygon(profile, t, profile[0][1] + t + 1.0, flange_t)
+    rest = [tuple(map(float, p)) for p in poly[len(profile):]]
+    k = next((i for i, (r, z) in enumerate(rest) if abs(z - flange_t) < 1e-9), None)
+    if k is None:
+        return None
+    zr = [(z, r) for r, z in rest[:k + 1]][::-1]
+    fc = _first_cone(zr)
+    if fc is None:
+        return None
+    i_end, rc = fc
+    while i_end + 1 < len(zr) and abs(zr[i_end + 1][1] - rc) < 1e-9:
+        i_end += 1
+    return rc, zr[i_end][0]
 
 
 def _seg_dist(p, a, b) -> float:
@@ -386,6 +429,36 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     fl_t = (max(1.0, float(t_user)) if t_user else
             max(max(1.5, 0.12 * lam), t_need if mnt is not None else 0.0)) if flange else None
     neck_plan = None
+    # CNC option 1 (solid cylinder): the blind holes of the plate→feed screws go into the solid metal above the
+    # base, as in IZ0JNY's 24 GHz W2IMU (M2.5, Ø2.3 × 12 mm in a Ø27.86 cylinder; Ivan, 2026-12-04)
+    in_solid = set()
+    if mnt is not None and flange and kind not in CORRUGATED_KINDS and OUTER_PROFILE.get("mode") == "cone1":
+        def _solid_holes(ft):
+            cyl = solid_cylinder(profile, t, ft)
+            if cyl is None:
+                return set()
+            rc, z_top = cyl
+            ok = set()
+            for i, h in enumerate(mnt.feed_holes):
+                if h.kind != "tap" or not h.depth or h.depth <= ft:
+                    continue
+                rh = math.hypot(h.x, h.y)
+                z_hi = h.depth + 0.8                       # metal over the bottom of the hole
+                r_in = max([_r_at(profile, z_hi)] + [r for z, r in profile if z <= z_hi])
+                if rh + h.dia / 2 + 0.8 <= rc and rh - h.dia / 2 - 0.8 >= r_in + t * 0 and z_hi <= z_top:
+                    ok.add(i)
+            return ok
+        if t_user is None:                         # automatic base: the plate screws do not set its thickness
+            ft_s = max(max(1.5, 0.12 * lam), 3.0)
+            cand = _solid_holes(ft_s)
+            if cand and all(i in cand for i, h in enumerate(mnt.feed_holes) if h.kind == "tap" and h.depth
+                            and h.depth > ft_s):
+                fl_t, in_solid = ft_s, cand
+        else:
+            in_solid = _solid_holes(fl_t)
+        if in_solid:
+            notes = list(notes or []) + [f"fori ciechi delle viti piastrina→feed {mnt.plate_screw} nel cilindro pieno "
+                                         f"(prof. {max(mnt.feed_holes[i].depth for i in in_solid):.0f} mm)"]
     if mnt is not None:
         if mnt.feed_cbore:                         # through holes: screws from the feed side, grip = base under the head
             cbk = max((h.cb_depth for h in mnt.feed_holes if h.kind == "cbore_back"), default=0.0)
@@ -433,7 +506,7 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
                 # drawing read «base 6.20 mm: filetto 8-32 UNC utile 6.20 mm», check 1.0.4)
                 notes = list(notes or []) + [f"{mnt.thread}: base {fl_t:.2f} mm, filetto utile {fl_t:.2f} mm "
                                              f"(consigliati ≥ {t_thr:.1f} mm)"]
-        if fl_t < t_need - 1e-9 and mnt.screw_len:
+        if fl_t < t_need - 1e-9 and mnt.screw_len and not in_solid:
             # plate→feed screws: the longest commercial one whose tip stays inside the base
             from .flanges import CBORE, LENGTHS_IN, LENGTHS_MM
             grip = max((MOUNT.get("plate_t") or 0.0) - mnt.plate_grip_cut, 0.0)   # plate under the head
@@ -448,15 +521,21 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
                                              f"entrano {mnt.screw_in:.1f} mm nella base"]
         if fl_t < t_need - 1e-9 and mnt.plate_screw:
             # thinner than the tapped holes need: they go through; the thread length is the base thickness
-            for h in mnt.feed_holes:
-                if h.depth is not None and h.depth > fl_t:
+            through = 0
+            for i, h in enumerate(mnt.feed_holes):
+                if h.depth is not None and h.depth > fl_t and i not in in_solid:
+                    through += 1
                     h.depth = None
                     if h.kind == "tap":
                         h.callout = h.callout.split(" filetto")[0] + " filettato passante"
                     elif h.kind == "dowel":
                         h.callout = h.callout.split(" prof.")[0] + " passante"
-            notes = list(notes or []) + [f"base {fl_t:.2f} mm: fori filettati passanti, filetto utile {fl_t:.2f} mm "
-                                         f"(consigliati ≥ {t_need:.1f} mm)"]
+            if through:
+                # the thread is now the whole base: the production check read the blind-hole thread depth
+                # («thread depth 10.4 mm, blind hole depth 0.0 mm» in a 2.4 mm base, Ivan 2026-12-04)
+                mnt.tap_depth = min(mnt.tap_depth, fl_t) if mnt.tap_depth else mnt.tap_depth
+                notes = list(notes or []) + [f"base {fl_t:.2f} mm: fori filettati passanti, filetto utile {fl_t:.2f} mm "
+                                             f"(consigliati ≥ {t_need:.1f} mm)"]
         # the base must sit on the straight input guide: lengthen it if needed (electrically benign)
         r0 = profile[0][1]
         z_first = profile[1][0] if abs(profile[1][1] - r0) < 1e-9 else 0.0
@@ -517,6 +596,22 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     if mnt is not None:
         notes = list(notes or []) + [f"flangia forata per {mnt.flange.wg} {mnt.flange.name}: {mnt.screw}, "
                                      f"{sum(h.kind == 'dowel' for h in mnt.feed_holes)} fori spina"] + mnt.warnings
+    # CNC option 1: when the solid cylinder is as wide as the base, the base is the bottom of the cylinder (round,
+    # same Ø, like IZ0JNY's 24 GHz W2IMU: Ø27.86 cylinder, square plate 27.86 mm); a smaller square base would leave
+    # the cylinder overhanging it
+    if fl_r and fl_t and kind not in CORRUGATED_KINDS and OUTER_PROFILE.get("mode") == "cone1":
+        cyl = solid_cylinder(profile, t, fl_t)
+        if cyl is not None and cyl[0] >= fl_r - 1e-9:
+            from .flanges import HEADS as _HD
+            edge = max((math.hypot(h.x, h.y) + max(h.dia, h.cb_dia, _HD[mnt.screw][0] if (mnt.feed_cbore and
+                        h.kind == "cbore_back") else 0) / 2 for h in mnt.feed_holes), default=0.0) if mnt is not None else 0.0
+            if edge + 0.8 <= cyl[0] + 1e-9:
+                if side:
+                    notes = [n for n in (notes or []) if not str(n).startswith("base quadrata")] + [
+                        f"base = fondo del cilindro pieno Ø{2 * cyl[0]:.2f} mm (più largo della base quadrata "
+                        f"{side:.2f} mm)"]
+                    side = None
+                fl_r = cyl[0]
     wall_poly = _wall_polygon(profile, t, fl_r, fl_t)
     # optional CNC outer profile and outer fillets (every feed of revolution; the Axial Corrugated input tube is
     # joined to the corrugated head, where a fillet would leave a groove)
@@ -528,9 +623,14 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
             notes = list(notes or []) + [{"cone1": "profilo esterno: nessun primo cono da riempire, parete costante",
                                           "hull": "profilo esterno: già senza rientranze"}.get(mode, "")]
         else:
-            wall_poly = simpler
+            n_in = len(profile)                    # drop repeated corners (cylinder as wide as the base)
+            keep = [tuple(q) for q in simpler[:n_in]]
+            for q in map(tuple, simpler[n_in:]):
+                if np.hypot(q[0] - keep[-1][0], q[1] - keep[-1][1]) > 1e-9:
+                    keep.append(q)
+            wall_poly = np.array(keep)
             params = {**params, "outer_profile": mode}
-            notes = list(notes or []) + [{"cone1": "esterno pieno fino alla fine del 1° cono (interno invariato)",
+            notes = list(notes or []) + [{"cone1": "esterno a cilindro pieno fino alla fine del 1° cono (interno invariato)",
                                           "hull": "esterno senza rientranze (interno invariato)"}[mode]]
     if OUTER_PROFILE.get("fillet") and cnc_ok:
         wall_poly, r_used = fillet_outer(wall_poly, len(profile), fl_t, float(OUTER_PROFILE["fillet"]), t)
@@ -573,6 +673,8 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
         outer = max(outer, fl_r) if fl_r > outer else outer
     if fl_r:
         params = {**params, "flange_diam": 2 * fl_r, "flange_thickness": fl_t}
+    if in_solid:                                   # depth of the blind plate-screw holes in the solid cylinder
+        params = {**params, "solid_hole_depth": max(mnt.feed_holes[i].depth for i in in_solid)}
     if side:
         params = {**params, "base_square": side}
         outer = max(outer, side / math.sqrt(math.pi))      # blockage: circle of the same area as the square

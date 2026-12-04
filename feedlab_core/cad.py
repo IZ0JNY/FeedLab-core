@@ -63,6 +63,8 @@ def solid(geo) -> "object":
         t = float(geo.params.get("flange_thickness", 3.0))
         for h in mnt.feed_holes:
             depth = t if h.kind in ("tap", "cbore_back") else min(t, h.depth or t)
+            if h.kind == "tap" and h.depth and geo.params.get("solid_hole_depth"):
+                depth = h.depth                    # blind hole in the solid cylinder (CNC option 1)
             body = body.cut(cq.Workplane("XY").center(h.x, h.y).circle(h.dia / 2).extrude(depth))
             if h.kind == "cbore_back" and h.cb_depth > 0:           # head counterbore on the horn side, in the base only: the horn
                 z0 = t - h.cb_depth                  # body is never cut (if it covers a head, geometry warns)
