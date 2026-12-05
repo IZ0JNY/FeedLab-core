@@ -332,8 +332,8 @@ def warnings(a: dict) -> list[str]:
     if s["s11_f0_db"] > -15:
         w.append(f"Adattamento scarso a f0: S11 {s['s11_f0_db']:.1f} dB (VSWR {s['vswr_f0']:.2f}). "
                  "Verifica la transizione d'ingresso o le quote del gradino/flare.")
-    if s.get("bw20") and s["bw20"]["beyond_sweep"]:
-        w.append("La banda a -20 dB esce dallo sweep simulato: allarga la banda per misurarla.")
+    # a -20 dB band wider than the sweep is good news, not a warning: the info line already marks it with «+»
+    # (Ivan 2026-12-05)
     sph = a.get("sphere")
     if sph and np.isfinite(sph.get("rad_eff", np.nan)) and not 0.9 < sph["rad_eff"] < 1.1:
         w.append(f"Potenza irradiata / accettata = {sph['rad_eff']:.2f}: la simulazione non è ben convergente "

@@ -627,7 +627,10 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
         cbk = float(cb_depth) if cb_depth else CBORE[screw][1]
         head = "allen"
         switched = None                                   # index of the «piastrina sottile» warning, if any
-        if plate_t and cbk > plate_t - 0.8:
+        # at 24 GHz the same 1 mm left under the head as the counterbore warning (Ivan 2026-12-05), so that the
+        # automatic choice never ends up with a «counterbore too deep» warning (axial corrugated, 3.40 mm plate)
+        min_left = CBORE_MIN_LEFT_24 if is_24ghz(f_ghz) else 0.8
+        if plate_t and cbk > plate_t - min_left + 1e-9:
             head, old = "pan", screw
             screw = "2-56 UNC" if "UNC" in screw else "M2"
             d_major, tap, clear = SCREWS[screw]
@@ -636,8 +639,8 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
             from . import i18n
             m.warnings.append(i18n.tr("piastrina sottile ({t:.2f} mm): viti piastrina → feed {s} a testa cilindrica Phillips "
                                       "(testa Ø{d:g} × {k:g} mm) invece di {o} a brugola, la cui lamatura avrebbe lasciato "
-                                      "meno di 0.8 mm sotto la testa")
-                              .format(t=plate_t, s=screw, d=PAN[screw][0], k=PAN[screw][1], o=old))
+                                      "meno di {m:g} mm sotto la testa")
+                              .format(t=plate_t, s=screw, d=PAN[screw][0], k=PAN[screw][1], o=old, m=min_left))
             switched = len(m.warnings) - 1
     else:
         switched = None

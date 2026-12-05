@@ -52,7 +52,7 @@ ENTRIES = [
     # «ready for production» check (production.py)
     ('Automatica: a brugola; su piastrine sottili M2 a testa cilindrica Phillips', 'Automatic: socket head; on thin plates M2 Phillips pan head'),
     ('Testa cilindrica Phillips con lamatura (ISO 7045)', 'Phillips pan head in a counterbore (ISO 7045)'),
-    ('piastrina sottile ({t:.2f} mm): viti piastrina → feed {s} a testa cilindrica Phillips (testa Ø{d:g} × {k:g} mm) invece di {o} a brugola, la cui lamatura avrebbe lasciato meno di 0.8 mm sotto la testa', 'thin plate ({t:.2f} mm): plate → feed screws {s} with a Phillips pan head (head Ø{d:g} × {k:g} mm) instead of {o} socket heads, whose counterbore would have left less than 0.8 mm under the head'),
+    ('piastrina sottile ({t:.2f} mm): viti piastrina → feed {s} a testa cilindrica Phillips (testa Ø{d:g} × {k:g} mm) invece di {o} a brugola, la cui lamatura avrebbe lasciato meno di {m:g} mm sotto la testa', 'thin plate ({t:.2f} mm): plate → feed screws {s} with a Phillips pan head (head Ø{d:g} × {k:g} mm) instead of {o} socket heads, whose counterbore would have left less than {m:g} mm under the head'),
     ('4 viti piastra→feed {ps} × {ln} a testa cilindrica Phillips, con la testa nella lamatura (lato guida).', '4 plate→feed screws {ps} × {ln} with a Phillips pan head, the head in the counterbore (waveguide side).'),
     ('Viti piastra → feed: {ps} a testa cilindrica Phillips (testa nella lamatura della piastrina).', 'Plate → feed screws: {ps} Phillips pan head (head in the plate counterbore).'),
     ('viti piastra→feed: 4 × {ps} × {ln} a testa cilindrica Phillips ISO 7045 (testa nella lamatura)', 'plate→feed screws: 4 × {ps} × {ln} Phillips pan head ISO 7045 (head in the counterbore)'),
@@ -1799,7 +1799,6 @@ ENTRIES = [
     ('G/T migliore', 'Best G/T'),
     ('Adattamento scarso a f0', 'Poor match at f0'),
     ("Verifica la transizione d'ingresso o le quote del gradino/flare.", 'Check the input transition or the step/flare dimensions.'),
-    ('La banda a -20 dB esce dallo sweep simulato: allarga la banda per misurarla.', 'The -20 dB band extends beyond the simulated sweep: widen the band to measure it.'),
     ('Potenza irradiata / accettata', 'Radiated / accepted power'),
     ('la simulazione non è ben convergente (energia residua, mesh grossolana o NF2FF troppo vicino al feed). Aumenta celle/λ o la soglia di fine.', 'the simulation is not well converged (residual energy, coarse mesh or NF2FF too close to the feed). Increase cells/λ or the end threshold.'),
     ("Il lobo si discosta dall'ipotesi BOR1 di", 'The pattern deviates from the BOR1 assumption by'),
