@@ -818,6 +818,7 @@ ENTRIES = [
     ('Ø fori della flangia nella piastrina (mm, da {a:g} a {b:g})', 'Plate flange-hole Ø (mm, {a:g} to {b:g})'),
     ('Lamatura delle viti nella piastrina: diametro (mm, standard {d:g})', 'Plate screw counterbore: diameter (mm, standard {d:g})'),
     ('Lamatura delle viti nella piastrina: profondità (mm, standard {d:g})', 'Plate screw counterbore: depth (mm, standard {d:g})'),
+    ('Piastrina **{o:.2f} mm**, spessore **{t:.2f} mm** · nessuna base: fori ciechi nel fondo del cilindro pieno', 'Plate **{o:.2f} mm**, thickness **{t:.2f} mm** · no base: blind holes in the bottom of the solid cylinder'),
     ('Piastrina **{o:.2f} mm**, spessore **{t:.2f} mm** · base del feed spessa **{b:.2f} mm**', 'Plate **{o:.2f} mm**, thickness **{t:.2f} mm** · feed base **{b:.2f} mm** thick'),
     ('Piastrina (3D, si aggiorna a ogni modifica)', 'Plate (3D, updated at every change)'),
     ('Feed con la base forata (3D, si aggiorna a ogni modifica)', 'Feed with the drilled base (3D, updated at every change)'),
