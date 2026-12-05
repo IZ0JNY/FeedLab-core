@@ -35,6 +35,7 @@ class MatchingPlate:
     mount: object = None   # flanges.Mount when the fixing holes are drilled
     body_t: float = 0.0    # total plate thickness (> thickness only when the user wants it: feed-side pocket)
     outer_r: float = 0.0   # corner radius of the square outline
+    std: dict | None = None  # a, thickness of the standard plate when this one was sized with the feed (openEMS)
 
     @property
     def pocket_depth(self) -> float:
@@ -90,9 +91,12 @@ def design_plate(f_ghz: float, wg: str, circ_diam_mm: float, polarization: str =
                  cb_dia: float | None = None, pins: bool = True, plate_t: float | None = None,
                  plate_head: str = "allen", plate_tap: bool = False, outer_mm: float | None = None,
                  outer_r: float = 0.0, plate_hole_dia: float | None = None, plate_cb_dia: float | None = None,
-                 plate_cb_depth: float | None = None, guide_screw: str | None = None) -> MatchingPlate:
+                 plate_cb_depth: float | None = None, guide_screw: str | None = None,
+                 joint: dict | None = None) -> MatchingPlate:
     """holes: None (plain plate) or "metric" / "imperial": drill the standard flange pattern of `wg`
-    (feedlab.flanges.mount: same 4 holes in plate and feed base, optional plate→feed screws, optional pins)."""
+    (feedlab.flanges.mount: same 4 holes in plate and feed base, optional plate→feed screws, optional pins).
+    joint: {"a", "thickness"} of the plate sized together with the feed by openEMS (feedlab.plate_opt): they
+    replace the aperture width and the λ/4 thickness of the formula, which assumes a perfectly matched feed."""
     w = RECT_WG[wg]
     k = 2 * math.pi * f_ghz * 1e9 / C0                    # 1/m
     kc_r = math.pi / (w.a_mm * 1e-3)
@@ -113,6 +117,10 @@ def design_plate(f_ghz: float, wg: str, circ_diam_mm: float, polarization: str =
         t = lg / 4 * 0.828
     else:
         b, a_opt, t = a / 2, a, lg / 4
+    std = None
+    if joint and joint.get("a") and joint.get("thickness"):
+        std = {"a": a_opt, "thickness": t}
+        a_opt, t = float(joint["a"]), float(joint["thickness"])
     outer = max(circ_diam_mm, w.a_mm, a_opt) + 2 * max(6.0, 0.5 * w.a_mm)
     mnt = None
     if holes:
@@ -146,7 +154,8 @@ def design_plate(f_ghz: float, wg: str, circ_diam_mm: float, polarization: str =
     body_t = max(t, float(plate_t or 0.0))
     sq = fl is None or fl.shape == "square"
     return MatchingPlate(f_ghz, wg, circ_diam_mm, a_opt, b, r, t, lg / 200, z0, polarization, outer, basic, mnt,
-                         round(body_t, 2), min(float(outer_r or 0.0), outer / 4) if sq else 0.0)
+                         round(body_t, 2), min(float(outer_r or 0.0), outer / 4) if sq else 0.0,
+                         std)
 
 
 def plate_solid(p: MatchingPlate):
@@ -274,7 +283,10 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
            (f"Ø esterno           {p.outer:.2f} mm (flangia rotonda)\n" if p.shape == "round" else
               f"Lato esterno        {p.outer:.2f} mm" + (f", angoli R{p.outer_r:g}" if p.outer_r > 0.01 else "") + "\n") +
            f"Z0 intermedia       {p.z0:.1f} Ω\n\n"
-           f"Versione base: a {p.basic['a']:.3f}, b {p.basic['b']:.3f}, t {p.basic['thickness']:.3f} mm\n\n"
+           f"Versione base: a {p.basic['a']:.3f}, b {p.basic['b']:.3f}, t {p.basic['thickness']:.3f} mm\n"
+           + (f"Ottimizzata con il feed (openEMS): a e spessore\n"
+              f"                    (formula: a {p.std['a']:.3f}, t {p.std['thickness']:.3f} mm)\n" if p.std else "")
+           + "\n"
            f"Materiale: {material}\nTolleranza generale ±{general_tolerance(p.f_ghz):g} mm\n"
            f"Spessore λ/4: ±{p.tolerance:.3f} mm (critico)\n"
            + ("\n".join(textwrap.wrap(i18n.tr("Tolleranze fori") + ": " + i18n.tr(HOLE_TOLERANCES), 62)) + "\n"
@@ -283,7 +295,8 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
               "Fori di fissaggio: secondo la flangia standard del WR\n"
               "e del feed (allineare con spine di centraggio).\n\n") +
            "Metodo: design guide OE2IGL (openEMS), ottimizzazione HB9PZK.\n"
-           "Verificare S11 con openEMS prima della produzione.")
+           + ("Apertura a e spessore: guida WR + piastrina + feed simulati\ninsieme con openEMS (S11 totale a f0).\n"
+              if p.std else "Verificare S11 con openEMS prima della produzione."))
     ax2.text(0, 1, txt, va="top", family="monospace", fontsize=6.8 if p.mount is not None else 9)
     from . import i18n
     i18n.translate_figure_mpl(fig)
@@ -422,3 +435,4 @@ def _holes_text(p: MatchingPlate) -> str:
     for w in m.warnings:
         lines += ["  " + x for x in textwrap.wrap(i18n.tr(w), 58)]
     return "\n".join(lines) + "\n\n"
+

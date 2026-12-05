@@ -21,7 +21,7 @@ AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date fo
 
 INPUT_KEYS = ["f_ghz", "feed_kind", "material", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg", "mount_ui",
               "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario",
-              "measurements"]
+              "measurements", "plate_joint", "plate_w_joint"]
 
 
 def _clean(o):
@@ -96,8 +96,21 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     return _clean(out)
 
 
-def plate_obj(S, f):
-    """The λ/4 matching plate object as set in the WR plate tab (None if not designed yet)."""
+def plate_joint(S, f, any_switch: bool = False):
+    """{"a", "thickness", ...} of the plate sized together with the feed by openEMS, when the WR plate tab uses it
+    and it was made for this band, guide, circular guide, corner radius, version and plate body; else None."""
+    j = S.get("plate_joint")
+    rf = S.get("plate_rf")
+    if not j or not rf or not (any_switch or S.get("plate_w_joint", True)):
+        return None
+    sig = [S.get("wr_wg"), round(float(f), 6), round(float(rf[1]), 4), round(float(rf[2]), 4), bool(rf[3]),
+           round(float(((S.get("mount_ui") or {}).get("plate_t")) or 0.0), 3)]
+    return j if list(j.get("sig") or []) == sig else None
+
+
+def plate_obj(S, f, standard: bool = False):
+    """The λ/4 matching plate object as set in the WR plate tab (None if not designed yet). standard: the plate of
+    the formula even when the tab uses the one sized together with the feed by openEMS."""
     from . import plate
     wg = S.get("wr_wg")
     rf = S.get("plate_rf")
@@ -105,7 +118,7 @@ def plate_obj(S, f):
         return None
     pol, dcirc, rr, opt = rf
     mu = S.get("mount_ui") or {}
-    return plate.design_plate(f, wg, dcirc, pol, rr, opt, holes=mu.get("system", "metric") if mu.get("holes") else None,
+    return plate.design_plate(f, wg, dcirc, pol, rr, opt, joint=None if standard else plate_joint(S, f), holes=mu.get("system", "metric") if mu.get("holes") else None,
                                 plate_screw=mu.get("plate_screw"), base_holes=mu.get("base_holes", "flange"),
                                 hole_dia=mu.get("hole_dia"), thread=mu.get("thread"), cbore=bool(mu.get("cbore")),
                                 cb_depth=mu.get("cb_depth"), cb_dia=mu.get("cb_dia"), pins=bool(mu.get("pins", True)),
@@ -125,8 +138,11 @@ def plate_of(S, f):
         if pl is None:
             return {"wg": wg}
         pol, dcirc, rr, opt = S["plate_rf"]
+        j = plate_joint(S, f)
         return {"wg": wg, "pol": pol, "circ_diam_mm": dcirc, "corner_r_mm": rr, "optimised": opt,
-                **{k: v for k, v in pl.__dict__.items() if isinstance(v, (int, float, str, bool))}}
+                **{k: v for k, v in pl.__dict__.items() if isinstance(v, (int, float, str, bool))},
+                **({"sized_with_feed": {k: j[k] for k in ("a", "thickness", "s11_f0_db", "std_s11_f0_db", "sig")
+                                        if k in j}, "standard": pl.std} if j else {})}
     except Exception as e:
         return {"wg": wg, "error": str(e)}
 

@@ -182,6 +182,14 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
             "ram_mb": cells * 90 / 1e6 + 150, "time_min": t_s / 60.0}
 
 
+def config_of_script(src: str) -> tuple[str, str]:
+    """(payload JSON, script with @@CONFIG_JSON@@ in its place) of a script written by make_deep_script: the
+    plate-and-feed optimisation (feedlab.plate_opt) re-runs the same model with other plate sizes."""
+    a = src.index('CFG = json.loads(r"""') + len('CFG = json.loads(r"""')
+    b = src.index('""")', a)
+    return src[a:b], src[:a] + "@@CONFIG_JSON@@" + src[b:]
+
+
 def make_deep_script(geo: FeedGeometry, out_dir: str | Path, cfg: DeepConfig | None = None,
                      name: str | None = None) -> Path:
     if not hasattr(geo, "polygons"):
@@ -452,7 +460,7 @@ def build(sim_path):
 
     info = dict(nx=len(x_lines), ny=len(y_lines), nz=len(z_lines),
                 cells=len(x_lines) * len(y_lines) * len(z_lines), res_mm=res)
-    return dict(FDTD=FDTD, CSX=CSX, port=port, nf2ff=nf2ff, unit=unit, info=info, Z_AP=Z_AP)
+    return dict(FDTD=FDTD, CSX=CSX, port=port, nf2ff=nf2ff, unit=unit, info=info, Z_AP=Z_AP, PORT_Z=float(stop[2]))
 
 
 def preview():
@@ -512,6 +520,12 @@ def main(post_only=False):
     freq = np.linspace(f_lo, f_hi, int(C["n_freq"]))
     port.CalcPort(sim_path, freq)
     s11 = port.uf_ref / port.uf_inc
+    # S11 is referred to the port's measuring plane (z = PORT_Z < 0); the feed alone also gets it at its input face
+    # z = 0, as the λ/4 plate sees it (FeedLab sizes the plate for plate + feed as one system)
+    try:
+        s11_face = s11 * np.exp(2j * np.real(port.beta) * (0.0 - m["PORT_Z"]) * unit) if not C.get("plate") else None
+    except Exception:
+        s11_face = None
     try:
         zin = port.uf_tot / port.if_tot
     except Exception:
@@ -551,7 +565,8 @@ def main(post_only=False):
                meta=dict(kind=G["kind"], f0_ghz=G["f0_ghz"], params=G["params"], label=C.get("label", "")),
                geometry=G, config=C, mesh=m["info"],
                timing=dict(fdtd_s=t_fdtd, total_s=time.time() - T_START, post_only=bool(post_only)),
-               freq_ghz=_l(freq / 1e9), s11_re=_l(s11.real), s11_im=_l(s11.imag),
+               freq_ghz=_l(freq / 1e9), s11_re=_l(s11.real), s11_im=_l(s11.imag), port_ref_z_mm=m["PORT_Z"],
+               **({"s11_face_re": _l(s11_face.real), "s11_face_im": _l(s11_face.imag)} if s11_face is not None else {}),
                zin_re=_l(np.real(zin)), zin_im=_l(np.imag(zin)), pacc=_l(pacc),
                ff=ff, sphere=sphere, phase_ref="aperture plane z = Z_AP",
                # v1-compatible keys (cuts at f0)
