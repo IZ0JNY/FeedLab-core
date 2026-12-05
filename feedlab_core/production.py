@@ -25,7 +25,7 @@ MIN_RF = 0.8            # mm of metal from a hole to the circular guide of the f
 MIN_RF_PLATE = 0.6      # mm of metal from a hole to the plate aperture / WR opening (as flanges._plate_screws)
 MIN_BOTTOM = 0.8        # mm of metal under the bottom of a blind hole
 TIP_ROOM = 0.3          # mm the screw tip must stay away from the end of the hole / of the part
-CBORE_WARN = 0.40       # counterbore deeper than this share of the plate: weak plate under the head
+from .flanges import CBORE_MAX_FRACTION as CBORE_WARN, CBORE_MIN_LEFT_24, cbore_too_deep, is_24ghz   # 70 % / 1 mm at 24 GHz
 HEAD_GAP = 0.2          # mm: counterbore Ø at least head Ø + this
 
 
@@ -193,7 +193,13 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
             if len(gl) > 3 and gl[3]:
                 from .flanges import WASHER_T
                 n_w = max(1, round(gl[3] / WASHER_T.get(sc.name, 0.5)))
-                it.add("warn", (T("nessuna lunghezza esatta per le viti {s}: {l} con una rondella piana di {w} sotto la testa")
+                if n_w == 1:
+                    # one flat washer under the head is normal assembly practice, not a problem (Ivan 2026-12-05:
+                    # the tutorial and the video must show no warnings): written among the checks, not as a warning
+                    it.checked.append(T("viti {s}: {l} con una rondella piana di {w} sotto la testa (nessuna lunghezza "
+                                        "commerciale esatta)").format(s=sc.name, l=gl[1], w=L(gl[3])))
+                if n_w > 1:
+                  it.add("warn", (T("nessuna lunghezza esatta per le viti {s}: {l} con una rondella piana di {w} sotto la testa")
                                 if n_w == 1 else
                                 T("nessuna lunghezza esatta per le viti {s}: {l} con due rondelle piane sotto la testa (totale {w})"))
                        .format(s=sc.name, l=gl[1], w=L(gl[3])),
@@ -361,8 +367,10 @@ def check(plv, gfeed, tr=lambda s: s, inch: bool | None = None) -> list[Item]:
                 it.add("fail", T("{w} prof. {k} in una piastrina di {t}: sotto restano meno di {m}").format(
                     w=what, k=L(h.cb_depth), t=L(T_pl), m=L(MIN_BOTTOM, 1)),
                     T("viti più piccole, testa piana svasata o piastrina più spessa"))
-            elif h.kind == "cbore" and frac > CBORE_WARN + 1e-9:
-                it.add("warn", T("lamatura {p:.0f}% dello spessore della piastrina (oltre {lim:.0f}%)").format(
+            elif h.kind == "cbore" and cbore_too_deep(h.cb_depth, T_pl, getattr(gfeed, "f_ghz", None)):
+                it.add("warn", T("lamatura: sotto la testa restano solo {r} (meno di {m}, i feed a 24 GHz sono leggeri)").format(
+                    r=L(T_pl - h.cb_depth), m=L(CBORE_MIN_LEFT_24, 1)) if is_24ghz(getattr(gfeed, "f_ghz", None)) else
+                    T("lamatura {p:.0f}% dello spessore della piastrina (dal {lim:.0f}% in su)").format(
                     p=100 * frac, lim=100 * CBORE_WARN),
                     T("va bene così: la testa cilindrica Phillips M2 è già la più bassa; per una piastrina più robusta "
                       "usa la testa piana svasata") if getattr(pm, "plate_head", "") == "pan"

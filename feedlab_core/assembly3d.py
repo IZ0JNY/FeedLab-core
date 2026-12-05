@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import view3d
-from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PAN, PITCH, SCREWS, _rot, hole_role
+from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PAN, PITCH, SCREWS, WASHER_OD, _rot, hole_role
 
 COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#c3c8ce"}     # pins: steel (silver)
 # colours by role: what fixes feed + plate to the external waveguide (orange threads, steel screws) and what
@@ -42,11 +42,12 @@ class Screw:
     role: str                 # "flange" | "plate"
     shift: str                # which part it moves with when the view is exploded: "feed" | "guide" | "plate"
     length: str = ""          # commercial length ("16 mm", '1/2"'), "" = not a commercial length
+    washer: float = 0.0       # flat washer(s) under the head, total thickness (mm); drawn as a ring (1.1.0)
 
     @property
     def designation_both(self) -> str:
         """Designation; UNC screws also with the length in mm: «M3×12», «4-40 UNC × 1/2" (12.7 mm)»."""
-        L = abs(self.z_tip - self.z_bear)
+        L = abs(self.z_tip - self.z_bear) + (self.washer or 0.0)            # whole screw (the washer is under the head)
         if not self.length:
             return self.designation
         return f"{self.designation} ({L:.1f} mm)" if '"' in self.length else self.designation   # metric: mm only
@@ -126,9 +127,10 @@ def stack(plv, gfeed) -> dict:
         gl = guide_screw_length(g_screw, G, T, room, "imperial" if "UNC" in g_screw else "metric")
         out["guide_screw"] = gl
         tip = zg + gl[0] - (gl[3] if len(gl) > 3 else 0.0) if gl else -0.3     # washer under the head
+        wt = gl[3] if gl and len(gl) > 3 else 0.0
         for h in pm.plate_holes:
             if hole_role(h) == "flange":
-                out["screws"].append(Screw(g_screw, h.x, h.y, zg, tip, "allen", "flange", "guide", gl[1] if gl else ""))
+                out["screws"].append(Screw(g_screw, h.x, h.y, zg, tip, "allen", "flange", "guide", gl[1] if gl else "", wt))
                 out["threads"].append(Thread(g_screw, h.x, h.y, -T, 0.0, "plate"))
     for h in fm.feed_holes:
         role = hole_role(h)
@@ -142,13 +144,14 @@ def stack(plv, gfeed) -> dict:
                 gl = feed_side_screw_length(g_screw, bear, T, G, sysu)
                 out["guide_screw"] = gl
                 tip = bear - gl[0] + gl[3] if gl else -T - min(G - 0.5, max(4.0, 1.5 * d))     # washer under the head
-                out["screws"].append(Screw(g_screw, h.x, h.y, bear, tip, "allen", role, "feed", gl[1] if gl else ""))
+                out["screws"].append(Screw(g_screw, h.x, h.y, bear, tip, "allen", role, "feed", gl[1] if gl else "",
+                                           gl[3] if gl and len(gl) > 3 else 0.0))
                 out["threads"].append(Thread(g_screw, h.x, h.y, zg, -T, "guide"))
             elif base_tap:
                 gl = base_tap_screw_length(g_screw, G, T, tb, sysu)
                 out["guide_screw"] = gl
                 out["screws"].append(Screw(g_screw, h.x, h.y, zg, zg + gl[0] - gl[3] if gl else tb - 0.3, "allen", role, "guide",
-                                           gl[1] if gl else ""))
+                                           gl[1] if gl else "", gl[3] if gl and len(gl) > 3 else 0.0))
                 out["threads"].append(Thread(g_screw, h.x, h.y, 0.0, tb, "feed"))
         elif role == "plate" and h.kind == "tap":
             ps = fm.plate_screw or pm.plate_screw
@@ -403,6 +406,14 @@ def _screw_mesh(sh, hd, sk, s: Screw, cut, dz, lite: bool = False):
     r_maj, r_min, _, p = _thread_dims(s.name)
     up = s.z_tip > s.z_bear                                # shank goes up from the head
     # head a hair off its bearing face (no coincident faces with the counterbore floor or the flange)
+    wt = float(getattr(s, "washer", 0.0) or 0.0)
+    if wt > 0:                                             # flat washer: ring on the bearing face, head on top of it
+        w_od = WASHER_OD.get(s.name, 2.2 * 2 * r_maj)
+        zw0 = s.z_bear
+        zw1 = s.z_bear - wt if up else s.z_bear + wt
+        lo_w, hi_w = sorted((zw0, zw1))
+        _revolve(hd, s.x, s.y, lo_w + dz, hi_w + dz, lambda th, z: w_od / 2 + 0 * th, cut, 2, 40)
+        s = Screw(s.name, s.x, s.y, zw1, s.z_tip, s.head, s.role, s.shift)
     s = Screw(s.name, s.x, s.y, s.z_bear + (-GAP_HEAD if up else GAP_HEAD), s.z_tip, s.head, s.role, s.shift)
     z0, z1 = sorted((s.z_bear, s.z_tip))
     if lite:                                               # whole view: plain shank (light mesh, smooth rotation)

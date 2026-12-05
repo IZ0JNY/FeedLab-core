@@ -303,7 +303,7 @@ def _production_page(pdf, proj, S):
     fig.text(0.06, 0.045, "\n".join(textwrap.wrap(_tr(
         "Soglie: fori coassiali entro 0.01 mm · gioco nei fori passanti ≥ 0.05 mm · filetto ≥ 1 × d (sotto 0.6 × d si "
         "spana) · metallo ≥ 0.8 mm verso il bordo, ≥ 0.6 mm tra due fori, ≥ 0.8 mm verso la guida circolare e sotto i "
-        "fori ciechi · lamatura ≤ 40 % dello spessore della piastrina."), 150)), fontsize=6.5, color="0.35")
+        "fori ciechi · lamatura < 70 % dello spessore della piastrina (a 24 GHz almeno 1 mm sotto la testa)."), 150)), fontsize=6.5, color="0.35")
     pdf.savefig(fig)
 
 

@@ -68,7 +68,23 @@ PITCH = {"M2": 0.4, "M2.5": 0.45, "M3": 0.5, "M4": 0.7, "2-56 UNC": 25.4 / 56, "
 PLATE_SCREWS_10GHZ = ["M3", "M4"]              # 10 GHz band
 PLATE_SCREWS_HIGH = ["M2.5", "M2"]             # 24 GHz and up (first = default); M3 is too big on WR-42
 TEN_GHZ_MAX = 15.0                             # below this the 10 GHz choices apply
-CBORE_MAX_FRACTION = 0.4                        # plate → feed counterbore deeper than this share of the plate: warn
+CBORE_MAX_FRACTION = 0.70                       # plate → feed counterbore reaching this share of the plate: warn
+                                                # (40 % in the first 1.1.0 build; Ivan 2026-12-05: «lamatura 70%», his own
+                                                # 24 GHz plate, M2.5 Ø5.5 × 2.5 in 3.59 mm = 69.6 %, works)
+CBORE_MIN_LEFT_24 = 1.0                         # at 24 GHz: warn when less than this is left under the head (Ivan,
+                                                # 2026-12-05: «sotto 1 mm per i 24 GHz, sono feed molto leggeri»)
+
+
+def is_24ghz(f_ghz: float | None) -> bool:
+    return f_ghz is not None and 18.0 <= f_ghz < 30.0
+
+
+def cbore_too_deep(depth: float, plate_t: float, f_ghz: float | None) -> bool:
+    """Plate → feed counterbore worth a yellow warning: at 24 GHz less than 1 mm left under the head, elsewhere
+    a counterbore reaching 70 % of the plate."""
+    if is_24ghz(f_ghz):
+        return plate_t - depth < CBORE_MIN_LEFT_24 - 1e-9
+    return depth >= CBORE_MAX_FRACTION * plate_t - 1e-9
 SCREW_FACTOR = 2.0                             # screw length = 2 × plate thickness, commercial (IZ0JNY)
 # imperial equivalents (nearest UNC size): M2→#2-56 (Ø2.18), M2.5→#3-48 (Ø2.51, less common than 4-40),
 # M3→#4-40 (Ø2.84), M4→#8-32 (Ø4.17)
@@ -164,6 +180,9 @@ def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: 
     return L, lab, round(min(L - w - flange_t, plate_t), 1), w
 
 
+# flat washers: outer diameter, ISO 7089 (metric) and SAE narrow (#2 … #8), mm (drawn in the 3D detail, 1.1.0)
+WASHER_OD = {"M2": 5.0, "M2.5": 6.0, "M3": 7.0, "M4": 9.0, "2-56 UNC": 6.4, "3-48 UNC": 7.1, "4-40 UNC": 7.9,
+             "6-32 UNC": 9.5, "8-32 UNC": 11.1}
 # flat washers: ISO 7089 (metric) and SAE narrow (#2 … #8) thickness, mm
 WASHER_T = {"M2": 0.3, "M2.5": 0.5, "M3": 0.5, "M4": 0.8, "2-56 UNC": 0.5, "3-48 UNC": 0.81, "4-40 UNC": 0.81,
             "6-32 UNC": 0.81, "8-32 UNC": 0.81}
@@ -576,7 +595,7 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
         metric = plate_screw if plate_screw in choices else (
             next((k for k, v in UNC_FOR_METRIC.items() if v == plate_screw), choices[0]))
         _plate_screws(m, system, feed_input_diam, wg, screw=plate_screw_name(metric, system), plate_t=plate_t,
-                      head=plate_head, cb_dia=plate_cb_dia, cb_depth=plate_cb_depth)
+                      head=plate_head, cb_dia=plate_cb_dia, cb_depth=plate_cb_depth, f_ghz=f_ghz)
     if system == "imperial":
         _to_inch_drills(m, wg)
     # interference with the feed's circular input guide
@@ -592,7 +611,7 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
 
 def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang: int = 36,
                   screw: str | None = None, plate_t: float | None = None, head: str = "allen",
-                  cb_dia: float | None = None, cb_depth: float | None = None) -> None:
+                  cb_dia: float | None = None, cb_depth: float | None = None, f_ghz: float | None = None) -> None:
     """Four Phillips flat-head (countersunk) screws holding the plate on the feed (θ + k·90°), heads flush in
     countersinks on the WR side: the plate keeps its thickness. Smallest radius whose countersinks keep ≥ 0.6 mm
     from every other hole, from the circular guide and from the WR aperture, and ≥ 1 mm from the outline of the
@@ -661,7 +680,7 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
                   ("lamatura {s} profonda {k:.2f} mm in una piastrina di {t:.2f} mm: usa viti più piccole o aumenta "
                    "lo spessore della piastrina")
             m.warnings.append(i18n.tr(tpl).format(s=screw, k=cs_k, t=plate_t))
-        elif head != "flat" and cs_k > CBORE_MAX_FRACTION * plate_t:
+        elif head != "flat" and cbore_too_deep(cs_k, plate_t, f_ghz):
             # the counterbore eats a large part of the plate (e.g. M4 Ø8 × 4.4 in 9.3 mm, Ivan 2026-12-03)
             from . import i18n
             csk_k = round((dk + 0.2 - clear) / 2 / math.tan(math.radians(ang / 2)), 1)
