@@ -53,6 +53,8 @@ FLANGES = {f.wg: f for f in [
     Flange("WR-8", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
     Flange("WR-6", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
     Flange("WR-5", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
+    Flange("WR-4", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
+    Flange("WR-3", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
 ]}
 
 # screws: major diameter, tap drill, clearance drill (normal fit)

@@ -117,6 +117,8 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
     cands = []
 
     def add(kind, why, warn=(), **kw):
+        if kind not in geometry.feeds_for(f_ghz):        # 241 GHz: only W2IMU and Skobelev for now (Ivan)
+            return
         try:
             geo = geometry.build(kind, f_ghz, fD=fD_feed, **kw) if kind not in geometry.RECT_KINDS else \
                 geometry.build_rect_kind(kind, f_ghz, fD_feed, kw.get("wg", "WR-90"))

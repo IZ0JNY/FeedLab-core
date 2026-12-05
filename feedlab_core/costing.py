@@ -39,9 +39,9 @@ LEARNING = 0.12              # unit time × quantity^-LEARNING (≈ 92 % learnin
 
 def tolerance_factor(tol_mm: float) -> float:
     """Tighter tolerances: slower finishing and more inspection. ±0.1 → 1.0, ±0.05 → 1.15, ±0.02 → 1.4,
-    ±0.01 → 1.8 (interpolated on log scale)."""
-    pts = [(0.1, 1.0), (0.05, 1.15), (0.02, 1.4), (0.01, 1.8)]
-    t = min(max(tol_mm, 0.01), 0.1)
+    ±0.01 → 1.8, ±0.005 → 2.4 (241 GHz; interpolated on log scale)."""
+    pts = [(0.1, 1.0), (0.05, 1.15), (0.02, 1.4), (0.01, 1.8), (0.005, 2.4)]
+    t = min(max(tol_mm, 0.005), 0.1)
     for (t0, f0), (t1, f1) in zip(pts, pts[1:]):
         if t1 <= t <= t0:
             u = math.log(t0 / t) / math.log(t0 / t1)

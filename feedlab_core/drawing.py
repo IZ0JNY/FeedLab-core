@@ -16,8 +16,9 @@ from .geometry import CHOKE_KINDS, CORRUGATED_KINDS, FEED_TYPES, FeedGeometry, s
 
 
 def tolerance_mm(f_ghz: float) -> float:
-    """OE2IGL guide: ±0.1 mm < 30 GHz, ±0.05 < 55 GHz, ±0.02 above (≈ λ/100-λ/200)."""
-    return 0.1 if f_ghz < 30 else 0.05 if f_ghz < 55 else 0.02 if f_ghz < 80 else 0.01
+    """OE2IGL guide: ±0.1 mm < 30 GHz, ±0.05 < 55 GHz, ±0.02 above (≈ λ/100-λ/200); 241 GHz (λ 1.24 mm):
+    ±0.005, the same λ/250 as ±0.01 at 122/134 GHz."""
+    return 0.1 if f_ghz < 30 else 0.05 if f_ghz < 55 else 0.02 if f_ghz < 80 else 0.01 if f_ghz < 200 else 0.005
 
 
 TOLERANCE = {"general": None}    # general machining tolerance set by the user (None = OE2IGL value for the band)

@@ -47,7 +47,7 @@ def _clean(o):
 def default_scenario(f_ghz: float) -> dict:
     """Receive scenario used when the Laboratory has not set one (same defaults as the Laboratory)."""
     return {"elev_deg": 30.0, "nf_db": 1.0 if f_ghz < 30 else 3.0 if f_ghz < 80 else 8.0, "line_loss_db": 0.1,
-            "rms_mm": 0.1, "zenith_db": 0.1 if f_ghz < 20 else 0.3 if f_ghz < 60 else 1.0}
+            "rms_mm": 0.1, "zenith_db": 0.1 if f_ghz < 20 else 0.3 if f_ghz < 60 else 1.0 if f_ghz < 200 else 2.0}
 
 
 def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
