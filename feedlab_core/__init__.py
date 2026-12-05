@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""FeedLab-core — the engine shared by the FeedLab programs (FeedLab, FeedLab mm, FeedLab LSCX).
+"""FeedLab-core — the engine shared by the FeedLab programs (FeedLab, FeedLab mm, FeedLab cm).
 
 Design and analysis of microwave dish feeds: geometry, mode matching, openEMS, mechanics (flanges, λ/4 plate,
 mounting, CNC), 3D, drawings, STEP/STL, reports, project files and the IT/EN interface texts. Each program sets
