@@ -13,6 +13,7 @@ REPO = "IZ0JNY/FeedLab"                # GitHub repository of the program
 F_MIN_GHZ = 10.0                       # frequency range the program offers
 F_MAX_GHZ = 260.0
 MANUALS = {"it": "FeedLab_Manuale_IT.pdf", "en": "FeedLab_User_Manual_EN.pdf"}
+TEXTS: list = []                       # the program's own (italiano, English) texts, added to i18n_catalog
 
 
 def configure(**values) -> None:
