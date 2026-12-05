@@ -1,6 +1,6 @@
 # FeedLab-core
 
-Motore comune dei programmi FeedLab di Ivan De Cesaris IZ0JNY: **mmFeedLab** (24, 47, 76, 122, 134 e 241 GHz) e
+Motore comune dei programmi FeedLab di Ivan De Cesaris IZ0JNY: **mm-FeedLab** (24, 47, 76, 122, 134 e 241 GHz) e
 **FeedLab cm** (1.3, 2.4, 3.4, 5.7 e 10 GHz).
 Una correzione fatta qui arriva a tutti i programmi: ognuno include questo repository come
 *git submodule* nella cartella `core/` e importa il pacchetto `feedlab_core`.
