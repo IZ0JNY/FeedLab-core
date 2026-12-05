@@ -1,7 +1,7 @@
 # FeedLab-core
 
 Motore comune dei programmi FeedLab di Ivan De Cesaris IZ0JNY: **FeedLab mm** (24 GHz e oltre) e
-**FeedLab cm** (bande L, S, C e X: da 23 a 3 cm).
+**FeedLab cm** (bande 23, 13, 9, 6 e 3 cm).
 Una correzione fatta qui arriva a tutti i programmi: ognuno include questo repository come
 *git submodule* nella cartella `core/` e importa il pacchetto `feedlab_core`.
 
