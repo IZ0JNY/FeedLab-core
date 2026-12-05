@@ -1,6 +1,6 @@
 """Matching plate and feed as ONE system, sized with openEMS (feedback 2026-12-05).
 
-The λ/4 plate of `feedlab.plate` matches the WR to a *perfect* circular guide: behind it a feed that reflects
+The λ/4 plate of `feedlab_core.plate` matches the WR to a *perfect* circular guide: behind it a feed that reflects
 (S11 −15…−25 dB) keeps its reflection, and the plate's own residual adds to it. Seen as one system, the plate can be
 re-sized so that its reflection cancels the feed's one at f0: total S11 far lower.
 

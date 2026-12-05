@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
 """Scripts to simulate the designed feed in other full-wave programs.
 
-* `openems_zip(geo, ...)`: the self-contained openEMS Python script of `feedlab.openems_sim` (geometry and
+* `openems_zip(geo, ...)`: the self-contained openEMS Python script of `feedlab_core.openems_sim` (geometry and
   settings embedded, no FeedLab needed) + feed.json + a short README. It writes results.json, which FeedLab
   reads back (tab Full-wave openEMS > Results).
 * `cst_macro(geo, ...)`: a CST Studio Suite VBA macro that builds the same model in the History List
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, openems_sim
+from . import openems_sim, product
 from .geometry import FeedGeometry
 from .waveguide import wavelength_mm
 
@@ -46,7 +46,7 @@ def _freqs(f0: float, band_pct: float, n_ff: int) -> tuple[float, float, list[fl
 
 
 def _title(geo) -> str:
-    return f"FeedLab {__version__} - {geo.kind} @ {geo.f_ghz:g} GHz"
+    return f"{product.NAME} {product.VERSION} - {geo.kind} @ {geo.f_ghz:g} GHz"
 
 
 # ------------------------------------------------------------------------------------------------ openEMS

@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import efficiency, noise, reflector
+from . import efficiency, noise, product, reflector
 from .patterns import Pattern, save_w1ghz_dat
 
 DEG = math.pi / 180.0
@@ -538,11 +538,11 @@ def html_report(r: DeepResult, a: dict, dish: DishSpec, path: str | Path) -> Pat
     warn = "".join(f"<li>{w}</li>" for w in a["warnings"]) or "<li>Nessuna anomalia rilevata.</li>"
     sph = a.get("sphere") or {}
     e = d0["eff"]
-    html = f"""<!doctype html><html lang="it"><head><meta charset="utf-8"><title>FeedLab deep analysis</title>
+    html = f"""<!doctype html><html lang="it"><head><meta charset="utf-8"><title>{product.NAME} deep analysis</title>
 <style>body{{font-family:Segoe UI,Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#222}}
 h1{{font-size:22px}}h2{{font-size:17px;margin-top:28px;border-bottom:1px solid #ddd}}table{{border-collapse:collapse;font-size:13px}}
 td,th{{border:1px solid #ccc;padding:4px 8px;text-align:right}}th{{background:#f3f3f3}}img{{max-width:100%}}.k{{text-align:left}}</style>
-</head><body><h1>FeedLab — deep analysis openEMS: {a['label']} @ {a['f0']:g} GHz</h1>
+</head><body><h1>{product.NAME} — deep analysis openEMS: {a['label']} @ {a['f0']:g} GHz</h1>
 <p>Parabola {dish.kind}, D {dish.D_mm:.0f} mm, f/D {dish.fD:.3f}; mesh {a.get('cells_per_lambda')} celle/λ,
 {(a['mesh'].get('cells') or 0) / 1e6:.2f} M celle; durata {(a['timing'].get('total_s') or 0) / 60:.1f} min.</p>
 <h2>Avvisi</h2><ul>{warn}</ul>
@@ -566,7 +566,7 @@ Spostamento nella banda: {f(a['pc_spread_mm'])} mm.</p>
 <tr><th class=k>HPBW parabola (E / H)</th><td>{f(d0['hpbw_E_deg'], 3)}° / {f(d0['hpbw_H_deg'], 3)}°</td>
 <th class=k>Primo lobo laterale</th><td>{f(d0['sidelobe_db'], 1)} dB</td></tr>
 <tr><th class=k>T sistema</th><td>{f(d0['t_sys'], 1)} K</td><th class=k>G/T</th><td>{f(d0['g_over_t_db'])} dB/K</td></tr></table>
-<p style="color:#777;font-size:12px">Generato da FeedLab. Simulazione FDTD openEMS; efficienza con il metodo
+<p style="color:#777;font-size:12px">Generato da {product.NAME}. Simulazione FDTD openEMS; efficienza con il metodo
 Kildal/W1GHZ sui tagli E/H (ipotesi BOR1).</p></body></html>"""
     from . import i18n
     html = i18n.tr(html).replace('<html lang="it">', f'<html lang="{i18n.get_lang()}">')

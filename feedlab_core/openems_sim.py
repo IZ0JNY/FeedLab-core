@@ -12,7 +12,7 @@ openEMS 'Conical Horn' tutorial (AddRotPoly + AddCircWaveGuidePort TE11 + NF2FF 
   * a coarse full-sphere far field at f0 (true directivity, radiated power, BOR check);
 
 and stores everything in `results.json` (format "feedlab-openems-results" v2), which
-`feedlab.deep_analysis` turns into the deep analysis (phase centre, efficiency vs f/D, G/T, ...).
+`feedlab_core.deep_analysis` turns into the deep analysis (phase centre, efficiency vs f/D, G/T, ...).
 The script writes `status.json` at every stage, so FeedLab can follow a run in the background,
 and on Windows it loads the openEMS DLLs from the installation folder by itself.
 
@@ -98,7 +98,7 @@ def geometry_payload(geo: FeedGeometry) -> dict:
 
 
 def plate_payload(p) -> dict:
-    """The λ/4 matching plate (feedlab.plate.MatchingPlate) and its WR guide, for the openEMS model of the whole
+    """The λ/4 matching plate (feedlab_core.plate.MatchingPlate) and its WR guide, for the openEMS model of the whole
     stack WR | plate | feed. In the model the WR broad wall runs along y, so TE10 is polarised along x like the
     feed's TE11 (same symmetry walls); the real orientation (V/H) only rotates the whole stack."""
     from .waveguide import RECT_WG
@@ -184,7 +184,7 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
 
 def config_of_script(src: str) -> tuple[str, str]:
     """(payload JSON, script with @@CONFIG_JSON@@ in its place) of a script written by make_deep_script: the
-    plate-and-feed optimisation (feedlab.plate_opt) re-runs the same model with other plate sizes."""
+    plate-and-feed optimisation (feedlab_core.plate_opt) re-runs the same model with other plate sizes."""
     a = src.index('CFG = json.loads(r"""') + len('CFG = json.loads(r"""')
     b = src.index('""")', a)
     return src[a:b], src[:a] + "@@CONFIG_JSON@@" + src[b:]
