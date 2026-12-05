@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""FeedLab-core — the engine shared by the FeedLab programs (FeedLab, FeedLab mm, FeedLab LSCX).
+"""FeedLab-core — the engine shared by the FeedLab programs (FeedLab, mm-FeedLab, FeedLab cm).
 
 Design and analysis of microwave dish feeds: geometry, mode matching, openEMS, mechanics (flanges, λ/4 plate,
 mounting, CNC), 3D, drawings, STEP/STL, reports, project files and the IT/EN interface texts. Each program sets
@@ -12,4 +12,4 @@ Kildal, Milligan, Baars. See docs/KNOWLEDGE_BASE.md.
 from . import product  # noqa: F401  (first: the program configures it before using the rest)
 from . import waveguide, reflector, patterns, efficiency, horns, cassegrain, noise  # noqa: F401
 
-__version__ = "1.0.0"                  # version of the core (the program has its own: product.VERSION)
+__version__ = "0.4"                    # version of the core (the program has its own: product.VERSION)

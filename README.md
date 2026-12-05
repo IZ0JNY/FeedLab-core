@@ -1,7 +1,7 @@
 # FeedLab-core
 
-Motore comune dei programmi FeedLab di Ivan De Cesaris IZ0JNY: **FeedLab mm** (24 GHz e oltre),
-**FeedLab LSCX** (bande basse e banda X) e, più avanti, FeedLab.
+Motore comune dei programmi FeedLab di Ivan De Cesaris IZ0JNY: **mm-FeedLab** (24, 47, 76, 122, 134 e 241 GHz) e
+**FeedLab cm** (1.3, 2.4, 3.4, 5.7 e 10 GHz).
 Una correzione fatta qui arriva a tutti i programmi: ognuno include questo repository come
 *git submodule* nella cartella `core/` e importa il pacchetto `feedlab_core`.
 
@@ -24,7 +24,7 @@ aggiornamenti, il pacchetto Windows/Linux, i manuali e la lista delle bande.
 
 ```python
 from feedlab_core import product
-product.configure(name="FeedLab mm", version="0.4.0", dirname="FeedLab mm",
+product.configure(name="mm-FeedLab", version="0.4", dirname="mm-FeedLab",
                   repo="IZ0JNY/FeedLab-mm", f_min_ghz=10.0, f_max_ghz=260.0)
 from feedlab_core import geometry, plate, openems_local   # ...
 ```

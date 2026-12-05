@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "feedlab-core"
-version = "1.0.0"
+version = "0.4"
 description = "Engine shared by the FeedLab programs: dish-feed design, mode matching, openEMS, mechanics, 3D, drawings"
 license = {text = "GPL-3.0-or-later"}
 authors = [{name = "Ivan De Cesaris IZ0JNY", email = "ivan@iz0jny.it"}]

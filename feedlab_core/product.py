@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""Identity of the program that uses FeedLab-core (FeedLab, FeedLab mm, FeedLab LSCX, ...).
+"""Identity of the program that uses FeedLab-core (FeedLab, mm-FeedLab, FeedLab cm, ...).
 
 The core never names a program itself: drawings, reports, exported scripts, the settings folder and the
 manuals read these values, which each program sets once at start-up with `configure()`, before the user
@@ -17,7 +17,7 @@ TEXTS: list = []                       # the program's own (italiano, English) t
 
 
 def configure(**values) -> None:
-    """Set the program's identity, e.g. configure(name="FeedLab mm", version="1.0.0", f_min_ghz=20)."""
+    """Set the program's identity, e.g. configure(name="mm-FeedLab", version="0.4")."""
     g = globals()
     for k, v in values.items():
         key = k.upper()
