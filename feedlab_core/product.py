@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""Identity of the program that uses FeedLab-core (FeedLab, FeedLab mm, FeedLab LSCX, ...).
+"""Identity of the program that uses FeedLab-core (FeedLab, FeedLab mm, FeedLab cm, ...).
 
 The core never names a program itself: drawings, reports, exported scripts, the settings folder and the
 manuals read these values, which each program sets once at start-up with `configure()`, before the user
