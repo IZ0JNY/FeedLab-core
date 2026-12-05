@@ -3,7 +3,8 @@
 The app is written in Italian; `tr()` translates any interface text into the current language:
 first by exact match of the whole string, otherwise by replacing every known Italian phrase inside it
 (longest first, on word boundaries), so that texts built with numbers (f-strings) are translated too.
-The catalogue is `feedlab_core.i18n_catalog.ENTRIES` (it, en).
+The catalogue is `feedlab_core.i18n_catalog.ENTRIES` (it, en), plus the program's own texts
+(`feedlab_core.product.TEXTS`, e.g. its name in titles).
 
 `wrap(streamlit)` returns a proxy of the streamlit module that translates labels, help texts, options
 (only how they are displayed: the returned values stay the Italian ones the code compares with), table
@@ -28,10 +29,11 @@ _tables: dict = {}
 
 
 def _build(lang: str):
+    from . import product
     from .i18n_catalog import ENTRIES
     m = {}
     exact = {}
-    for e in ENTRIES:
+    for e in list(ENTRIES) + list(product.TEXTS):        # the program's own texts win over the shared ones
         src, dst = e[0], _dst(e, lang)
         if len(src) <= 3:                 # short words: whole-text match only, never inside sentences
             exact[src] = dst
