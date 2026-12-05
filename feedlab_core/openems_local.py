@@ -720,6 +720,13 @@ def create_job(geo, cfg, label: str = "", study: str = "", project: dict | None 
     return jd
 
 
+def rf_params(params: dict) -> dict:
+    """The numeric quotes of a feed that shape its field: not the base/flange of the mounting (its outline and
+    thickness come from the sidebar and the assembly tab and do not touch the guide or the horn)."""
+    return {k: v for k, v in params.items() if isinstance(v, (int, float)) and not isinstance(v, bool)
+            and not k.startswith(("flange_", "base_"))}
+
+
 PLATE_OPT_RUNS = 7     # typical number of openEMS runs of a plate-and-feed job (at most 10)
 
 
@@ -744,8 +751,7 @@ def plate_opt_jobs(kind: str, f_ghz: float, params: dict, plate: dict) -> list[d
                             ("corner_r", "corner_r"))):
             continue
         jp = meta.get("params") or {}
-        if any(abs(float(jp.get(k, float("nan"))) - float(v)) > 1e-6 or k not in jp
-               for k, v in params.items() if isinstance(v, (int, float)) and not isinstance(v, bool)):
+        if any(k not in jp or abs(float(jp[k]) - float(v)) > 1e-6 for k, v in rf_params(params).items()):
             continue
         r = _po.result(jd)
         if r:
