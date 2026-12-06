@@ -28,6 +28,8 @@ import io
 import math
 from dataclasses import dataclass, field
 
+from . import product
+
 STD_NOSE = (0.4, 0.2, 0.1, 0.05, 0.02)      # mm, standard insert nose radii (micro tools down to 0.02)
 EPS = 1e-6
 
@@ -469,7 +471,7 @@ def feed_dxf(geo, title: str = "") -> bytes:
             msp.add_circle((cx + hh.x, hh.y), hh.dia / 2, dxfattribs={"layer": "HOLES"})
             if hh.cb_dia:
                 msp.add_circle((cx + hh.x, hh.y), hh.cb_dia / 2, dxfattribs={"layer": "HOLES"})
-    txt = (title or "FeedLab mm") + f"  -  {geo.f_ghz:g} GHz  -  mm  -  half section: x = axis Z, y = radius"
+    txt = (title or product.NAME) + f"  -  {geo.f_ghz:g} GHz  -  mm  -  half section: x = axis Z, y = radius"
     msp.add_text(_ascii(txt), height=max(0.5, lp.r_max / 20),
                  dxfattribs={"layer": "TEXT"}).set_placement((cx - cx_off, -lp.r_max - 3))
     return _dxf_bytes(doc)
@@ -526,7 +528,7 @@ def _plate_view(doc, msp, p, title):
             msp.add_circle((h.x, h.y), h.dia / 2, dxfattribs={"layer": lay})
             if h.kind in ("cbore", "csk") and h.cb_dia:
                 msp.add_circle((h.x, h.y), h.cb_dia / 2, dxfattribs={"layer": "COUNTERBORES"})
-    txt = (title or "FeedLab mm") + f"  -  {p.f_ghz:g} GHz  -  {p.wg}  -  mm  -  view from the waveguide side"
+    txt = (title or product.NAME) + f"  -  {p.f_ghz:g} GHz  -  {p.wg}  -  mm  -  view from the waveguide side"
     msp.add_text(_ascii(txt), height=max(0.5, p.outer / 30),
                  dxfattribs={"layer": "TEXT"}).set_placement((-p.outer / 2, -p.outer / 2 - 3))
 
@@ -859,7 +861,7 @@ def package(geo, p, material: str, f_ghz: float, feed_name: str, plate_name: str
         files[f"{plate_name}_mill.dxf"] = plate_dxf(p, title)
         files[f"{plate_name}_mill.nc"] = plate_gcode(p, material, title, mill_rpm).encode("ascii")
     sheet = advice_text(advice(geo, p, material, f_ghz),
-                        _L(f"FeedLab mm - lavorazione CNC - {title} {f_ghz:g} GHz",
-                           f"FeedLab mm - CNC machining - {title} {f_ghz:g} GHz"))
+                        _L(f"{product.NAME} - lavorazione CNC - {title} {f_ghz:g} GHz",
+                           f"{product.NAME} - CNC machining - {title} {f_ghz:g} GHz"))
     files[f"{feed_name}_cnc_{_L('consigli', 'advice')}.txt"] = sheet.encode("utf-8")
     return files
