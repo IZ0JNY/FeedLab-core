@@ -2534,4 +2534,6 @@ ENTRIES = [
     ("Il file STEP del feed importato non è più disponibile: importalo di nuovo.", "The STEP file of the imported feed is no longer available: import it again."),
     ("**Feed:** {name} a {f:g} GHz · apertura Ø{d:.2f} mm · lunghezza {l:.1f} mm — quote dal file STEP importato ({file}).",
      "**Feed:** {name} at {f:g} GHz · aperture Ø{d:.2f} mm · length {l:.1f} mm — dimensions from the imported STEP file ({file})."),
+    ("Fori fuori asse (viti, spine): {n}. Nel modello openEMS la base è piena: non cambiano il campo dentro il feed.",
+     "Off-axis holes (screws, pins): {n}. In the openEMS model the base is solid: they do not change the field inside the feed."),
 ]

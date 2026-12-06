@@ -105,6 +105,7 @@ def _axis(solids):
             else:
                 continue
             p, d = ax.Location(), ax.Direction()
+            cyl = t == GeomAbs_Cylinder
             p = np.array([p.X(), p.Y(), p.Z()]); d = np.array([d.X(), d.Y(), d.Z()])
             d = d / np.linalg.norm(d)
             w = f.Area()
@@ -113,13 +114,22 @@ def _axis(solids):
                     dp = p - g[0]
                     if np.linalg.norm(dp - np.dot(dp, g[1]) * g[1]) < 1e-4 * size:
                         g[2] += w
+                        g[3] = g[3] and cyl
                         break
             else:
-                groups.append([p, d, w])
+                groups.append([p, d, w, cyl])
     if not groups:
         raise StepImportError("Nel file non c'è nessuna superficie cilindrica o conica: non è un feed di "
                               "rivoluzione.")
-    p, d, _ = max(groups, key=lambda g: g[2])
+    p, d, _, _ = max(groups, key=lambda g: g[2])
+    # holes: cylinders parallel to the axis but off it (screw holes, dowel holes in the flange)
+    holes = 0
+    for q, e, _, cyl in groups:
+        if cyl and abs(abs(float(np.dot(e, d))) - 1.0) < 1e-6:
+            dq = q - p
+            if np.linalg.norm(dq - np.dot(dq, d) * d) > 1e-4 * size:
+                holes += 1
+    _axis.holes = holes
     # foot of the axis nearest the origin, direction with its largest component positive
     p = p - np.dot(p, d) * d
     if d[int(np.argmax(np.abs(d)))] < 0:
@@ -270,6 +280,8 @@ def _profile(polys, step: float):
         else:
             prof.append((z0, float(r0)))          # start, or a step at z0
             prof.append((z1, float(r1)))
+    # drop steps smaller than 1e-5 mm (rounding of the CAD file)
+    prof = [q for i, q in enumerate(prof) if i == 0 or abs(q[0] - prof[i - 1][0]) > 1e-7 or abs(q[1] - prof[i - 1][1]) > 1e-5]
     # merge points on one straight line
     out = []
     for q in prof:
@@ -309,6 +321,7 @@ def import_step(src, f_ghz: float, name: str = "", flip: bool | None = None) -> 
     lam = wavelength_mm(f_ghz)
     step = max(0.002, lam / 200)
     p, d = _axis(solids)
+    n_holes = getattr(_axis, "holes", 0)
     res = _analyse(solids, p, d, False, lam, step)
     auto_flip = False
     if flip is None:
@@ -328,6 +341,9 @@ def import_step(src, f_ghz: float, name: str = "", flip: bool | None = None) -> 
     if not res["outer_round"]:
         notes.append(("Parti esterne non di rivoluzione (flangia quadra, fori delle viti...): nel modello sono "
                       "sostituite dal profilo più frequente; non cambiano il campo dentro il feed.", {}))
+    if n_holes and res["outer_round"]:
+        notes.append(("Fori fuori asse (viti, spine): {n}. Nel modello openEMS la base è piena: non cambiano il "
+                      "campo dentro il feed.", {"n": n_holes}))
     if res["holes"]:
         notes.append(("Cavità chiuse nel metallo ignorate: {n}.", {"n": res["holes"]}))
     if flipped:
