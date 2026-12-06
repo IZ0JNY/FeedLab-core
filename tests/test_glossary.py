@@ -63,3 +63,12 @@ def test_markdown_chapter_and_figure_files(tmp_path):
         assert len(paths) == len(glossary_figures.FIGURES)
         for p in paths:
             assert f"img/{p.name}" in md or p.stem.split("_", 1)[1] not in md
+
+
+def test_program_groups_are_added_after_the_common_ones():
+    extra = [("own", {"it": "Mio", "en": "Mine"}, {"it": "Intro", "en": "Intro"},
+              [({"it": "Costola", "en": "Rib"}, {"it": "Testo", "en": "Text"}, None)])]
+    assert glossary.terms("en", extra=extra)[-1] == "Rib"
+    assert glossary.terms("it") == glossary.terms("it", extra=None)
+    md = glossary.markdown("it", extra=extra)
+    assert "### Mio" in md and "**Costola**" in md and md.index("### Mio") > md.index("### Le basi")

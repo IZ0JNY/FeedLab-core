@@ -10,6 +10,10 @@ a newcomer and stays rigorous. It names no program and no feed is judged better 
     glossary.markdown("en", img_dir="img")    # the same text as a manual chapter (figures as files)
     glossary.write_figures("docs/manual/img/en", "en")   # the SVG figures for that chapter
 
+A program can add its own groups after the common ones (same shape as GROUPS), e.g. cm-FeedLab with the septum
+feed and the home-built mesh dish: `glossary.render(st, extra=MY_GROUPS)`, `glossary.markdown("it", extra=...)`.
+Their figure keys, if any, must be in glossary_figures.FIGURES; use None for no figure.
+
 The two languages are written out in full (not built by `i18n.tr`): the English never depends on phrase
 substitution. `render` picks the interface language from `i18n.get_lang()`.
 """
@@ -397,19 +401,24 @@ def figure_html(key: str, lang: str | None = None, max_width: int = 520) -> str:
             f"margin:4px 0 12px 0' alt='{key}'/>")
 
 
-def terms(lang: str | None = None) -> list[str]:
+def groups(extra=None) -> list:
+    """The common groups followed by the program's own ones (`extra`, same shape as GROUPS)."""
+    return list(GROUPS) + list(extra or [])
+
+
+def terms(lang: str | None = None, extra=None) -> list[str]:
     """Every term of the glossary, in order (handy for tests and indexes)."""
     lg = _lang(lang)
-    return [t[lg] for _, _, _, items in GROUPS for t, _, _ in items]
+    return [t[lg] for _, _, _, items in groups(extra) for t, _, _ in items]
 
 
-def markdown(lang: str | None = None, img_dir: str | None = None, level: int = 2) -> str:
+def markdown(lang: str | None = None, img_dir: str | None = None, level: int = 2, extra=None) -> str:
     """The whole glossary as Markdown: a manual chapter. With img_dir the figures are linked as
     <img_dir>/glossario_<key>.svg (written by write_figures); without it they are inlined as data URIs."""
     lg = _lang(lang)
     h = "#" * level
     out = [f"{h} {CHAPTER[lg]}", "", INTRO[lg], ""]
-    for _, title, intro, items in GROUPS:
+    for _, title, intro, items in groups(extra):
         out += [f"{h}# {title[lg]}", "", f"*{intro[lg]}*", ""]
         for term, body, fig in items:
             out += [f"**{term[lg]}**", "", body[lg], ""]
@@ -437,14 +446,15 @@ def _raw(st):
     return getattr(st, "_o", st)
 
 
-def render(st, expanded: bool = False, lang: str | None = None) -> None:
+def render(st, expanded: bool = False, lang: str | None = None, extra=None) -> None:
     """The glossary in an expander, one tab per group, figures next to the entries they explain."""
     lg = _lang(lang)
     s = _raw(st)
     with s.expander(TITLE[lg], expanded=expanded):
         s.caption(INTRO[lg])
-        tabs = s.tabs([g[1][lg] for g in GROUPS])
-        for tab, (_, _, intro, items) in zip(tabs, GROUPS):
+        gs = groups(extra)
+        tabs = s.tabs([g[1][lg] for g in gs])
+        for tab, (_, _, intro, items) in zip(tabs, gs):
             with tab:
                 s.caption(intro[lg])
                 for term, body, fig in items:
