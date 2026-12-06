@@ -47,12 +47,12 @@ def _clean(o):
 def default_scenario(f_ghz: float) -> dict:
     """Receive scenario used when the Laboratory has not set one (same defaults as the Laboratory)."""
     return {"elev_deg": 30.0, "nf_db": 1.0 if f_ghz < 30 else 3.0 if f_ghz < 80 else 8.0, "line_loss_db": 0.1,
-            "rms_mm": 0.1, "zenith_db": 0.1 if f_ghz < 20 else 0.3 if f_ghz < 60 else 1.0}
+            "rms_mm": 0.1, "zenith_db": 0.1 if f_ghz < 20 else 0.3 if f_ghz < 60 else 1.0 if f_ghz < 200 else 2.0}
 
 
 def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     """Project dictionary from the app state S and the current feed geometry."""
-    from . import __version__, explore, geometry, i18n, modematch, noise
+    from . import explore, geometry, i18n, modematch, noise, product
     f = float(S["f_ghz"])
     d = S["dish"]
     kind = S["feed_kind"]
@@ -60,7 +60,7 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     sc = explore.Scenario(d.kind, d.D_mm, d.fD, max(sc_d["elev_deg"], 1), noise.receiver_temp(sc_d["nf_db"]),
                           sc_d["zenith_db"], 290.0, sc_d["rms_mm"], sc_d["line_loss_db"], material=S["material"])
     over = dict((S.get("overrides") or {}).get(kind, {}))
-    out = {"format": FORMAT, "schema": SCHEMA, "app_version": __version__,
+    out = {"format": FORMAT, "schema": SCHEMA, "app_version": product.VERSION, "app": product.NAME,
            "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "inputs": {**{k: S.get(k) for k in INPUT_KEYS}, "overrides": over,
                       "dish": {"kind": d.kind, "D_mm": d.D_mm, "fD": d.fD, "f_mm": d.f_mm, "note": d.note},

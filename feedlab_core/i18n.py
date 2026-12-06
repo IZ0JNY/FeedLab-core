@@ -3,7 +3,8 @@
 The app is written in Italian; `tr()` translates any interface text into the current language:
 first by exact match of the whole string, otherwise by replacing every known Italian phrase inside it
 (longest first, on word boundaries), so that texts built with numbers (f-strings) are translated too.
-The catalogue is `feedlab.i18n_catalog.ENTRIES` (it, en).
+The catalogue is `feedlab_core.i18n_catalog.ENTRIES` (it, en), plus the program's own texts
+(`feedlab_core.product.TEXTS`, e.g. its name in titles).
 
 `wrap(streamlit)` returns a proxy of the streamlit module that translates labels, help texts, options
 (only how they are displayed: the returned values stay the Italian ones the code compares with), table
@@ -28,10 +29,11 @@ _tables: dict = {}
 
 
 def _build(lang: str):
+    from . import product
     from .i18n_catalog import ENTRIES
     m = {}
     exact = {}
-    for e in ENTRIES:
+    for e in list(ENTRIES) + list(product.TEXTS):        # the program's own texts win over the shared ones
         src, dst = e[0], _dst(e, lang)
         if len(src) <= 3:                 # short words: whole-text match only, never inside sentences
             exact[src] = dst
@@ -114,7 +116,8 @@ def default_lang() -> str:
     if os.name == "nt":
         try:
             import winreg
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\FeedLab") as k:
+            from . import product
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Software\\" + product.DIRNAME) as k:
                 v = winreg.QueryValueEx(k, "Language")[0]
                 if INNO_LANG.get(v, v) in LANGS:
                     return INNO_LANG.get(v, v)
@@ -261,5 +264,10 @@ def wrap(st_module):
     return Proxy(st_module)
 
 
-# user manual PDF per language (docs/manual); a missing file falls back to English
-MANUALS = {"it": "FeedLab_Manuale_IT.pdf", "en": "FeedLab_User_Manual_EN.pdf"}
+# user manual PDF per language (docs/manual); a missing file falls back to English. Each program names its own
+# manuals (feedlab_core.product.MANUALS), read at call time.
+def __getattr__(name):
+    if name == "MANUALS":
+        from . import product
+        return product.MANUALS
+    raise AttributeError(name)

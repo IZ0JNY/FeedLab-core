@@ -9,8 +9,8 @@ Everything here is optional: FeedLab works without openEMS. This module lets the
     does not stop a simulation; on reopening, the jobs and their progress are found again.
 
 Command line (used by the Windows installer and handy for debugging):
-    python -m feedlab.openems_local status
-    python -m feedlab.openems_local install [--target DIR] [--zip FILE] [--status FILE] [--no-test]
+    python -m feedlab_core.openems_local status
+    python -m feedlab_core.openems_local install [--target DIR] [--zip FILE] [--status FILE] [--no-test]
 """
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import product
+
 IS_WIN = os.name == "nt"
 RELEASES_API = "https://api.github.com/repos/thliebig/openEMS-Project/releases"
 RELEASES_PAGE = "https://github.com/thliebig/openEMS-Project/releases"
@@ -39,7 +41,7 @@ DETACHED = 0x00000008 | 0x00000200 if IS_WIN else 0   # DETACHED_PROCESS | CREAT
 # ------------------------------------------------------------------ settings & folders
 def config_dir() -> Path:
     base = os.environ.get("APPDATA") if IS_WIN else os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
-    p = Path(os.environ.get("FEEDLAB_CONFIG", Path(base or Path.home()) / "FeedLab"))
+    p = Path(os.environ.get("FEEDLAB_CONFIG", Path(base or Path.home()) / product.DIRNAME))
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -64,7 +66,7 @@ def work_dir() -> Path:
     if s.get("work_dir"):
         p = Path(s["work_dir"])
     else:
-        home = Path(os.environ.get("FEEDLAB_HOME", Path.home() / "Documents" / "FeedLab"))
+        home = Path(os.environ.get("FEEDLAB_HOME", Path.home() / "Documents" / product.DIRNAME))
         p = home / "openEMS"
     p.mkdir(parents=True, exist_ok=True)
     return p
@@ -617,7 +619,7 @@ def start_guided_install(target: str | Path | None = None, zip_path: str | None 
     if status.exists():
         status.unlink()
     py = own_python() or sys.executable
-    cmd = [py, "-m", "feedlab.openems_local", "install", "--status", str(status)]
+    cmd = [py, "-m", "feedlab_core.openems_local", "install", "--status", str(status)]
     if target:
         cmd += ["--target", str(target)]
     if zip_path:
@@ -941,7 +943,7 @@ def summary() -> dict:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="feedlab.openems_local")
+    ap = argparse.ArgumentParser(prog="feedlab_core.openems_local")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     i = sub.add_parser("install")

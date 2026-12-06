@@ -12,12 +12,14 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.patches import Polygon, Rectangle
 
+from . import product
 from .geometry import CHOKE_KINDS, CORRUGATED_KINDS, FEED_TYPES, FeedGeometry, short_title, RectHornGeometry, wall_features
 
 
 def tolerance_mm(f_ghz: float) -> float:
-    """OE2IGL guide: ±0.1 mm < 30 GHz, ±0.05 < 55 GHz, ±0.02 above (≈ λ/100-λ/200)."""
-    return 0.1 if f_ghz < 30 else 0.05 if f_ghz < 55 else 0.02 if f_ghz < 80 else 0.01
+    """OE2IGL guide: ±0.1 mm < 30 GHz, ±0.05 < 55 GHz, ±0.02 above (≈ λ/100-λ/200); 241 GHz (λ 1.24 mm):
+    ±0.005, the same λ/250 as ±0.01 at 122/134 GHz."""
+    return 0.1 if f_ghz < 30 else 0.05 if f_ghz < 55 else 0.02 if f_ghz < 80 else 0.01 if f_ghz < 200 else 0.005
 
 
 TOLERANCE = {"general": None}    # general machining tolerance set by the user (None = OE2IGL value for the band)
@@ -116,7 +118,7 @@ def _title_block(fig, geo, title, material, sheet):
             ("Materiale", material), ("Tolleranze generali", f"±{general_tolerance(geo.f_ghz):g} mm  (Ø interni: precisione λ/100)"),
             ("Tolleranze fori", HOLE_TOLERANCES),
             ("Quote", "mm  —  z = 0 faccia flangia d'ingresso"),
-            ("Data / Foglio", f"{_dt.date.today().isoformat()}  —  {sheet}"), ("Generato da", "FeedLab")]
+            ("Data / Foglio", f"{_dt.date.today().isoformat()}  —  {sheet}"), ("Generato da", product.NAME)]
     # translate whole texts first, then wrap (a wrapped line would no longer match the translation)
     cells = [(i18n.tr(k), textwrap.wrap(i18n.tr(str(v)), 52) or [""]) for k, v in rows]
     n_lines = sum(len(v) for _, v in cells)
@@ -308,7 +310,7 @@ def drawing_pdf(geo, path: str | Path, material: str = "Ottone CuZn39Pb3 / Al 60
                 u = c.get("unit", "mm")
                 rows.append(f"{c['label']:<22.22s}{c['nominal']:>10.3f} {u:<2s}{'±' + format(c['tol_ok'], 'g'):>10s} {u:<2s}"
                             f"{100 * c['share']:>8.0f}%")
-            axt.text(0, 1, "TOLLERANZE PER QUOTA (analisi Monte Carlo FeedLab)\n" + "\n".join(rows),
+            axt.text(0, 1, "TOLLERANZE PER QUOTA (analisi Monte Carlo " + product.NAME + ")\n" + "\n".join(rows),
                      va="top", family="monospace", fontsize=6.5)
         _title_block(fig, geo, title, material, f"{i_view + 1}/{n_sheets}")
         i18n.translate_figure_mpl(fig)

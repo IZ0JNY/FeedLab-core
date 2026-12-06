@@ -92,7 +92,7 @@ def design_plate(f_ghz: float, wg: str, circ_diam_mm: float, polarization: str =
                  outer_r: float = 0.0, plate_hole_dia: float | None = None, plate_cb_dia: float | None = None,
                  plate_cb_depth: float | None = None, guide_screw: str | None = None) -> MatchingPlate:
     """holes: None (plain plate) or "metric" / "imperial": drill the standard flange pattern of `wg`
-    (feedlab.flanges.mount: same 4 holes in plate and feed base, optional plate→feed screws, optional pins)."""
+    (feedlab_core.flanges.mount: same 4 holes in plate and feed base, optional plate→feed screws, optional pins)."""
     w = RECT_WG[wg]
     k = 2 * math.pi * f_ghz * 1e9 / C0                    # 1/m
     kc_r = math.pi / (w.a_mm * 1e-3)

@@ -49,7 +49,7 @@ def dish_from_offset_tv(long_axis: float, short_axis: float, depth: float) -> Di
 
 
 def dish_from_catalog(dm) -> Dish:
-    """Dish from a catalogue entry (feedlab.dishes.DishModel) using the required illumination angle."""
+    """Dish from a catalogue entry (feedlab_core.dishes.DishModel) using the required illumination angle."""
     f, src = dm.focal()
     note = f"{dm.maker} {dm.model}: focale {f:.0f} mm ({src})" if f else f"{dm.maker} {dm.model}: focale ignota"
     if dm.offset_deg:
@@ -112,11 +112,13 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
     fD = dish.fD
     # G/T priority -> design the feed for a slightly larger f/D (under-illuminate, W1GHZ 2014/2024)
     # RX (minimum noise) -> under-illuminate a bit more: lower spillover towards the warm ground
-    # fd_factor: the user's illumination (edge taper in dB → design f/D, feedlab.illumination)
+    # fd_factor: the user's illumination (edge taper in dB → design f/D, feedlab_core.illumination)
     fD_feed = fD * (fd_factor or {"gt": 1.08, "rx": 1.12}.get(priority, 1.0))
     cands = []
 
     def add(kind, why, warn=(), **kw):
+        if kind not in geometry.feeds_for(f_ghz):        # 241 GHz: only W2IMU and Skobelev for now (Ivan)
+            return
         try:
             geo = geometry.build(kind, f_ghz, fD=fD_feed, **kw) if kind not in geometry.RECT_KINDS else \
                 geometry.build_rect_kind(kind, f_ghz, fD_feed, kw.get("wg", "WR-90"))
