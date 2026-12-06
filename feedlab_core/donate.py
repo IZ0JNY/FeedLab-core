@@ -10,15 +10,11 @@ request for a contribution: no donor names, no SPONSORS.md link. The program's n
 The programs only call `render_box(st, key)` from their Credits; `tools/release_notes_donate.py` can use
 `buttons_html()`. This module imports only the standard library (the release tool loads it directly).
 
-PayPal account: FEEDLAB_PAYPAL environment variable, then `ACCOUNT` (set by the program with `set_account()`,
-e.g. read from its paypal.txt written by the release build), then feedlab_core/paypal.txt. No account = no box.
+Donations go to Ivan's PayPal.me page, PAYPAL_ME (Ivan, 2026-12-06): nothing to set, the box always shows.
 """
 from __future__ import annotations
 
 import html
-import os
-from pathlib import Path
-from urllib.parse import urlencode
 
 # (Italian label, English label, colour, amount in EUR — shown on the buttons; None = free amount)
 TIERS = [("Alluminio", "Aluminium", "#8a949c", 5),
@@ -41,7 +37,8 @@ FREE_LEVEL_EN = "Any amount"
 TIERS_IT = "Scegli il livello, poi premi il pulsante:"
 TIERS_EN = "Choose a level, then press the button:"
 
-ACCOUNT = ""          # set by the program with set_account()
+# donations go to Ivan's PayPal.me page (Ivan, 2026-12-06); a level adds its amount, e.g. .../IZ0JNY/5EUR
+PAYPAL_ME = "https://paypal.me/IZ0JNY"
 
 
 def program_name(name: str | None = None) -> str:
@@ -62,27 +59,17 @@ def text(lang: str = "it", name: str | None = None) -> str:
     return (TEXT_EN if lang == "en" else TEXT_IT).format(name=program_name(name))
 
 
-def set_account(acc: str) -> None:
-    global ACCOUNT
-    ACCOUNT = (acc or "").strip()
-
-
 def account() -> str:
-    acc = os.environ.get("FEEDLAB_PAYPAL", "").strip() or ACCOUNT
-    if not acc:
-        try:
-            acc = Path(__file__).with_name("paypal.txt").read_text(encoding="utf-8").strip()
-        except OSError:
-            acc = ""
-    return acc
+    """Where the donations go: always PAYPAL_ME."""
+    return PAYPAL_ME
 
 
 def url(amount: int | None, acc: str | None = None, name: str | None = None) -> str:
-    acc = account() if acc is None else acc
-    if not acc:
-        return ""
-    q = {"business": acc, "amount": amount, "currency_code": "EUR", "item_name": program_name(name)}
-    return "https://www.paypal.com/donate/?" + urlencode({k: v for k, v in q.items() if v is not None})
+    """PayPal.me link of a level: amount in EUR, or the bare page for the free amount (Platinum)."""
+    base = (acc or PAYPAL_ME).rstrip("/")
+    if not base.startswith("https://"):
+        base = PAYPAL_ME
+    return f"{base}/{amount}EUR" if amount else base
 
 
 def tier_label(it: str, en: str, amount: int | None, lang: str = "it") -> str:
@@ -155,9 +142,7 @@ BOX_CSS = """<style>
 
 def render_box(st, key: str = "donate_box", lang: str | None = None, name: str | None = None) -> bool:
     """Draw the donation box in a Streamlit page (Credits tab or dialog: give each its own key).
-    Returns False, drawing nothing, without a PayPal account."""
-    if not account():
-        return False
+    Always True: the PayPal.me page needs no account to set."""
     if lang is None:
         try:
             from . import i18n

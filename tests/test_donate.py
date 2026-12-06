@@ -10,9 +10,9 @@ def test_tiers_and_url():
     assert [(it, en, a) for it, en, _c, a in donate.TIERS] == [
         ("Alluminio", "Aluminium", 5), ("Ottone", "Brass", 10), ("Rame", "Copper", 20),
         ("Argento", "Silver", 50), ("Oro", "Gold", 100), ("Platino", "Platinum", None)]
-    q = parse_qs(urlparse(donate.url(20, ACC, name="mm-FeedLab")).query)
-    assert q == {"business": [ACC], "amount": ["20"], "currency_code": ["EUR"], "item_name": ["mm-FeedLab"]}
-    assert "amount" not in donate.url(None, ACC)
+    assert donate.account() == "https://paypal.me/IZ0JNY"
+    assert donate.url(20) == "https://paypal.me/IZ0JNY/20EUR" and donate.url(None) == "https://paypal.me/IZ0JNY"
+    assert donate.url(5, ACC) == "https://paypal.me/IZ0JNY/5EUR"      # an old e-mail account is ignored
 
 
 def test_texts_follow_program_name():
@@ -22,21 +22,6 @@ def test_texts_follow_program_name():
         assert it.startswith(f"{name} è il frutto di centinaia di ore") and it.endswith(f"{name} te ne sarà grato!")
         assert en.startswith(f"{name} is the result of hundreds") and en.endswith(f"{name} will be grateful!")
         assert "sponsor" not in (it + en).lower()        # no donors, no SPONSORS.md (Ivan, 1.1)
-
-
-def test_no_account_no_box(monkeypatch):
-    monkeypatch.delenv("FEEDLAB_PAYPAL", raising=False)
-    monkeypatch.setattr(donate, "ACCOUNT", "")
-    monkeypatch.setattr(donate, "account", lambda: "")
-    assert donate.url(5) == "" and donate.buttons_html() == ""
-    assert donate.render_box(object()) is False
-
-
-def test_set_account(monkeypatch):
-    monkeypatch.delenv("FEEDLAB_PAYPAL", raising=False)
-    monkeypatch.setattr(donate, "ACCOUNT", "")
-    donate.set_account(" " + ACC + " ")
-    assert donate.account() == ACC
 
 
 def test_levels_and_buttons():
