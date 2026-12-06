@@ -459,7 +459,9 @@ def build(sim_path):
                      priority=10)
         cut.AddBox([-0.5 * WB, -0.5 * WA, z_back], [0.5 * WB, 0.5 * WA, -T_PL], priority=20)
         z_w = -T_PL
-        for q in SECS:                                      # windows from the WR side (window 0) to the feed side
+        z_end = -(T_PL - T_AP)                              # the last window ends exactly here: a sum of thicknesses
+        for k_w, q in enumerate(SECS):                      # rounded 1e-16 short left a metal sheet across the mouth
+            # windows from the WR side (window 0) to the feed side
             hx, hy = 0.5 * float(q["b"]), 0.5 * float(q["a"])
             rc = min(float(q.get("corner_r") or 0.0), 0.99 * hx, 0.99 * hy)
             pts = []                                        # rounded rectangle, 9 points per corner arc
@@ -467,9 +469,9 @@ def build(sim_path):
                 for k in range(9 if rc > 0 else 1):
                     ang = np.radians(a0 + 90.0 * k / 8)
                     pts.append((sx * (hx - rc) + rc * np.cos(ang), sy * (hy - rc) + rc * np.sin(ang)))
-            cut.AddLinPoly(points=np.array(pts).T, norm_dir="z", elevation=z_w, length=float(q["thickness"]),
-                           priority=20)
-            z_w += float(q["thickness"])
+            t_w = (z_end - z_w) if k_w == len(SECS) - 1 else float(q["thickness"])
+            cut.AddLinPoly(points=np.array(pts).T, norm_dir="z", elevation=z_w, length=t_w, priority=20)
+            z_w += t_w
         if T_PL - T_AP > 1e-6:
             cut.AddCylinder([0, 0, -(T_PL - T_AP)], [0, 0, 0], 0.5 * float(PL["circ_diam"]), priority=20)
     else:
