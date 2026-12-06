@@ -137,7 +137,31 @@ GROUPS = [
            "en": "The power radiated in each direction, normalised to the maximum (0 dB on the axis). **θ** is the "
                  "angle from the feed axis. The **polar** chart shows it as a shape around the feed; the "
                  "**Cartesian** one plots the same data in dB against θ, easier to read at low levels. The **3D "
-                 "pattern** is the same diagram in every direction; the *dynamic range* is the lowest level drawn."}, None),
+                 "pattern** is the same diagram in every direction; the *dynamic range* is the lowest level drawn."}, "pattern3d"),
+         ({"it": "Lobo principale, lobi secondari, lobo posteriore e spillover",
+           "en": "Main lobe, sidelobes, back lobe and spillover"},
+          {"it": "Il **lobo principale** è il fascio centrale, quello che deve illuminare la parabola; la sua larghezza "
+                 "si misura tra i due punti a −3 dB (metà potenza) o a −10 dB. Ai lati, separati da **zeri** "
+                 "(direzioni in cui il campo si annulla), ci sono i **lobi secondari** (o laterali): potenza "
+                 "irradiata in direzioni non volute, indicata in dB sotto il massimo. Dietro il feed c'è il **lobo "
+                 "posteriore**, dovuto alla diffrazione sul bordo della bocca; il **rapporto avanti/indietro** è la "
+                 "differenza in dB tra lobo principale e lobo posteriore.\n\n"
+                 "Tutta la potenza che esce dal cono che va dal feed al bordo della parabola (oltre l'angolo ψ₀) è "
+                 "**spillover**: la coda del lobo principale fuori dal bordo, i lobi secondari che cadono fuori e il "
+                 "lobo posteriore. Non arriva alla parabola e in ricezione fa entrare il rumore del terreno caldo.\n\n"
+                 "Le figure usano il raggio in dB (centro = −35 dB, bordo = 0 dB), come i grafici del programma: in "
+                 "scala lineare un lobo a −20 dB, cioè l'1 % della potenza, sarebbe quasi invisibile.",
+           "en": "The **main lobe** is the central beam, the one that must illuminate the dish; its width is measured "
+                 "between the two −3 dB (half power) or −10 dB points. On the sides, separated by **nulls** "
+                 "(directions where the field cancels out), are the **sidelobes**: power radiated in unwanted "
+                 "directions, given in dB below the maximum. Behind the feed is the **back lobe**, caused by "
+                 "diffraction at the edge of the mouth; the **front-to-back ratio** is the difference in dB between "
+                 "the main lobe and the back lobe.\n\n"
+                 "All the power leaving the cone that goes from the feed to the dish rim (beyond the angle ψ₀) is "
+                 "**spillover**: the tail of the main lobe outside the rim, the sidelobes that fall outside and the "
+                 "back lobe. It does not reach the dish and on receive lets in the noise of the warm ground.\n\n"
+                 "The figures use the radius in dB (centre = −35 dB, edge = 0 dB), like the charts in the program: on "
+                 "a linear scale a lobe at −20 dB, i.e. 1 % of the power, would be almost invisible."}, "pattern2d"),
          ({"it": "Piani E e H", "en": "E- and H-planes"},
           {"it": "Due tagli del lobo: il **piano E** contiene il campo elettrico, il **piano H** è perpendicolare. "
                  "Se le due curve coincidono il lobo è simmetrico (a parità di tutto il resto, meno perdite di "
@@ -148,12 +172,12 @@ GROUPS = [
          ({"it": "Fase e centro di fase", "en": "Phase and phase centre"},
           {"it": "Lontano dal feed i fronti d'onda sono sfere: il loro centro è il **centro di fase**, il punto da "
                  "cui l'onda «sembra» partire. È quel punto, non la bocca, che va messo nel **fuoco** della parabola. "
-                 "Il valore indica di quanti mm sta davanti all'apertura (+) o dentro la tromba (−). FeedLab lo "
+                 "Il valore indica di quanti mm sta davanti all'apertura (+) o dentro la tromba (−). Il programma lo "
                  "sceglie come il punto che dà l'efficienza più alta sulla tua parabola. La curva **fase E** mostra "
                  "come varia la fase con θ: piatta = fronte sferico centrato lì.",
            "en": "Far from the feed the wavefronts are spheres: their centre is the **phase centre**, the point the "
                  "wave “seems” to start from. That point, not the mouth, goes in the **focus** of the dish. The value "
-                 "tells how many mm it is in front of the aperture (+) or inside the horn (−). FeedLab chooses it as "
+                 "tells how many mm it is in front of the aperture (+) or inside the horn (−). The program chooses it as "
                  "the point that gives the highest efficiency on your dish. The **E phase** curve shows how the phase "
                  "changes with θ: flat = a spherical front centred there."}, "phase_center"),
          ({"it": "Cross-polarizzazione (cross-pol)", "en": "Cross-polarisation (cross-pol)"},
@@ -363,7 +387,7 @@ def _lang(lang: str | None) -> str:
 
 
 def figure_svg(key: str, lang: str | None = None) -> str:
-    """One explanatory figure as an SVG string ('s11', 'fd', 'taper', 'efficiency', 'phase_center', 'beam', 'planes', 'gt')."""
+    """One explanatory figure as an SVG string (a key of glossary_figures.FIGURES, e.g. 's11', 'fd', 'pattern2d')."""
     return glossary_figures.FIGURES[key](_lang(lang))
 
 

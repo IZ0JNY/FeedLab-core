@@ -328,7 +328,167 @@ def fig_gt(lang: str) -> str:
     return _svg(500, 225, b)
 
 
+# ------------------------------------------------------------------ radiation pattern with lobes (2D and 3D)
+_KA = 6.0          # k·a of the illustrative horn: main lobe, sidelobes and a back lobe, like a real feed
+_RIM = 26.0        # dish rim seen from the feed (°), about f/D 1.1: the sidelobes fall outside the dish
+_FLOOR = 35.0      # dB shown
+
+
+def _lobe_db(theta_deg):
+    """Illustrative feed pattern (dB): uniform circular aperture k·a = 6 with an obliquity factor, plus a
+    back lobe at −24 dB (diffraction at the mouth edge)."""
+    t = np.radians(np.abs(np.asarray(theta_deg, float)))
+    from scipy.special import j1
+    u = _KA * np.sin(np.minimum(t, math.pi / 2))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        f = np.where(u < 1e-6, 1.0, 2 * j1(u) / u)
+    f = np.abs(f) * (1 + np.cos(np.minimum(t, math.pi / 2))) / 2
+    front = 20 * np.log10(np.maximum(f, 1e-6))
+    back = -24 + 10 * np.log10(np.maximum(np.cos(math.pi - t), 1e-6) ** 2 + 1e-6)
+    db = np.where(t <= math.pi / 2, front, -60)
+    db = np.maximum(db, np.where(t > math.pi / 2, back, -60))
+    return np.maximum(db, -_FLOOR)
+
+
+def _pattern_labels(lang):
+    return {"it": dict(main="lobo principale", side="lobi secondari", back="lobo posteriore",
+                       spill="spillover", dish="parabola", rim="bordo parabola", hp="−3 dB", feed="feed",
+                       nulls="zeri", scale="scala in dB: centro = −35 dB, bordo = 0 dB",
+                       title2="diagramma polare (taglio 2D)", title3="diagramma 3D"),
+            "en": dict(main="main lobe", side="sidelobes", back="back lobe",
+                       spill="spillover", dish="dish", rim="dish rim", hp="−3 dB", feed="feed",
+                       nulls="nulls", scale="dB scale: centre = −35 dB, edge = 0 dB",
+                       title2="polar diagram (2D cut)", title3="3D diagram")}[lang]
+
+
+def fig_pattern2d(lang: str) -> str:
+    """Polar cut of a feed pattern (dB radius) with the dish rim: main lobe, sidelobes, back lobe and the
+    spillover (everything outside the rim lines)."""
+    L = _pattern_labels(lang)
+    cx, cy, R = 200, 178, 128
+    rad = lambda db: R * (db + _FLOOR) / _FLOOR
+    P = lambda th, r: (cx + r * math.sin(math.radians(th)), cy - r * math.cos(math.radians(th)))
+    b = _t(20, 22, L["title2"], 12, GREY, italic=True)
+    # spillover sectors (outside the rim) shaded
+    for sgn in (1, -1):
+        pts = [P(sgn * a, R) for a in np.linspace(_RIM, 180, 60)] + [(cx, cy)]
+        b += f"<polygon points='{' '.join(f'{x:.1f},{y:.1f}' for x, y in pts)}' fill='{RED}' opacity='0.07'/>"
+    for db in (0, -10, -20, -30):
+        b += f"<circle cx='{cx}' cy='{cy}' r='{rad(db):.1f}' fill='none' stroke='{LIGHT}'/>"
+        if db > -30:
+            b += _t(cx - rad(db) * 0.707 - 4, cy + rad(db) * 0.707 + 4, str(db).replace("-", "−"), 9, GREY, "end")
+    for a in range(0, 360, 30):
+        x, y = P(a, R)
+        b += f"<line x1='{cx}' y1='{cy}' x2='{x:.1f}' y2='{y:.1f}' stroke='{LIGHT}'/>"
+    # rim lines
+    for sgn in (1, -1):
+        x, y = P(sgn * _RIM, R + 12)
+        b += f"<line x1='{cx}' y1='{cy}' x2='{x:.1f}' y2='{y:.1f}' stroke='{GOLD}' stroke-width='2.5'/>"
+    # dish arc above
+    arc = [P(a, R + 14) for a in np.linspace(-_RIM, _RIM, 30)]
+    b += _poly(arc, NAVY, 5)
+    xd, yd = P(_RIM, R + 14)
+    b += _t(xd + 8, yd - 4, L["dish"], 12, NAVY, "start", "bold")
+    # pattern, coloured by region
+    th = np.linspace(-180, 180, 1441)
+    db = _lobe_db(th)
+    first_null = math.degrees(math.asin(3.8317 / _KA))
+    def seg(mask, color, w):
+        out, cur = "", []
+        for t, d, m in zip(th, db, mask):
+            if m:
+                cur.append(P(t, rad(d)))
+            elif cur:
+                out += _poly(cur, color, w); cur = []
+        if cur:
+            out += _poly(cur, color, w)
+        return out
+    a = np.abs(th)
+    b += seg(a <= first_null + 0.3, NAVY, 3)
+    b += seg((a >= first_null - 0.3) & (a <= 90.3), RED, 2.2)
+    b += seg(a >= 89.7, GREY, 2.2)
+    # -3 dB beamwidth
+    hp = th[(db >= -3) & (np.abs(th) < 40)]
+    for t in (hp.min(), hp.max()):
+        x, y = P(t, rad(-3))
+        b += f"<circle cx='{x:.1f}' cy='{y:.1f}' r='3.5' fill='{GOLD}'/>"
+    # feed at the centre
+    b += f"<rect x='{cx - 6}' y='{cy - 2}' width='12' height='16' fill='{NAVY}'/>" + _t(cx, cy + 28, L["feed"], 11, NAVY, "middle")
+    # labels with arrows (right side)
+    lx = 372
+    b += _t(lx, 60, L["main"], 13, NAVY, weight="bold") + _arrow(lx - 4, 56, *P(8, rad(-1) - 18), NAVY, 1.3)
+    b += _t(lx, 128, L["side"], 13, RED, weight="bold") + _arrow(lx - 4, 124, *P(52, rad(-17.6) + 4), RED, 1.3)
+    b += _t(lx, 252, L["back"], 13, GREY, weight="bold") + _arrow(lx - 4, 248, *P(178, rad(-24) - 4), GREY, 1.3)
+    b += _t(lx, 196, L["spill"], 13, RED) + _t(lx, 211, f"(> {_RIM:.0f}°, {L['rim']})", 10, RED)
+    b += _arrow(lx - 4, 192, *P(75, R * 0.85), RED, 1.0)
+    b += _t(lx, 92, f"• {L['hp']}", 12, GOLD, weight="bold")
+    b += _t(cx, 322, L["scale"], 10, GREY, "middle", italic=True)
+    return _svg(520, 335, b)
+
+
+def fig_pattern3d(lang: str) -> str:
+    """The same pattern in 3D (radius in dB, wireframe in perspective), with the same colours."""
+    L = _pattern_labels(lang)
+    el, az = math.radians(24), math.radians(-35)
+    def proj(x, y, z):
+        # rotate about the vertical axis (z = feed axis drawn upward... we draw the axis to the upper right)
+        x1 = x * math.cos(az) - y * math.sin(az)
+        y1 = x * math.sin(az) + y * math.cos(az)
+        # tilt: feed axis z leans toward the viewer
+        y2 = y1 * math.cos(el) - z * math.sin(el)
+        z2 = y1 * math.sin(el) + z * math.cos(el)
+        return 215 + 165 * x1, 190 - 165 * z2, y2
+    th = np.linspace(0, 180, 181)
+    ph = np.linspace(0, 360, 37)
+    r = (_lobe_db(th) + _FLOOR) / _FLOOR
+    first_null = math.degrees(math.asin(3.8317 / _KA))
+    def col(t):
+        return NAVY if t <= first_null else (RED if t <= 90 else GREY)
+    # the feed axis points to the right and slightly up: x = r sinθ cosφ, y = r sinθ sinφ, z = r cosθ,
+    # then swap so that z (axis) is horizontal
+    def xyz(t, p, rr):
+        tt, pp = math.radians(t), math.radians(p)
+        return rr * math.cos(tt), rr * math.sin(tt) * math.cos(pp), rr * math.sin(tt) * math.sin(pp)
+    lines = []
+    for p in ph[:-1]:                                     # meridians
+        for i in range(len(th) - 1):
+            a, c = xyz(th[i], p, r[i]), xyz(th[i + 1], p, r[i + 1])
+            pa, pc = proj(*a), proj(*c)
+            lines.append(((pa[2] + pc[2]) / 2, pa, pc, col(th[i])))
+    for k in range(0, len(th), 9):                        # parallels
+        for j in range(len(ph) - 1):
+            a, c = xyz(th[k], ph[j], r[k]), xyz(th[k], ph[j + 1], r[k])
+            pa, pc = proj(*a), proj(*c)
+            lines.append(((pa[2] + pc[2]) / 2, pa, pc, col(th[k])))
+    lines.sort(key=lambda q: -q[0])
+    b = _t(20, 22, L["title3"], 12, GREY, italic=True)
+    for depth, pa, pc, c in lines:
+        op = 0.35 + 0.65 * (1 - (depth + 1) / 2) if depth == depth else 0.6
+        b += (f"<line x1='{pa[0]:.1f}' y1='{pa[1]:.1f}' x2='{pc[0]:.1f}' y2='{pc[1]:.1f}' stroke='{c}' "
+              f"stroke-width='0.9' opacity='{max(0.25, min(1, op)):.2f}'/>")
+    # rim cone (edge of the dish seen from the feed)
+    ring = [proj(*xyz(_RIM, p, 1.08)) for p in np.linspace(0, 360, 60)]
+    b += _poly([(x, y) for x, y, _ in ring], GOLD, 2.2)
+    o = proj(0, 0, 0)
+    for p in (90, 270):
+        e = proj(*xyz(_RIM, p, 1.08))
+        b += f"<line x1='{o[0]:.1f}' y1='{o[1]:.1f}' x2='{e[0]:.1f}' y2='{e[1]:.1f}' stroke='{GOLD}' stroke-width='1.5' stroke-dasharray='4 3'/>"
+    b += f"<circle cx='{o[0]:.1f}' cy='{o[1]:.1f}' r='4' fill='{NAVY}'/>"
+    tip = proj(*xyz(0, 0, 1.0))
+    sl = max((proj(*xyz(55, p, (_lobe_db(55) + _FLOOR) / _FLOOR)) for p in range(0, 360, 10)), key=lambda q: q[1])
+    bk = proj(*xyz(178, 0, (_lobe_db(178) + _FLOOR) / _FLOOR))
+    rim = proj(*xyz(_RIM, 330, 1.08))
+    b += _t(400, 50, L["main"], 13, NAVY, weight="bold") + _arrow(410, 54, tip[0] - 20, tip[1] - 4, NAVY, 1.3)
+    b += _t(170, 300, L["side"], 13, RED, weight="bold", anchor="end") + _arrow(172, 290, sl[0] - 2, sl[1] + 2, RED, 1.3)
+    b += _t(30, 90, L["back"], 13, GREY, weight="bold") + _arrow(70, 96, bk[0] - 4, bk[1] - 4, GREY, 1.3)
+    b += _t(410, 250, L["rim"], 12, GOLD, weight="bold") + _arrow(420, 238, rim[0] + 4, rim[1] + 2, GOLD, 1.3)
+    b += _t(410, 266, L["spill"] + ":", 11, RED, weight="bold")
+    b += _t(410, 280, "fuori dall’anello" if lang == "it" else "outside the ring", 11, RED)
+    b += _t(250, 322, L["scale"], 10, GREY, "middle", italic=True)
+    return _svg(520, 335, b)
+
+
 FIGURES = {
     "s11": fig_s11, "fd": fig_fd, "taper": fig_taper, "efficiency": fig_efficiency,
-    "phase_center": fig_phase_center, "beam": fig_beam, "planes": fig_planes, "gt": fig_gt,
+    "pattern2d": fig_pattern2d, "pattern3d": fig_pattern3d, "phase_center": fig_phase_center, "beam": fig_beam, "planes": fig_planes, "gt": fig_gt,
 }
