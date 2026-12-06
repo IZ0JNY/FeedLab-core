@@ -31,6 +31,80 @@ def general_tolerance(f_ghz: float) -> float:
     return float(TOLERANCE.get("general") or tolerance_mm(f_ghz))
 
 
+def declutter(fig, pad: float = 2.0, iters: int = 60) -> None:
+    """No overlapping texts on the views (Ivan, 2026-12-05: «alcuni pdf hanno scritte accavallate»): on every axes
+    marked `_declutter`, a text that overlaps an earlier one moves vertically, away from the axis of the view (a
+    leader keeps pointing at its feature), until none overlaps. Run after the translation: the English texts have other lengths."""
+    from matplotlib.text import Annotation, Text
+    r = fig.canvas.get_renderer()
+
+    def ext(t):                              # the text only (an Annotation's own extent includes its leader)
+        return Text.get_window_extent(t, r)
+
+    def movable(t, ax):
+        if isinstance(t, Annotation):
+            return t.anncoords == "data" or (t.anncoords is None and t.xycoords == "data")
+        return t.get_transform() == ax.transData
+
+    def shift(t, ax, dy):
+        if isinstance(t, Annotation):
+            x, y = t.xyann
+        else:
+            x, y = t.get_position()
+        X, Y = ax.transData.transform((x, y))
+        nx, ny = ax.transData.inverted().transform((X, Y + dy))
+        if isinstance(t, Annotation):
+            t.xyann = (x, ny)
+        else:
+            t.set_position((x, ny))
+
+    for ax in fig.axes:
+        if not getattr(ax, "_declutter", False):
+            continue
+        ts = [t for t in ax.texts if t.get_visible() and t.get_text().strip()]
+        start = {id(t): ext(t) for t in ts}
+        frame = ax.get_window_extent(r)
+        placed = []                          # in drawing order: each text goes to the nearest free place
+        for t in ts:
+            b = ext(t)
+
+            def free(bb):
+                return not any(bb.x0 < o.x1 + pad and o.x0 < bb.x1 + pad and bb.y0 < o.y1 + pad and o.y0 < bb.y1 + pad
+                               for o in placed)
+            if free(b) or not movable(t, ax):
+                placed.append(b)
+                continue
+            up = ax.transData.inverted().transform(((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2))[1] >= 0
+            step = max(b.height / 4, 2.0)
+            best = None
+            for n in range(1, iters * 4):
+                for sgn in ((1, -1) if up else (-1, 1)):          # outwards first, then inwards
+                    dy = sgn * n * step
+                    bb = b.translated(0, dy)
+                    if bb.y0 < fig.bbox.y0 + 0.03 * fig.bbox.height or bb.y1 > frame.y1 + 0.05 * frame.height:
+                        continue
+                    if free(bb):
+                        best = dy
+                        break
+                if best is not None:
+                    break
+            if best is not None:
+                shift(t, ax, best)
+                b = ext(t)
+            placed.append(b)
+        inv = ax.transData.inverted()
+        for t in ts:                         # a moved dimension text: thin leader back to where it was
+            if isinstance(t, Annotation):
+                continue
+            b0, b1 = start[id(t)], ext(t)
+            if abs(b1.y0 - b0.y0) < 1:
+                continue
+            xm = (b0.x0 + b0.x1) / 2
+            ya, yb = (b0.y0, b1.y0) if b1.y0 > b0.y0 else (b0.y1, b1.y1)
+            (x0, y0), (_, y1) = inv.transform((xm, ya)), inv.transform((xm, yb))
+            ax.plot([x0, x0], [y0, y1], color="0.45", lw=0.35, zorder=1)
+
+
 def _dim_h(ax, x0, x1, y, text, off=0.0):
     ax.annotate("", (x0, y), (x1, y), arrowprops=dict(arrowstyle="<->", lw=0.6))
     ax.text((x0 + x1) / 2, y + off, text, ha="center", va="bottom", fontsize=6.5)
@@ -139,7 +213,7 @@ def _title_block(fig, geo, title, material, sheet):
 
 def _section_axes(fig, geo: FeedGeometry, half: bool = False):
     """half=True: upper half only, at twice the scale (Axial Corrugated, sheet 1)."""
-    ax = fig.add_axes([0.05, 0.25, 0.55, 0.68])
+    ax = fig.add_axes([0.05, 0.25, 0.55, 0.68]); ax._declutter = True
     for poly in geo.polygons:
         for s in ((1,) if half else (1, -1)):
             pts = [(z, s * r) for r, z in poly]
@@ -186,8 +260,13 @@ def _section_axes(fig, geo: FeedGeometry, half: bool = False):
             if not half:
                 ax.plot([z, x], [-r, -r], color="0.5", lw=0.3, ls=":")
         _dim_v(ax, x, 0 if half else -r, r, f"Ø{2 * r:.3f}" + (f" = {k}" if k else ""), dpp if half else 0.0)
-    ax.text(L, -Rmax * (0.12 if half else 1.3), f"Ø esterno max {2 * geo.outer_radius:.2f}", fontsize=6.5, ha="right")
     _wall_dims(ax, geo)
+    y_od = -Rmax * (0.12 if half else 1.3)
+    if not half:                       # below every callout of the lower half (step walls, flare angles)
+        row = 6.5 * 1.7 * dpp                                   # one line of text
+        ys = [(t.xyann if hasattr(t, "xyann") else t.get_position())[1] for t in ax.texts if t.get_text().strip()]
+        y_od = min([y_od] + [y - 1.2 * row for y in ys if y < -Rmax])
+    ax.text(L, y_od, f"Ø esterno max {2 * geo.outer_radius:.2f}", fontsize=6.5, ha="right", va="top")
     _solid_holes(ax, geo, half)
     if geo.kind in CORRUGATED_KINDS:
         _corrugated_dims(ax, geo, half)
@@ -235,7 +314,8 @@ def _step_dims(ax, geo):
                 arrowprops=dict(arrowstyle="<->", lw=0.6, color=c))
     R = max(geo.outer_radius, rs)
     ax.annotate(f"scalino interno: h = {rs - ri:.3f} = (Ds_step − Di_input)/2\nLs = {ls:.3f}",
-                xy=(zs + 0.5 * ls, 0.5 * (ri + rs)), xytext=(zs + 0.6 * R, 0.35 * ri),
+                xy=(zs + 0.5 * ls, 0.5 * (ri + rs)),
+                xytext=(max(zs + 0.6 * R, zs + ls + p.get("L1", 0) + 0.04 * geo.z_aperture), 0.35 * ri),   # right of the Dm callout
                 fontsize=6.5, color=c, arrowprops=dict(arrowstyle="-", lw=0.5, color=c))
 
 
@@ -266,7 +346,11 @@ def _wall_dims(ax, geo):
     for i, (z0, r0, z1, r1, a) in enumerate(feats["flares"]):   # flare half-angle with leader
         zm, rm = z0 + 0.55 * (z1 - z0), r0 + 0.55 * (r1 - r0)
         rr = rm + t / math.cos(math.radians(a))          # outer surface of the wall at zm
-        ax.annotate(f"semiangolo flare α = {abs(a):.2f}°", xy=(zm, -rr), xytext=(zm, y_dim - 0.09 * Rmax * (i + 1) - 2),
+        _bb = ax.get_position(); _fw, _fh = ax.figure.get_size_inches()
+        row = 6.5 * 1.7 * max(abs(ax.get_xlim()[1] - ax.get_xlim()[0]) / (_bb.width * _fw * 72),
+                              abs(ax.get_ylim()[1] - ax.get_ylim()[0]) / (_bb.height * _fh * 72))   # one text line
+        ax.annotate(f"semiangolo flare α = {abs(a):.2f}°", xy=(zm, -rr),
+                    xytext=(zm, y_dim - row * (i + 1.4)),   # own line under the step walls
                     fontsize=6.5, ha="center", va="top", arrowprops=dict(arrowstyle="->", lw=0.6))
 
 
@@ -314,10 +398,12 @@ def drawing_pdf(geo, path: str | Path, material: str = "Ottone CuZn39Pb3 / Al 60
                      va="top", family="monospace", fontsize=6.5)
         _title_block(fig, geo, title, material, f"{i_view + 1}/{n_sheets}")
         i18n.translate_figure_mpl(fig)
+        declutter(fig)
         pdf.savefig(fig); plt.close(fig)
       if mnt is not None:
             fig = _flange_sheet(geo, mnt, title, material, f"{n_sheets}/{n_sheets}")
             i18n.translate_figure_mpl(fig)
+            declutter(fig)
             pdf.savefig(fig); plt.close(fig)
     return path
 
@@ -326,7 +412,7 @@ def _flange_sheet(geo, mnt, title, material, sheet="2/2"):
     """Sheet 2: front view of the drilled input flange and the hole table."""
     from matplotlib.patches import Circle
     fig = plt.figure(figsize=(11.69, 8.27))
-    ax = fig.add_axes([0.05, 0.25, 0.5, 0.68]); ax.set_aspect("equal"); ax.set_axis_off()
+    ax = fig.add_axes([0.05, 0.25, 0.5, 0.68]); ax.set_aspect("equal"); ax.set_axis_off(); ax._declutter = True
     R = geo.params["flange_diam"] / 2
     side = geo.params.get("base_square")
     if side:
@@ -447,7 +533,7 @@ def _rect_views(fig, geo: RectHornGeometry):
              (("Vista dall'alto (sezione quadrata, campo E lungo la diagonale)", p["a"], p["aperture_H"]),
               ("Vista laterale", p["b"], p["aperture_E"])))
     for j, (lab, w0, w1) in enumerate(views):
-        ax = fig.add_axes([0.05, 0.6 - j * 0.34, 0.55, 0.32]); ax.set_axis_off(); ax.set_aspect("equal")
+        ax = fig.add_axes([0.05, 0.6 - j * 0.34, 0.55, 0.32]); ax.set_axis_off(); ax.set_aspect("equal"); ax._declutter = True
         t = p["wall"]
         for s in (1, -1):
             pts = [(0, s * w0 / 2), (L0, s * w0 / 2), (L0 + L, s * w1 / 2), (L0 + L, s * (w1 / 2 + t)),
