@@ -43,6 +43,16 @@ class MatchingPlate:
                              # per step, centred on the flange pins)
     tool_r: float = 0.0      # smallest end-mill radius the windows' corners allow (mm)
     machining: list = field(default_factory=list)   # machining warnings (corner radius, thin plate, deep pocket)
+    # centring step on the WR side (Ivan 2026-12-06, his 47 GHz plate: Ø12.70 × 0.50 on a 1.30 mm disc): a round boss
+    # of the flange's contact-boss Ø, spigot_h high, that the windows go through. body_t counts it, so the windows'
+    # length (thickness, sized with the feed) is disc + step; the disc around it is body_t − spigot_h thick
+    spigot_h: float = 0.0
+    spigot_d: float = 0.0
+
+    @property
+    def disc_t(self) -> float:
+        """Thickness of the plate outside the centring step (the flange screws and pins go through it)."""
+        return (self.body_t or self.thickness) - self.spigot_h
 
     @property
     def steps(self) -> int:
@@ -105,6 +115,25 @@ class CutoffError(ValueError):
             tpl = ("{f:g} GHz è sotto il cutoff della guida {g}: lato largo a = {d}, cutoff TE10 a {fc:.2f} GHz. "
                    "A {f:g} GHz serve una guida con a di almeno {n}: scegli un'altra guida nella barra laterale.")
         return i18n.tr(tpl).format(f=self.f_ghz, g=self.guide, d=L(self.size_mm), fc=self.fc_ghz, n=L(self.need_mm))
+
+
+SPIGOT_F_MIN = 40.0          # GHz: the centring step is offered from 47 GHz up (round MIL flanges)
+SPIGOT_H_DEFAULT = 0.5       # mm, as IZ0JNY's 47 GHz plate
+
+
+def spigot_allowed(f_ghz: float, wg: str) -> bool:
+    """The centring step exists for the round MIL / IEEE 1785.2 flanges from 47 GHz (not at 10 and 24 GHz)."""
+    from .flanges import FLANGES
+    fl = FLANGES.get(wg)
+    return f_ghz >= SPIGOT_F_MIN and fl is not None and fl.shape == "round" and fl.boss > 0
+
+
+def body_min(f_ghz: float, plate_t: float | None, spigot_h: float = 0.0) -> float:
+    """Thinnest plate body (mm) the user's settings ask for, step included: the disc set by the user (or the thinnest
+    plate that stays flat for this band) plus the centring step. Without the step: the user's thickness or 0."""
+    if spigot_h <= 0:
+        return float(plate_t or 0.0)
+    return round(max(float(plate_t or 0.0), machining(f_ghz)["t_min"]) + float(spigot_h), 3)
 
 
 def _zte(k, kc):
@@ -188,6 +217,10 @@ def machining_warnings(p) -> list[str]:
             out.append(tag + ": " + i18n.tr("profondità {t} mm, oltre 4 volte il Ø della fresa ({d} mm): meglio a filo "
                                             "(elettroerosione) o un raggio negli angoli più grande").format(
                 t=f"{s['t']:.2f}", d=f"{dia:.2f}"))
+        if i == 0 and p.spigot_h > 0 and p.build == "stack" and s["t"] < p.spigot_h + m["t_min"] - 1e-9:
+            out.append(tag + ": " + i18n.tr("piastrina di {t} mm, troppo sottile per lo scalino di centraggio alto {h} mm "
+                                            "(serve almeno {n} mm)").format(t=f"{s['t']:.3f}", h=f"{p.spigot_h:.2f}",
+                                                                           n=f"{p.spigot_h + m['t_min']:.2f}"))
         if p.build == "stack" and s["t"] < m["t_min"] - 1e-9:
             out.append(tag + ": " + i18n.tr("piastrina di {t} mm, sotto {tm} mm: si deforma; meglio un pezzo unico "
                                             "fresato dai due lati").format(t=f"{s['t']:.3f}", tm=f"{m['t_min']:.2f}"))
@@ -209,13 +242,17 @@ def design_plate(f_ghz: float, wg: str, circ_diam_mm: float, polarization: str =
                  plate_head: str = "allen", plate_tap: bool = False, outer_mm: float | None = None,
                  outer_r: float = 0.0, plate_hole_dia: float | None = None, plate_cb_dia: float | None = None,
                  plate_cb_depth: float | None = None, guide_screw: str | None = None,
-                 joint: dict | None = None, steps: int = 1, build: str | None = None) -> MatchingPlate:
+                 joint: dict | None = None, steps: int = 1, build: str | None = None,
+                 spigot_h: float | None = None) -> MatchingPlate:
     """holes: None (plain plate) or "metric" / "imperial": drill the standard flange pattern of `wg`
     (feedlab_core.flanges.mount: same 4 holes in plate and feed base, optional plate→feed screws, optional pins).
     joint: {"a", "thickness"} of the plate sized together with the feed by openEMS (feedlab_core.plate_opt): they
     replace the aperture width and the λ/4 thickness of the formula, which assumes a perfectly matched feed.
     steps: 1, 2 or 3 windows (stepped transformer, feedlab_core.plate.step_sections); build: "two_sides" (default for
-    2 steps) or "stack" (default for 3); joint then carries "sections": [{"a", "t"}, ...] sized by openEMS."""
+    2 steps) or "stack" (default for 3); joint then carries "sections": [{"a", "t"}, ...] sized by openEMS.
+    spigot_h: height of the centring step on the WR side (round flanges from 47 GHz, feedlab_core.plate.spigot_allowed),
+    Ø = the flange's contact boss; plate_t is then the thickness of the disc around it (empty: the windows' length
+    minus the step, never thinner than the band's thinnest flat plate)."""
     w = RECT_WG[wg]
     k = 2 * math.pi * f_ghz * 1e9 / C0                    # 1/m
     kc_r = math.pi / (w.a_mm * 1e-3)
@@ -258,6 +295,9 @@ def design_plate(f_ghz: float, wg: str, circ_diam_mm: float, polarization: str =
         a_opt, b, t = secs[0]["a"], secs[0]["b"], sum(q["t"] for q in secs)
     tol = lg / 200
     mch = machining(f_ghz)
+    sp_h = float(spigot_h or 0.0) if spigot_allowed(f_ghz, wg) else 0.0
+    if sp_h > 0:          # disc + step: the windows run through both, a thicker body gets the feed-side pocket
+        plate_t = max(float(plate_t) if plate_t else t - sp_h, mch["t_min"]) + sp_h
     if mch["tol_cap"]:
         tol = min(tol, mch["tol_cap"])
     outer_ap = max(q["a"] for q in secs)
@@ -296,6 +336,8 @@ def design_plate(f_ghz: float, wg: str, circ_diam_mm: float, polarization: str =
     pl = MatchingPlate(f_ghz, wg, circ_diam_mm, a_opt, b, r, t, tol, z0, polarization, outer, basic, mnt,
                        round(body_t, 2), min(float(outer_r or 0.0), outer / 4) if sq else 0.0,
                        std, secs, build, mch["tool_r"])
+    if sp_h > 0:
+        pl.spigot_h, pl.spigot_d = sp_h, FLANGES[wg].boss
     pl.machining = machining_warnings(pl)
     return pl
 
@@ -328,10 +370,13 @@ def plate_solids(p: MatchingPlate) -> list:
     out = []
     for z0, z1, idx in p.pieces():
         h = z1 - z0
+        sp = p.spigot_h if (p.spigot_h > 0 and z1 > T - 1e-9 and h > p.spigot_h + 1e-6) else 0.0
         body = (cq.Workplane("XY").workplane(offset=z0).circle(p.outer / 2) if p.shape == "round" else
-                cq.Workplane("XY").workplane(offset=z0).rect(p.outer, p.outer)).extrude(h)
+                cq.Workplane("XY").workplane(offset=z0).rect(p.outer, p.outer)).extrude(h - sp)
         if p.shape != "round" and p.outer_r > 0.01:
             body = body.edges("|Z").fillet(p.outer_r)
+        if sp:                                  # centring step on the WR face
+            body = body.union(cq.Workplane("XY").workplane(offset=z1 - sp).circle(p.spigot_d / 2).extrude(sp))
         for i in idx:
             a0, a1 = wz[i]
             body = body.cut(_window(p, p.sections[i], a0, a1 - a0))
@@ -341,12 +386,13 @@ def plate_solids(p: MatchingPlate) -> list:
         if p.mount is not None:
             for hl in p.mount.plate_holes:
                 body = body.cut(cq.Workplane("XY").workplane(offset=z0).center(hl.x, hl.y).circle(hl.dia / 2).extrude(h))
-                if hl.kind == "cbore" and T - hl.cb_depth < z1:
-                    zc = max(T - hl.cb_depth, z0)
+                Tf = T - sp                                 # WR face of the disc (the holes are outside the step)
+                if hl.kind == "cbore" and Tf - hl.cb_depth < z1:
+                    zc = max(Tf - hl.cb_depth, z0)
                     body = body.cut(cq.Workplane("XY").workplane(offset=zc).center(hl.x, hl.y)
                                     .circle(hl.cb_dia / 2).extrude(z1 - zc))
                 elif hl.kind == "csk" and z1 > T - 1e-9:       # countersink for the flat head, on the WR side
-                    cone = cq.Solid.makeCone(hl.cb_dia / 2, hl.dia / 2, hl.cb_depth, cq.Vector(hl.x, hl.y, T),
+                    cone = cq.Solid.makeCone(hl.cb_dia / 2, hl.dia / 2, hl.cb_depth, cq.Vector(hl.x, hl.y, Tf),
                                              cq.Vector(0, 0, -1))
                     body = body.cut(cq.Workplane("XY").add(cone))
         out.append(body)
@@ -423,7 +469,7 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
     from . import i18n
     from .drawing import HOLE_TOLERANCES, general_tolerance
     fig = plt.figure(figsize=(11.69, 8.27))
-    ax = fig.add_axes([0.01, 0.06, 0.58, 0.86] if p.steps == 1 else [0.01, 0.3, 0.58, 0.62])
+    ax = fig.add_axes([0.01, 0.06, 0.58, 0.86] if p.steps == 1 and not p.spigot_h else [0.01, 0.3, 0.58, 0.62])
     ax.set_aspect("equal"); ax.set_axis_off()
     ax._declutter = True
     h = p.outer / 2
@@ -445,6 +491,12 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
                                     ec="k" if p.steps == 1 else ("k", "tab:green", "tab:orange")[i],
                                     ls=styles[i] if p.steps > 1 else "-", lw=1))
     ax.add_patch(Circle((0, 0), p.circ_diam / 2, fill=False, ls="--", lw=0.8))
+    if p.spigot_h > 0:                                  # centring step: its edge, seen from the WR side
+        ax.add_patch(Circle((0, 0), p.spigot_d / 2, fill=False, lw=1.0, ec="tab:purple"))
+        _q = math.radians(-35)
+        ax.annotate(f"Ø{p.spigot_d:.2f}", xy=(p.spigot_d / 2 * math.cos(_q), p.spigot_d / 2 * math.sin(_q)),
+                    xytext=(0.62 * p.outer / 2, -0.82 * p.outer / 2), fontsize=6.5, color="tab:purple",
+                    arrowprops=dict(arrowstyle="-", lw=0.4, color="tab:purple"))
     w = RECT_WG[p.wg]
     wa, wb = (w.a_mm, w.b_mm) if p.polarization == "V" else (w.b_mm, w.a_mm)
     ax.add_patch(Rectangle((-wa / 2, -wb / 2), wa, wb, fill=False, ls=":", lw=0.8, ec="b"))
@@ -475,6 +527,7 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
     ax.set_title(i18n.tr("Piastrina λ/4 — vista frontale (rosso = campo E)" if p.steps == 1 else
                          "Trasformatore a gradini — vista frontale dal lato WR (rosso = campo E)") + "\n" +
                  i18n.tr("tratteggio: Ø guida circolare del feed · punteggiato blu: WR") +
+                 ("\n" + i18n.tr("viola: scalino di centraggio (lato WR)") if p.spigot_h > 0 else "") +
                  ("\n" + "\n".join(textwrap.wrap(role_legend(p.mount.plate_holes, i18n.tr), 70))
                   if p.mount is not None else ""), fontsize=8)
     ax2 = fig.add_axes([0.6, 0.12, 0.38, 0.8]); ax2.set_axis_off()
@@ -489,6 +542,7 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
               f"Raggio angoli       {p.corner_r:.2f} mm\n"
               f"Spessore            {p.thickness:.3f} mm  (± {p.tolerance:.3f})\n" if p.steps == 1 else
               _steps_text(p))
+           + (_spigot_text(p) if p.spigot_h > 0 else "")
            + (f"Spessore corpo      {p.body_t:.2f} mm: tasca lato feed Ø{p.circ_diam:.3f}\n"
               f"                    prof. {p.pocket_depth:.2f} mm (prolunga la guida circolare)\n"
               if p.pocket_depth > 0.005 else "") +
@@ -512,7 +566,7 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
            + ("Apertura a e spessore: guida WR + piastrina + feed simulati\ninsieme con openEMS (S11 totale a f0).\n"
               if p.std else "Verificare S11 con openEMS prima della produzione."))
     ax2.text(0, 1, txt, va="top", family="monospace", fontsize=6.8 if p.mount is not None else 9)
-    if p.steps > 1:
+    if p.steps > 1 or p.spigot_h > 0:
         _section_view(fig, p)
     from . import i18n
     i18n.translate_figure_mpl(fig)
@@ -543,6 +597,17 @@ def _steps_text(p: MatchingPlate) -> str:
     return "\n".join(rows) + "\n"
 
 
+def _spigot_text(p: MatchingPlate) -> str:
+    """Rows of the centring step in the drawing's table."""
+    from . import i18n
+    from .flanges import FLANGES
+    T = i18n.tr
+    return (T("Scalino centraggio") + f"  Ø{p.spigot_d:.2f} × {p.spigot_h:.2f} mm ({p.spigot_d / 25.4:.3f}\") "
+            + T("lato WR") + "\n"
+            + "                    " + T("Ø del risalto della flangia {f}").format(f=FLANGES[p.wg].name) + "\n"
+            + T("Spessore disco") + f"      {p.disc_t:.2f} mm, " + T("finestre lunghe") + f" {p.thickness:.3f} mm\n")
+
+
 def _section_view(fig, p: MatchingPlate) -> None:
     """Detail of the windows (front view from the WR side, enlarged) and a cut along the E-field (b) through the
     plate, WR on the left: the steps with their depths and, for a stack, the plates."""
@@ -568,9 +633,19 @@ def _section_view(fig, p: MatchingPlate) -> None:
     ax.set_xlim(-L, L); ax.set_ylim(-L, L * 1.6)
     ax.set_title(i18n.tr("Dettaglio finestre (lato WR)"), fontsize=6.5)
     # cut along b
-    ax = fig.add_axes([0.21, 0.02, 0.2, 0.24]); ax.set_aspect("equal"); ax.set_axis_off()
+    if p.spigot_h > 0:      # thin plate, wide step: thicknesses drawn larger than the diameters (not to scale)
+        ax = fig.add_axes([0.24, 0.02, 0.3, 0.26]); ax.set_axis_off()
+    else:
+        ax = fig.add_axes([0.21, 0.02, 0.2, 0.24]); ax.set_aspect("equal"); ax.set_axis_off()
     H = max(max(q["b"] for q in p.sections), p.circ_diam, wb) * 0.5 + 0.25 * p.circ_diam
+    sp = p.spigot_h
+    if sp > 0:
+        H = max(H, 0.5 * p.spigot_d + 0.3 * p.circ_diam)
     for z0, z1, _ in p.pieces():                  # x of the drawing grows from the WR (0) to the feed (T)
+        if sp > 0 and z1 > T - 1e-9 and z1 - z0 > sp + 1e-6:     # piece with the centring step on the WR side
+            ax.add_patch(Rectangle((sp, -H), z1 - z0 - sp, 2 * H, fc="0.8", ec="k", lw=0.6, zorder=1))
+            ax.add_patch(Rectangle((0, -p.spigot_d / 2), sp, p.spigot_d, fc="0.8", ec="k", lw=0.6, zorder=1))
+            continue
         ax.add_patch(Rectangle((T - z1, -H), z1 - z0, 2 * H, fc="0.8", ec="k", lw=0.6, zorder=1))
     for i, ((z0, z1), q) in enumerate(zip(window_z(p), p.sections)):
         x0, x1 = T - z1, T - z0
@@ -585,10 +660,31 @@ def _section_view(fig, p: MatchingPlate) -> None:
         ax.plot([-0.3 * T, 0], [y, y], "b:", lw=0.8)
     for y in (p.circ_diam / 2, -p.circ_diam / 2):
         ax.plot([T, 1.3 * T], [y, y], "k--", lw=0.6)
-    ax.text(-0.15 * T, H * 1.05, "WR", ha="center", fontsize=6, color="b")
-    ax.text(1.15 * T, H * 1.05, "feed", ha="center", fontsize=6)
-    ax.set_xlim(-0.35 * T, 1.35 * T); ax.set_ylim(-H * 1.35, H * 1.25)
-    ax.set_title(i18n.tr("Sezione lungo b (campo E)"), fontsize=6.5)
+    if sp > 0:                                    # step: height and disc above, Ø on the left
+        yd = H * 1.07
+        for x0, x1, txt, col in ((0, sp, f"{sp:.2f}", "tab:purple"), (sp, T, f"{p.disc_t:.2f}", "k")):
+            ax.annotate("", (x0, yd), (x1, yd), arrowprops=dict(arrowstyle="<|-|>", lw=0.4, mutation_scale=4,
+                                                                shrinkA=0, shrinkB=0, color=col))
+            ax.text((x0 + x1) / 2, yd + 0.02 * H, txt, ha="center", va="bottom", fontsize=5.5, color=col)
+        for x in (0, sp, T):
+            ax.plot([x, x], [p.spigot_d / 2 if x == 0 else H, yd + 0.02 * H], lw=0.3, color="0.4")
+        xd = -0.3 * T
+        ax.annotate("", (xd, -p.spigot_d / 2), (xd, p.spigot_d / 2),
+                    arrowprops=dict(arrowstyle="<|-|>", lw=0.4, mutation_scale=4, shrinkA=0, shrinkB=0,
+                                    color="tab:purple"))
+        for y in (p.spigot_d / 2, -p.spigot_d / 2):
+            ax.plot([xd - 0.05 * T, 0], [y, y], lw=0.3, color="tab:purple")
+        ax.text(xd - 0.06 * T, 0, f"Ø{p.spigot_d:.2f}", ha="right", va="center", fontsize=5.5, color="tab:purple",
+                rotation=90)
+    yl = H * 1.25 if sp > 0 else H * 1.05
+    ax.text(-0.15 * T, yl, "WR", ha="center", fontsize=6, color="b")
+    ax.text(1.15 * T, yl, "feed", ha="center", fontsize=6)
+    if sp > 0:
+        ax.set_xlim(-0.75 * T, 1.35 * T); ax.set_ylim(-H * 1.35, H * 1.42)
+    else:
+        ax.set_xlim(-0.35 * T, 1.35 * T); ax.set_ylim(-H * 1.35, H * 1.25)
+    ax.set_title(i18n.tr("Sezione lungo b (campo E)") +
+                 (" — " + i18n.tr("spessori non in scala") if p.spigot_h > 0 else ""), fontsize=6.5)
 
 
 def _dim_h(ax, x0, x1, y, yref, txt, fs=6.5, below=False):

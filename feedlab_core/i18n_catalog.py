@@ -2465,6 +2465,27 @@ ENTRIES = [
      "Stepped transformer — front view from the WR side (red = E-field)"),
     ("Dettaglio finestre (lato WR)", "Windows detail (WR side)"),
     ("Sezione lungo b (campo E)", "Section along b (E-field)"),
+    # centring step of the plate on the WR side, from 47 GHz (Ivan 2026-12-06)
+    ("Scalino di centraggio lato guida (Ø{d} mm, risalto della flangia {f})",
+     "Centring step on the waveguide side (Ø{d} mm, contact boss of the {f} flange)"),
+    ("un risalto tondo sul lato della guida, alto quanto scegli, che centra la piastrina sulla flangia della guida. La "
+     "finestra lo attraversa: la sua lunghezza è disco + scalino, e resta quella ottimizzata insieme al feed; il disco "
+     "intorno è più sottile dello scalino",
+     "a round boss on the waveguide side, as high as you choose, that centres the plate on the waveguide flange. The "
+     "window runs through it: its length is disc + step and stays the one optimised together with the feed; the disc "
+     "around it is thinner by the step"),
+    ("Altezza dello scalino (mm)", "Step height (mm)"),
+    ("Scalino di centraggio Ø{d} × {h} mm sul lato della guida, disco {c} mm: finestra lunga {t} mm in tutto (disco + "
+     "scalino).",
+     "Centring step Ø{d} × {h} mm on the waveguide side, disc {c} mm: window {t} mm long in all (disc + step)."),
+    ("piastrina di {t} mm, troppo sottile per lo scalino di centraggio alto {h} mm (serve almeno {n} mm)",
+     "{t} mm plate, too thin for a {h} mm centring step (at least {n} mm needed)"),
+    ("viola: scalino di centraggio (lato WR)", "purple: centring step (WR side)"),
+    ("Ø del risalto della flangia {f}", "Ø of the contact boss of the {f} flange"),
+    ("Scalino centraggio", "Centring step     "),
+    ("Spessore disco", "Disc thickness"),
+    ("finestre lunghe", "window length"),
+    ("spessori non in scala", "thicknesses not to scale"),
     ("Si parte dal trasformatore a {n} gradini per {wg} (spessore totale {t:.2f} mm, Ø guida circolare {d:.2f} mm). openEMS cambia larghezza a e profondità di ogni gradino, per avere S11 nullo in {n} frequenze della banda; b, raggi degli angoli e lavorazione restano quelli della scheda 🔲 Piastrina WR. Durata: da {r0} a {r1} simulazioni dell'assieme completo.",
      "It starts from the {n}-step transformer for {wg} (total thickness {t:.2f} mm, circular guide Ø {d:.2f} mm). openEMS changes the width a and the depth of each step, to get zero S11 at {n} frequencies of the band; b, corner radii and machining stay those of the 🔲 WR plate tab. Duration: {r0} to {r1} simulations of the complete assembly."),
     ("Trasformatore a {n} gradini per {wg}: spessore totale {t:.2f} mm, Ø guida circolare {d:.2f} mm.",
