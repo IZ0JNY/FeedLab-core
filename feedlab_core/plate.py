@@ -425,6 +425,7 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
     fig = plt.figure(figsize=(11.69, 8.27))
     ax = fig.add_axes([0.01, 0.06, 0.58, 0.86] if p.steps == 1 else [0.01, 0.3, 0.58, 0.62])
     ax.set_aspect("equal"); ax.set_axis_off()
+    ax._declutter = True
     h = p.outer / 2
     if p.shape == "round":
         ax.add_patch(Circle((0, 0), h, fill=False, lw=1.2))
@@ -515,6 +516,8 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
         _section_view(fig, p)
     from . import i18n
     i18n.translate_figure_mpl(fig)
+    from .drawing import declutter
+    declutter(fig)
     fig.savefig(path)
     plt.close(fig)
     return path
