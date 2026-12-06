@@ -21,7 +21,8 @@ AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date fo
 
 INPUT_KEYS = ["f_ghz", "feed_kind", "material", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg", "mount_ui",
               "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario",
-              "measurements", "plate_joint", "plate_w_joint", "plate_w_steps", "plate_w_build"]
+              "measurements", "plate_joint", "plate_w_joint", "plate_w_steps", "plate_w_build",
+              "plate_w_spigot", "plate_w_spigot_h"]
 
 
 def _clean(o):
@@ -116,6 +117,26 @@ def plate_steps(S) -> tuple[int, str | None]:
     return n, (S.get("plate_w_build") if n == 2 else "stack" if n == 3 else None)
 
 
+def plate_spigot(S, f) -> float:
+    """Height (mm) of the plate's centring step as set in the WR plate tab: 0 when it is off or the band/guide has none
+    (feedlab_core.plate.spigot_allowed: round flanges from 47 GHz)."""
+    from . import plate
+    if not S.get("plate_w_spigot") or not plate.spigot_allowed(float(f), S.get("wr_wg") or ""):
+        return 0.0
+    try:
+        h = float(S.get("plate_w_spigot_h") or plate.SPIGOT_H_DEFAULT)
+    except (TypeError, ValueError):
+        h = plate.SPIGOT_H_DEFAULT
+    return h if h > 0 else 0.0
+
+
+def plate_body_min(S, f) -> float:
+    """Thinnest plate body for the plate sized together with the feed (openEMS «body_min»): the user's plate thickness,
+    plus the centring step when it is on (feedlab_core.plate.body_min)."""
+    from . import plate
+    return plate.body_min(float(f), (S.get("mount_ui") or {}).get("plate_t"), plate_spigot(S, f))
+
+
 def joint_sig(S, f) -> list:
     """What a plate sized with the feed must match: band, guide, Ø, corner radius, version, plate body and, for a
     stepped plate, steps and build (a one-step plate keeps the signature it always had)."""
@@ -123,7 +144,8 @@ def joint_sig(S, f) -> list:
     sig = [S.get("wr_wg"), round(float(f), 6), round(float(rf[1]), 4), round(float(rf[2]), 4), bool(rf[3]),
            round(float(((S.get("mount_ui") or {}).get("plate_t")) or 0.0), 3)]
     n, build = plate_steps(S)
-    return sig + (["steps", n, build or ""] if n > 1 else [])
+    sp = plate_spigot(S, f)
+    return sig + (["steps", n, build or ""] if n > 1 else []) + (["spigot", round(sp, 3)] if sp > 0 else [])
 
 
 def plate_obj(S, f, standard: bool = False):
@@ -137,7 +159,7 @@ def plate_obj(S, f, standard: bool = False):
     pol, dcirc, rr, opt = rf
     mu = S.get("mount_ui") or {}
     n, build = plate_steps(S)
-    return plate.design_plate(f, wg, dcirc, pol, rr, opt, steps=n, build=build,
+    return plate.design_plate(f, wg, dcirc, pol, rr, opt, steps=n, build=build, spigot_h=plate_spigot(S, f),
                               joint=None if standard else plate_joint(S, f), holes=mu.get("system", "metric") if mu.get("holes") else None,
                                 plate_screw=mu.get("plate_screw"), base_holes=mu.get("base_holes", "flange"),
                                 hole_dia=mu.get("hole_dia"), thread=mu.get("thread"), cbore=bool(mu.get("cbore")),
