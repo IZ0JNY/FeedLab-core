@@ -21,7 +21,7 @@ AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date fo
 
 INPUT_KEYS = ["f_ghz", "feed_kind", "material", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg", "mount_ui",
               "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario",
-              "measurements", "plate_joint", "plate_w_joint"]
+              "measurements", "plate_joint", "plate_w_joint", "plate_w_steps", "plate_w_build"]
 
 
 def _clean(o):
@@ -103,9 +103,27 @@ def plate_joint(S, f, any_switch: bool = False):
     rf = S.get("plate_rf")
     if not j or not rf or not (any_switch or S.get("plate_w_joint", True)):
         return None
+    return j if list(j.get("sig") or []) == joint_sig(S, f) else None
+
+
+def plate_steps(S) -> tuple[int, str | None]:
+    """(number of windows 1/2/3, build) of the plate as set in the WR plate tab (stepped transformer)."""
+    try:
+        n = int(S.get("plate_w_steps") or 1)
+    except (TypeError, ValueError):
+        n = 1
+    n = n if n in (1, 2, 3) else 1
+    return n, (S.get("plate_w_build") if n == 2 else "stack" if n == 3 else None)
+
+
+def joint_sig(S, f) -> list:
+    """What a plate sized with the feed must match: band, guide, Ø, corner radius, version, plate body and, for a
+    stepped plate, steps and build (a one-step plate keeps the signature it always had)."""
+    rf = S.get("plate_rf") or (None, 0.0, 0.0, False)
     sig = [S.get("wr_wg"), round(float(f), 6), round(float(rf[1]), 4), round(float(rf[2]), 4), bool(rf[3]),
            round(float(((S.get("mount_ui") or {}).get("plate_t")) or 0.0), 3)]
-    return j if list(j.get("sig") or []) == sig else None
+    n, build = plate_steps(S)
+    return sig + (["steps", n, build or ""] if n > 1 else [])
 
 
 def plate_obj(S, f, standard: bool = False):
@@ -118,7 +136,9 @@ def plate_obj(S, f, standard: bool = False):
         return None
     pol, dcirc, rr, opt = rf
     mu = S.get("mount_ui") or {}
-    return plate.design_plate(f, wg, dcirc, pol, rr, opt, joint=None if standard else plate_joint(S, f), holes=mu.get("system", "metric") if mu.get("holes") else None,
+    n, build = plate_steps(S)
+    return plate.design_plate(f, wg, dcirc, pol, rr, opt, steps=n, build=build,
+                              joint=None if standard else plate_joint(S, f), holes=mu.get("system", "metric") if mu.get("holes") else None,
                                 plate_screw=mu.get("plate_screw"), base_holes=mu.get("base_holes", "flange"),
                                 hole_dia=mu.get("hole_dia"), thread=mu.get("thread"), cbore=bool(mu.get("cbore")),
                                 cb_depth=mu.get("cb_depth"), cb_dia=mu.get("cb_dia"), pins=bool(mu.get("pins", True)),
@@ -141,7 +161,10 @@ def plate_of(S, f):
         j = plate_joint(S, f)
         return {"wg": wg, "pol": pol, "circ_diam_mm": dcirc, "corner_r_mm": rr, "optimised": opt,
                 **{k: v for k, v in pl.__dict__.items() if isinstance(v, (int, float, str, bool))},
-                **({"sized_with_feed": {k: j[k] for k in ("a", "thickness", "s11_f0_db", "std_s11_f0_db", "sig")
+                **({"steps": pl.steps, "build": pl.build, "sections": pl.sections,
+                    "machining_warnings": pl.machining} if pl.steps > 1 else {}),
+                **({"sized_with_feed": {k: j[k] for k in ("a", "thickness", "s11_f0_db", "std_s11_f0_db", "sig",
+                                                          "sections")
                                         if k in j}, "standard": pl.std} if j else {})}
     except Exception as e:
         return {"wg": wg, "error": str(e)}
