@@ -2484,7 +2484,7 @@ ENTRIES = [
      "gap between the stacked plates (the one-piece plate stays whole)"),
     ("Colori: piastrina 1 (lato WR), 2, 3 (lato feed).", "Colours: plate 1 (WR side), 2, 3 (feed side)."),
     ("Pezzo unico: gradino 1 fresato dal lato WR, gradino 2 dal lato feed.", "One piece: step 1 milled from the WR side, step 2 from the feed side."),
-    # scan of the real dish (mm-FeedLab, from 47 GHz up: feedlab/dish_scan.py)
+    # scan of the real dish (mm-FeedLab, every band: feedlab/dish_scan.py)
     ("Scan della parabola reale", "Scan of the real dish"),
     ("Importa lo scan della parabola", "Import the dish scan"),
     ("nuvola di punti della superficie misurata con scanner 3D, laser o braccio di misura: STL, PLY, OBJ oppure testo XYZ/CSV/TXT/ASC/PTS con tre numeri per riga (x y z). Solo la superficie riflettente: togli supporti e braccio del feed",
