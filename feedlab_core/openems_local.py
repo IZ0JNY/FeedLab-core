@@ -687,7 +687,10 @@ def _slug(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", s).strip("_")[:60] or "job"
 
 
-def create_job(geo, cfg, label: str = "", study: str = "", project: dict | None = None) -> Path:
+def create_job(geo, cfg, label: str = "", study: str = "", project: dict | None = None,
+               plate_opt: dict | None = None) -> Path:
+    """plate_opt: {"body_min": mm} to size the λ/4 plate of cfg.plate together with the feed (feedlab_core.plate_opt):
+    the job runs the stack several times and its script is the driver plate_opt.py."""
     from .openems_sim import make_deep_script, mesh_estimate
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = _slug(f"{stamp}_{geo.kind}_{geo.f_ghz:g}GHz_{label}")
@@ -700,15 +703,69 @@ def create_job(geo, cfg, label: str = "", study: str = "", project: dict | None 
     inst = find_install()
     cfg.openems_root = inst.root or ""
     script = make_deep_script(geo, jd, cfg)
+    if plate_opt is not None and cfg.plate:
+        from . import plate_opt as _po
+        script = _po.driver_script(jd, script, geo.f_ghz, cfg.plate, body_min=float(plate_opt.get("body_min") or 0.0))
     meta = {"label": label or geo.kind, "study": study, "kind": geo.kind, "f_ghz": geo.f_ghz, "created": time.time(),
             "script": script.name, "params": {k: v for k, v in geo.params.items() if isinstance(v, (int, float))},
-            "cells_per_lambda": cfg.cells_per_lambda, "project": project or {}}
+            "cells_per_lambda": cfg.cells_per_lambda, "project": project or {},
+            **({"plate_opt": {"wg": cfg.plate.get("wg"), "a0": cfg.plate.get("a"), "t0": cfg.plate.get("thickness"),
+                              "b": cfg.plate.get("b"), "circ_diam": cfg.plate.get("circ_diam"),
+                              "corner_r": cfg.plate.get("corner_r"),
+                              **({"sections": cfg.plate["sections"]} if cfg.plate.get("sections") else {})}}
+               if plate_opt is not None and cfg.plate else {})}
     try:
         meta["est_time_s"] = 60.0 * float(mesh_estimate(geo, cfg)["time_min"])     # uncalibrated, for calibration
+        if "plate_opt" in meta:                  # typically 5-7 runs (3 to start, then Newton/Broyden steps)
+            n_ = len(cfg.plate.get("sections") or []) or 1  # stepped plate: 2n + 1 runs to start, then steps
+            meta["est_time_s"] *= PLATE_OPT_RUNS if n_ == 1 else 2 * n_ + 1 + 2 * n_
     except Exception:
         pass
     (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
     return jd
+
+
+def rf_params(params: dict) -> dict:
+    """The numeric quotes of a feed that shape its field: not the base/flange of the mounting (its outline and
+    thickness come from the sidebar and the assembly tab and do not touch the guide or the horn)."""
+    return {k: v for k, v in params.items() if isinstance(v, (int, float)) and not isinstance(v, bool)
+            and not k.startswith(("flange_", "base_"))}
+
+
+PLATE_OPT_RUNS = 7     # typical number of openEMS runs of a plate-and-feed job (at most 10)
+
+
+def plate_opt_jobs(kind: str, f_ghz: float, params: dict, plate: dict) -> list[dict]:
+    """Finished plate-and-feed jobs (feedlab_core.plate_opt) of this feed geometry and this standard plate, newest first:
+    each with its result (plate_opt.json: a, thickness, S11 at f0 of the standard and of the optimised plate).
+    Only the job folders with a plate_opt.py are read, so this is cheap enough for every rerun of the app."""
+    from . import plate_opt as _po
+    out = []
+    try:
+        dirs = sorted((d for d in work_dir().iterdir() if (d / "plate_opt.json").exists()), reverse=True)
+    except OSError:
+        return out
+    for jd in dirs:
+        meta = read_json(jd / "job.json", tries=1) or {}
+        po = meta.get("plate_opt")
+        if not po or meta.get("kind") != kind or abs(float(meta.get("f_ghz") or 0) - f_ghz) > 1e-6 \
+                or po.get("wg") != plate.get("wg"):
+            continue
+        if any(abs(float(po.get(k) or 0) - float(plate.get(v) or 0)) > 1e-3
+               for k, v in (("a0", "a"), ("t0", "thickness"), ("b", "b"), ("circ_diam", "circ_diam"),
+                            ("corner_r", "corner_r"))):
+            continue
+        ps, qs = po.get("sections") or [], plate.get("sections") or []
+        if len(ps) != len(qs) or any(abs(float(u[k]) - float(v[k])) > 1e-3 for u, v in zip(ps, qs)
+                                     for k in ("a", "b", "corner_r", "thickness")):
+            continue                                  # another number of steps, or other windows
+        jp = meta.get("params") or {}
+        if any(k not in jp or abs(float(jp[k]) - float(v)) > 1e-6 for k, v in rf_params(params).items()):
+            continue
+        r = _po.result(jd)
+        if r:
+            out.append({**r, "dir": str(jd), "label": meta.get("label"), "cells_per_lambda": meta.get("cells_per_lambda")})
+    return out
 
 
 def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None = None) -> str:
