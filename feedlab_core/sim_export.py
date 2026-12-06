@@ -10,7 +10,7 @@
   WR guide + flange | λ/4 plate | feed with a TE10 port at the back of the WR guide, optional prime-focus dish,
   open boundaries, hexahedral mesh, far-field monitors, time-domain solver settings). The solver is not started.
 * `assembly_step(geo, ...)`: the same model as one STEP assembly of named parts (port drawn as a thin sheet).
-* `cst_zip(geo, ...)`: the macro + the assembly STEP + PORTA_PORT.txt (port, axis, parts) + README.
+* `cst_zip(geo, ...)`: the macro + the assembly STEP + one STL per part + PORTA_PORT.txt (port, axis, parts) + README.
 
 Both cover the feeds with rotational symmetry (all FeedLab feeds except the rectangular horn).
 """
@@ -424,6 +424,28 @@ def _m(v: float) -> str:
     return f"{float(v):.3f}"
 
 
+def assembly_stl(geo, plate: dict | None = None, dish: dict | None = None) -> dict[str, bytes]:
+    """One STL per part (for FEKO and other surface solvers), same placement as the STEP; the port sheet is left out.
+    Metal parts at λ/200, the dish at λ/40 (its curvature is gentle, and the file stays small)."""
+    from .cad import _memo
+    return _memo("asm_stl", _assembly_stl, geo, plate or None, dish or None)
+
+
+def _assembly_stl(geo, plate, dish) -> dict[str, bytes]:
+    import cadquery as cq
+    lam0 = wavelength_mm(float(geo.f_ghz))
+    out = {}
+    with tempfile.TemporaryDirectory() as td:
+        for name, shape in assembly_parts(geo, plate, dish).items():
+            if name == "port":
+                continue
+            tol = lam0 / 40 if name == "dish" else max(0.005, lam0 / 200)
+            p = Path(td) / f"{name}.stl"
+            cq.exporters.export(shape, str(p), exportType="STL", tolerance=tol, angularTolerance=0.1)
+            out[name] = p.read_bytes()
+    return out
+
+
 def port_txt(geo, plate: dict | None = None, dish: dict | None = None) -> str:
     """Plain text with where the port, the axis and every part are (IT + EN), to place the port by hand."""
     lay = stack_layout(geo, plate, dish)
@@ -489,7 +511,8 @@ IT
      monitor di campo lontano a {ffs} GHz.
   4) Controlla il modello e avvia il Time Domain Solver. Il campo lontano è in 2D/3D Results > Farfields.
   I pezzi sono in metallo perfetto (PEC): per le perdite assegna il materiale (es. rame).
-  {step}: lo stesso assieme in un solo file STEP, pezzi con nome; {ports}: dove sono porta, asse e pezzi.{dish_it}
+  {step}: lo stesso assieme in un solo file STEP, pezzi con nome; stl/: un file STL per pezzo (FEKO e altri
+  solutori a superfici), stesse coordinate; {ports}: dove sono porta, asse e pezzi.{dish_it}
 
 EN
   1) CST Studio Suite: File > New > empty MW & RF & Optical project (or the Antenna > Horn template).
@@ -499,7 +522,8 @@ EN
      far-field monitors at {ffs} GHz.
   4) Check the model and start the Time Domain Solver. Far field: 2D/3D Results > Farfields.
   The parts are perfect metal (PEC): for losses assign a material (e.g. copper).
-  {step}: the same assembly in one STEP file, named parts; {ports}: where the port, the axis and the parts are.{dish_en}
+  {step}: the same assembly in one STEP file, named parts; stl/: one STL file per part (FEKO and other
+  surface solvers), same coordinates; {ports}: where the port, the axis and the parts are.{dish_en}
 """
 
 
@@ -520,15 +544,19 @@ def cst_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: int 
         m_en = "the feed in PEC (body of revolution + input guide) with the TE11 port at the back of the guide"
     dish_it = dish_en = ""
     if dish:
-        dish_it = ("\n  Parabola compresa: per l'insieme parabola + feed usa il solutore integrale (Integral Equation "
-                   "Solver),\n  che calcola solo le superfici metalliche e non milioni di celle d'aria.")
-        dish_en = ("\n  Dish included: for dish + feed use the Integral Equation Solver, which meshes only the metal "
+        dish_it = ("\n  Parabola compresa, nel componente «dish»: per simulare solo il feed escludilo dal calcolo con "
+                   "un clic.\n  Per l'insieme parabola + feed usa il solutore integrale (Integral Equation Solver), "
+                   "che calcola\n  solo le superfici metalliche e non milioni di celle d'aria.")
+        dish_en = ("\n  Dish included, in the \"dish\" component: to simulate the feed alone, exclude it from the run "
+                   "with one click.\n  For dish + feed use the Integral Equation Solver, which meshes only the metal "
                    "surfaces\n  instead of millions of air cells.")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(macro, cst_macro(geo, band_pct, cells_per_lambda, n_ff, end_db, plate=plate, dish=dish)
                    .encode("ascii", "replace"))
         z.writestr(step, assembly_step(geo, plate, dish))
+        for nm, data in assembly_stl(geo, plate, dish).items():
+            z.writestr(f"stl/{nm}.stl", data)
         z.writestr(ports, port_txt(geo, plate, dish).replace("\n", "\r\n").encode("utf-8"))
         z.writestr("LEGGIMI_README.txt", _CST_README.format(
             title=_title(geo), macro=macro, f_lo=f_lo, f_hi=f_hi, cells=int(cells_per_lambda),
