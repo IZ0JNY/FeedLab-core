@@ -34,6 +34,10 @@ class Flange:
     hole: float = 0.0             # published clearance diameter of the screw holes
     imperial: str = ""            # screw of the standard
     note: str = ""
+    boss: float = 0.0             # round MIL flanges: Ø of the raised contact boss of the face (the plate's centring
+                                  # step, Ivan 2026-12-06): Mi-Wave catalogue, Appendix B, column P (±0.13 mm):
+                                  # UG-383/U 0.500" (12.70), UG-385/387/U 0.375" (9.53); IEEE 1785.2 (WR-4, WR-3) is
+                                  # made to mate with UG-387, so the same 9.53
 
 
 FLANGES = {f.wg: f for f in [
@@ -45,16 +49,16 @@ FLANGES = {f.wg: f for f in [
     Flange("WR-34", "UBR 260", "square", 22.10, E=7.90, F=7.50, hole=3.07, imperial="4-40 UNC"),
     # Flann "Waveguide and Flange Data" (12/2025): A 19.05, E 6.73, F 6.35, 4 × Ø2.98; Mi-Wave: 4-40 screws
     Flange("WR-28", "UG-599/U", "square", 19.05, E=6.73, F=6.35, hole=2.98, imperial="4-40 UNC"),
-    Flange("WR-22", "UG-383/U", "round", 28.55, pcd=23.81, imperial="4-40 UNC"),
-    Flange("WR-19", "UG-383/U mod.", "round", 28.55, pcd=23.81, imperial="4-40 UNC"),
-    Flange("WR-15", "UG-385/U", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
-    Flange("WR-12", "UG-387/U", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
-    Flange("WR-10", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
-    Flange("WR-8", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
-    Flange("WR-6", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
-    Flange("WR-5", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
-    Flange("WR-4", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
-    Flange("WR-3", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC"),
+    Flange("WR-22", "UG-383/U", "round", 28.55, pcd=23.81, imperial="4-40 UNC", boss=12.70),
+    Flange("WR-19", "UG-383/U mod.", "round", 28.55, pcd=23.81, imperial="4-40 UNC", boss=12.70),
+    Flange("WR-15", "UG-385/U", "round", 19.05, pcd=14.29, imperial="4-40 UNC", boss=9.53),
+    Flange("WR-12", "UG-387/U", "round", 19.05, pcd=14.29, imperial="4-40 UNC", boss=9.53),
+    Flange("WR-10", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC", boss=9.53),
+    Flange("WR-8", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC", boss=9.53),
+    Flange("WR-6", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC", boss=9.53),
+    Flange("WR-5", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC", boss=9.53),
+    Flange("WR-4", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC", boss=9.53),
+    Flange("WR-3", "UG-387/U mod.", "round", 19.05, pcd=14.29, imperial="4-40 UNC", boss=9.53),
 ]}
 
 # screws: major diameter, tap drill, clearance drill (normal fit)

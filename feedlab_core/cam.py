@@ -279,6 +279,7 @@ def stack_pieces(p) -> list:
         q.build = "one"
         q.a, q.b, q.corner_r, q.thickness = w["a"], w["b"], w["r"], w["t"]
         q.body_t = w["t"] + (p.pocket_depth if i == len(ws) - 1 else 0.0)
+        q.spigot_h = getattr(p, "spigot_h", 0.0) if i == 0 else 0.0      # the centring step: on the WR-side plate
         out.append(q)
     return out
 
@@ -385,6 +386,13 @@ def advice(geo, p, material: str, f_ghz: float, tol_general: float | None = None
             M.append(_L("Raggio d'angolo molto piccolo: elettroerosione a filo (filo Ø 0.1 mm, raggio minimo ≈ 0.06 mm) "
                         "o microfresatura.",
                         "Very small corner radius: wire EDM (0.1 mm wire, minimum radius ≈ 0.06 mm) or micro milling."))
+        if getattr(p, "spigot_h", 0.0) > 0:
+            M.append(_L(f"Scalino di centraggio lato guida Ø {p.spigot_d:.2f} mm alto {p.spigot_h:.2f} mm: si fresa "
+                        f"via l'anello esterno fino al disco ({p.disc_t:.2f} mm), prima dei fori; la finestra passa "
+                        "anche nello scalino.",
+                        f"Centring step on the waveguide side, Ø {p.spigot_d:.2f} mm, {p.spigot_h:.2f} mm high: mill "
+                        f"away the outer ring down to the disc ({p.disc_t:.2f} mm) before the holes; the window runs "
+                        "through the step as well."))
         if p.pocket_depth > 0.01:
             M.append(_L(f"Tasca lato feed Ø {p.circ_diam:.3f} mm profonda {p.pocket_depth:.3f} mm: secondo piazzamento, "
                         "centrata sulla finestra.",
@@ -507,7 +515,7 @@ def plate_dxf(p, title: str = "") -> bytes:
 
 
 def _plate_view(doc, msp, p, title):
-    for n, c in (("OUTLINE", 7), ("WINDOW_WR_SIDE", 1), ("WINDOW_FEED_SIDE", 6), ("POCKET_FEED_SIDE", 4),
+    for n, c in (("OUTLINE", 7), ("STEP_WR_SIDE", 200), ("WINDOW_WR_SIDE", 1), ("WINDOW_FEED_SIDE", 6), ("POCKET_FEED_SIDE", 4),
                  ("HOLES_THROUGH", 2), ("HOLES_TAPPED", 3), ("PIN_HOLES", 5), ("COUNTERBORES", 30), ("TEXT", 8)):
         _layer(doc, n, c)
     if p.shape == "round":
@@ -515,6 +523,8 @@ def _plate_view(doc, msp, p, title):
     else:
         msp.add_lwpolyline(_rrect(0, 0, p.outer, p.outer, p.outer_r), format="xyb", close=True,
                            dxfattribs={"layer": "OUTLINE"})
+    if getattr(p, "spigot_h", 0.0) > 0:            # centring step: its edge, height in the layer's text below
+        msp.add_circle((0, 0), p.spigot_d / 2, dxfattribs={"layer": "STEP_WR_SIDE"})
     for w in windows(p):
         lay = "WINDOW_WR_SIDE" if w["side"] == "wr" else "WINDOW_FEED_SIDE"
         msp.add_lwpolyline(_rrect(0, 0, w["a"], w["b"], w["r"], w["rot"]), format="xyb", close=True,
@@ -529,6 +539,8 @@ def _plate_view(doc, msp, p, title):
             if h.kind in ("cbore", "csk") and h.cb_dia:
                 msp.add_circle((h.x, h.y), h.cb_dia / 2, dxfattribs={"layer": "COUNTERBORES"})
     txt = (title or product.NAME) + f"  -  {p.f_ghz:g} GHz  -  {p.wg}  -  mm  -  view from the waveguide side"
+    if getattr(p, "spigot_h", 0.0) > 0:
+        txt += f"  -  step D{p.spigot_d:.2f} x {p.spigot_h:.2f} high, disc {p.disc_t:.2f}"
     msp.add_text(_ascii(txt), height=max(0.5, p.outer / 30),
                  dxfattribs={"layer": "TEXT"}).set_placement((-p.outer / 2, -p.outer / 2 - 3))
 
@@ -696,6 +708,27 @@ def _pocket_circle(dia, depth, D, cc, max_rpm, x=0.0, y=0.0):
     return g
 
 
+def _ring_face(r_in, r_out, depth, D, cc, max_rpm):
+    """Mills away the ring r_in … r_out down to −depth (the plate around its centring step): concentric climb
+    passes, the last one on r_in + tool radius so the step keeps its Ø."""
+    R = D / 2
+    rpm, F, ap = _mill_params(D, cc, max_rpm)
+    rads, rr = [], r_out + R
+    while rr > r_in + R + 1e-6:
+        rads.append(rr)
+        rr -= 0.6 * D
+    rads.append(r_in + R)
+    g = [f"S{rpm} M03", "G00 Z1."]
+    nz = max(1, math.ceil(depth / ap))
+    for i in range(1, nz + 1):
+        z = -depth * i / nz
+        g += [f"G00 X{_n(rads[0] + 2)} Y0.", f"G01 Z{_n(z)} F{max(5, F // 3)}"]
+        for rr in rads:
+            g += [f"G01 X{_n(rr)} Y0. F{F}", f"G02 X{_n(rr)} Y0. I{_n(-rr)} J0. F{F}"]
+        g += [f"G01 X{_n(rads[-1] + 0.5)}", "G00 Z1."]
+    return g
+
+
 def plate_gcode(p, material: str, title: str = "", max_rpm: int = 12000) -> str:
     """Milling program of the plate (ISO/Fanuc, G17): set-up 1 from the waveguide side, set-up 2 from the feed side
     when something is cut there. A stacked plate gets one program per plate, WR side first."""
@@ -722,11 +755,19 @@ def _plate_gcode(p, material: str, title: str = "", max_rpm: int = 12000) -> str
           "G21 G17 G40 G49 G80 G90", "G54", ""]
     tool = 1
     holes = list(p.mount.plate_holes) if p.mount is not None else []
+    sp = float(getattr(p, "spigot_h", 0.0) or 0.0)
     # set-up 1, waveguide side up
     g.append(_c("SET-UP 1: WAVEGUIDE SIDE UP"))
+    if sp > 0:                       # centring step: the ring outside it comes down to the disc, before the holes
+        Ds = 6.0 if p.outer > 20 else 3.0
+        g += [_c(f"T{tool} END MILL D{Ds:g}: CENTRING STEP D{p.spigot_d:.2f} HEIGHT {sp:.2f}, RING DOWN TO Z-{sp:.2f}"),
+              f"T{tool} M06", f"G43 H{tool}", "M08"]
+        g += _ring_face(p.spigot_d / 2, p.outer / 2, sp, Ds, cc, max_rpm)
+        g += ["G00 Z20. M09", ""]
+        tool += 1
     if holes:
         g += [_c(f"T{tool} SPOT DRILL 90 DEG"), f"T{tool} M06", f"G43 H{tool}", f"S{min(max_rpm, 6000)} M03",
-              "G00 Z5. M08", "G98 G81 R1. Z-0.15 F60"]
+              "G00 Z5. M08", f"G98 G81 R{_n(1.0 - sp)} Z-{_n(sp + 0.15)} F60"]
         g += [f"X{_n(h.x)} Y{_n(h.y)}" for h in holes]
         g += ["G80", "G00 Z20. M09", ""]
         tool += 1
@@ -748,14 +789,15 @@ def _plate_gcode(p, material: str, title: str = "", max_rpm: int = 12000) -> str
             Dc = next((s for s in (6, 5, 4, 3, 2.5, 2, 1.5, 1.2, 1, 0.8, 0.6, 0.5) if s <= Dc + 1e-9), 0.5)
             g += [_c(f"T{tool} END MILL D{Dc:g}: COUNTERBORE D{h.cb_dia:.3f} DEPTH {h.cb_depth:.3f}"),
                   f"T{tool} M06", f"G43 H{tool}"]
-            g += _pocket_circle(h.cb_dia, h.cb_depth, Dc, cc, max_rpm, h.x, h.y)
+            body = _pocket_circle(h.cb_dia, h.cb_depth, Dc, cc, max_rpm, h.x, h.y)
+            g += [_shift_z(line, -sp) for line in body] if sp else body
             g += ["G00 Z20.", ""]
         if cb:
             tool += 1
         csk = [h for h in holes if h.kind == "csk" and h.cb_dia > 0]
         if csk:
             g += [_c(f"T{tool} COUNTERSINK 90 DEG TO D{csk[0].cb_dia:.3f}"), f"T{tool} M06", f"G43 H{tool}",
-                  f"S{min(max_rpm, 3000)} M03", "G00 Z5.", f"G98 G82 R1. Z-{_n(csk[0].cb_dia / 2)} P200 F60"]
+                  f"S{min(max_rpm, 3000)} M03", "G00 Z5.", f"G98 G82 R{_n(1.0 - sp)} Z-{_n(sp + csk[0].cb_dia / 2)} P200 F60"]
             g += [f"X{_n(h.x)} Y{_n(h.y)}" for h in csk]
             g += ["G80", "G00 Z20.", ""]
             tool += 1
