@@ -72,6 +72,12 @@ class DeepConfig:
     grading: float = 1.4                  # max ratio of neighbouring cells from the feed mesh to the air mesh
     min_cell_frac: float = 0.2            # merge mesh lines closer than this x feed cell (a tiny cell shrinks
                                           # the time step); 0.2 cell at 100 c/λ = λ/500, 0 = exact lines
+    fine_zone: str = "auto"               # where the cells_per_lambda mesh goes across the axis: "feed" = the whole
+                                          # feed out to its outer radius (and the plate's outline), "inner" = the
+                                          # air the field fills (horn, aperture rim, chokes: fine_radius) and graded
+                                          # through the solid walls, flange and plate outline, whose surfaces stay
+                                          # mesh lines; "auto" = "inner" from 40 GHz up, where walls and flanges
+                                          # of fixed size are several wavelengths thick
     plate: dict = field(default_factory=dict)   # λ/4 matching plate + WR input guide (plate_payload); empty = the
                                           # feed alone, fed by its circular guide (TE11 port)
     openems_root: str = ""                # filled in by openems_local when known
@@ -89,12 +95,33 @@ class DeepConfig:
         return c
 
 
+FINE_ZONE_AUTO_GHZ = 40.0
+
+
+def fine_radius(geo: FeedGeometry) -> float:
+    """Radius of the air the field fills: the aperture and the surfaces of the front λ/2 (choke rings), but not
+    the outer edge of the front rim, plus λ/2 of air. Beyond it only solid metal (walls, flange) and the weak field
+    on the outer front face and behind the feed."""
+    lam0 = 299.792458 / geo.f_ghz
+    z_ap = float(geo.z_aperture)
+    front = sorted({round(float(r), 6) for p in geo.polygons for r, z in p if z >= z_ap - 0.5 * lam0})[:-1]
+    return min(float(geo.outer_radius), max([float(geo.r_aperture), float(geo.r_input)] + front) + 0.5 * lam0)
+
+
+def fine_zone_of(cfg: "DeepConfig", f0: float) -> str:
+    z = (cfg.fine_zone or "auto").lower()
+    if z == "auto":
+        return "inner" if f0 >= FINE_ZONE_AUTO_GHZ else "feed"
+    return z
+
+
 def geometry_payload(geo: FeedGeometry) -> dict:
     polys = [[[float(r) for r, _ in p], [float(z) for _, z in p]] for p in geo.polygons]
     return {"kind": geo.kind, "f0_ghz": float(geo.f_ghz), "params": {k: (float(v) if isinstance(v, (int, float, np.floating)) else v)
                                                                        for k, v in geo.params.items()},
             "polys": polys, "r_input": float(geo.r_input), "z_aperture": float(geo.z_aperture),
-            "outer_radius": float(geo.outer_radius), "r_aperture": float(geo.r_aperture)}
+            "outer_radius": float(geo.outer_radius), "r_aperture": float(geo.r_aperture),
+            "r_fine": fine_radius(geo)}
 
 
 def plate_payload(p) -> dict:
@@ -168,7 +195,11 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
     grade_len = res * sum(gr ** k for k in range(int(n_grade)))
     def _n(fine_len, air_len):
         return fine_len / res + 2 * n_grade + max(0.0, air_len - 2 * grade_len) / res_air + 16
-    nxy = _n(2 * r_max, 2 * pad)
+    if fine_zone_of(c, geo.f_ghz) == "inner":
+        r_f = fine_radius(geo)
+        nxy = _n(2 * r_f, 2 * (r_max - r_f) + 2 * pad)
+    else:
+        nxy = _n(2 * r_max, 2 * pad)
     nz = _n(geo.z_aperture + t_pl, pad - z_back - t_pl)
     cells = nxy * nxy * nz / int(c.symmetry or 1)
     # Courant step of a uniform mesh, and the ~ pulse length + ringing: empirical 8-30k steps for feeds
@@ -180,6 +211,14 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
     t_s = cells * ts / (speed_mcs * 1e6)
     return {"cells": int(cells), "nx": int(nxy), "nz": int(nz), "res_mm": res, "timesteps_est": int(ts),
             "ram_mb": cells * 90 / 1e6 + 150, "time_min": t_s / 60.0}
+
+
+def config_of_script(src: str) -> tuple[str, str]:
+    """(payload JSON, script with @@CONFIG_JSON@@ in its place) of a script written by make_deep_script: the
+    plate-and-feed optimisation (feedlab_core.plate_opt) re-runs the same model with other plate sizes."""
+    a = src.index('CFG = json.loads(r"""') + len('CFG = json.loads(r"""')
+    b = src.index('""")', a)
+    return src[a:b], src[:a] + "@@CONFIG_JSON@@" + src[b:]
 
 
 def make_deep_script(geo: FeedGeometry, out_dir: str | Path, cfg: DeepConfig | None = None,
@@ -194,7 +233,7 @@ def make_deep_script(geo: FeedGeometry, out_dir: str | Path, cfg: DeepConfig | N
     (out_dir / "feed.json").write_text(json.dumps(payload, indent=1))
     js = json.dumps(payload, ensure_ascii=True).replace("'", "\\u0027")
     path = out_dir / (name or f"sim_{geo.kind}.py")
-    path.write_text(_TEMPLATE.replace("@@CONFIG@@", js).replace("@@NAME@@", path.name), encoding="utf-8")
+    path.write_text(_TEMPLATE.replace("@@FZ_GHZ@@", repr(FINE_ZONE_AUTO_GHZ)).replace("@@CONFIG@@", js).replace("@@NAME@@", path.name), encoding="utf-8")
     return path
 
 
@@ -371,12 +410,19 @@ def build(sim_path):
         """fine mesh (res) through the feed [lo, hi], graded (ratio 1.4) to res_air out to the domain ends"""
         inner = merge(sorted(set([v for v in lines if lo <= v <= hi] + [lo, hi])), keep)
         inner = list(SmoothMeshLines(np.array(inner), res, ratio=GR))
-        allv = np.array(sorted(set(inner + [float(e) for e in ends] + [v for v in lines if not lo <= v <= hi])))
+        outer = merge(sorted(set(v for v in lines if not lo <= v <= hi)))
+        allv = np.array(sorted(set(inner + [float(e) for e in ends] + outer)))
         return SmoothMeshLines(allv, res_air, ratio=GR)
 
     m_f = 2 * res
     GR = float(C.get("grading") or 1.4)
-    half = graded([v for v in xy if v >= 0], 0.0, R_MAX + m_f, (0.0, R_MAX + pad),
+    # fine mesh across the axis: the whole feed, or (mm bands) only the air the field fills, graded through the
+    # solid walls, flange and plate outline (their surfaces stay mesh lines)
+    zone = C.get("fine_zone") or "auto"
+    if zone == "auto":
+        zone = "inner" if G["f0_ghz"] >= @@FZ_GHZ@@ else "feed"
+    R_F = min(R_MAX, float(G.get("r_fine") or R_MAX)) if zone == "inner" else R_MAX
+    half = graded([v for v in xy if v >= 0], 0.0, R_F + m_f, (0.0, R_MAX + pad),
                   keep=(0.0,) + ((0.5 * WA, 0.5 * WB) if PL else (R_IN,)))
     full = sorted(set([-v for v in half] + list(half)))       # mirror of the half mesh: identical cells either way
     mesh.SetLines("x", half if SYM else full)
@@ -452,7 +498,7 @@ def build(sim_path):
 
     info = dict(nx=len(x_lines), ny=len(y_lines), nz=len(z_lines),
                 cells=len(x_lines) * len(y_lines) * len(z_lines), res_mm=res)
-    return dict(FDTD=FDTD, CSX=CSX, port=port, nf2ff=nf2ff, unit=unit, info=info, Z_AP=Z_AP)
+    return dict(FDTD=FDTD, CSX=CSX, port=port, nf2ff=nf2ff, unit=unit, info=info, Z_AP=Z_AP, PORT_Z=float(stop[2]))
 
 
 def preview():
@@ -512,6 +558,12 @@ def main(post_only=False):
     freq = np.linspace(f_lo, f_hi, int(C["n_freq"]))
     port.CalcPort(sim_path, freq)
     s11 = port.uf_ref / port.uf_inc
+    # S11 is referred to the port's measuring plane (z = PORT_Z < 0); the feed alone also gets it at its input face
+    # z = 0, as the λ/4 plate sees it (FeedLab sizes the plate for plate + feed as one system)
+    try:
+        s11_face = s11 * np.exp(2j * np.real(port.beta) * (0.0 - m["PORT_Z"]) * unit) if not C.get("plate") else None
+    except Exception:
+        s11_face = None
     try:
         zin = port.uf_tot / port.if_tot
     except Exception:
@@ -551,7 +603,8 @@ def main(post_only=False):
                meta=dict(kind=G["kind"], f0_ghz=G["f0_ghz"], params=G["params"], label=C.get("label", "")),
                geometry=G, config=C, mesh=m["info"],
                timing=dict(fdtd_s=t_fdtd, total_s=time.time() - T_START, post_only=bool(post_only)),
-               freq_ghz=_l(freq / 1e9), s11_re=_l(s11.real), s11_im=_l(s11.imag),
+               freq_ghz=_l(freq / 1e9), s11_re=_l(s11.real), s11_im=_l(s11.imag), port_ref_z_mm=m["PORT_Z"],
+               **({"s11_face_re": _l(s11_face.real), "s11_face_im": _l(s11_face.imag)} if s11_face is not None else {}),
                zin_re=_l(np.real(zin)), zin_im=_l(np.imag(zin)), pacc=_l(pacc),
                ff=ff, sphere=sphere, phase_ref="aperture plane z = Z_AP",
                # v1-compatible keys (cuts at f0)
