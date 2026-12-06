@@ -21,7 +21,8 @@ AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date fo
 
 INPUT_KEYS = ["f_ghz", "feed_kind", "material", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg", "mount_ui",
               "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario",
-              "measurements"]
+              "measurements", "plate_joint", "plate_w_joint", "plate_w_steps", "plate_w_build",
+              "plate_w_spigot", "plate_w_spigot_h"]
 
 
 def _clean(o):
@@ -47,12 +48,12 @@ def _clean(o):
 def default_scenario(f_ghz: float) -> dict:
     """Receive scenario used when the Laboratory has not set one (same defaults as the Laboratory)."""
     return {"elev_deg": 30.0, "nf_db": 1.0 if f_ghz < 30 else 3.0 if f_ghz < 80 else 8.0, "line_loss_db": 0.1,
-            "rms_mm": 0.1, "zenith_db": 0.1 if f_ghz < 20 else 0.3 if f_ghz < 60 else 1.0}
+            "rms_mm": 0.1, "zenith_db": 0.1 if f_ghz < 20 else 0.3 if f_ghz < 60 else 1.0 if f_ghz < 200 else 2.0}
 
 
 def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     """Project dictionary from the app state S and the current feed geometry."""
-    from . import __version__, explore, geometry, i18n, modematch, noise
+    from . import explore, geometry, i18n, modematch, noise, product
     f = float(S["f_ghz"])
     d = S["dish"]
     kind = S["feed_kind"]
@@ -60,12 +61,19 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     sc = explore.Scenario(d.kind, d.D_mm, d.fD, max(sc_d["elev_deg"], 1), noise.receiver_temp(sc_d["nf_db"]),
                           sc_d["zenith_db"], 290.0, sc_d["rms_mm"], sc_d["line_loss_db"], material=S["material"])
     over = dict((S.get("overrides") or {}).get(kind, {}))
-    out = {"format": FORMAT, "schema": SCHEMA, "app_version": __version__,
+    out = {"format": FORMAT, "schema": SCHEMA, "app_version": product.VERSION, "app": product.NAME,
            "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "inputs": {**{k: S.get(k) for k in INPUT_KEYS}, "overrides": over,
                       "dish": {"kind": d.kind, "D_mm": d.D_mm, "fD": d.fD, "f_mm": d.f_mm, "note": d.note},
-                      "feed_name": i18n.tr(geometry.FEED_TYPES.get(kind, kind)), "scenario": sc_d,
+                      "feed_name": i18n.tr(geometry.feed_name(kind)), "scenario": sc_d,
                       "fd_design_used": fd_design}}
+    if kind in geometry.IMPORTED_FEED_TYPES:        # the STEP file goes inside the project: it opens anywhere
+        from . import step_import
+        sha = over.get("step", "")
+        if sha in step_import.REGISTRY:
+            import base64
+            data, fname = step_import.REGISTRY[sha]
+            out["inputs"]["step_file"] = {"name": fname, "sha1": sha, "data_b64": base64.b64encode(data).decode("ascii")}
     out["geometry"] = {"params": {k: v for k, v in geo.params.items() if isinstance(v, (int, float, str))},
                        "length_mm": geo.length, "aperture_diam_mm": 2 * getattr(geo, "r_aperture", 0.0),
                        "input_diam_mm": 2 * getattr(geo, "r_input", 0.0),
@@ -96,8 +104,60 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     return _clean(out)
 
 
-def plate_obj(S, f):
-    """The λ/4 matching plate object as set in the WR plate tab (None if not designed yet)."""
+def plate_joint(S, f, any_switch: bool = False):
+    """{"a", "thickness", ...} of the plate sized together with the feed by openEMS, when the WR plate tab uses it
+    and it was made for this band, guide, circular guide, corner radius, version and plate body; else None."""
+    j = S.get("plate_joint")
+    rf = S.get("plate_rf")
+    if not j or not rf or not (any_switch or S.get("plate_w_joint", True)):
+        return None
+    return j if list(j.get("sig") or []) == joint_sig(S, f) else None
+
+
+def plate_steps(S) -> tuple[int, str | None]:
+    """(number of windows 1/2/3, build) of the plate as set in the WR plate tab (stepped transformer)."""
+    try:
+        n = int(S.get("plate_w_steps") or 1)
+    except (TypeError, ValueError):
+        n = 1
+    n = n if n in (1, 2, 3) else 1
+    return n, (S.get("plate_w_build") if n == 2 else "stack" if n == 3 else None)
+
+
+def plate_spigot(S, f) -> float:
+    """Height (mm) of the plate's centring step as set in the WR plate tab: 0 when it is off or the band/guide has none
+    (feedlab_core.plate.spigot_allowed: round flanges from 47 GHz)."""
+    from . import plate
+    if not S.get("plate_w_spigot") or not plate.spigot_allowed(float(f), S.get("wr_wg") or ""):
+        return 0.0
+    try:
+        h = float(S.get("plate_w_spigot_h") or plate.SPIGOT_H_DEFAULT)
+    except (TypeError, ValueError):
+        h = plate.SPIGOT_H_DEFAULT
+    return h if h > 0 else 0.0
+
+
+def plate_body_min(S, f) -> float:
+    """Thinnest plate body for the plate sized together with the feed (openEMS «body_min»): the user's plate thickness,
+    plus the centring step when it is on (feedlab_core.plate.body_min)."""
+    from . import plate
+    return plate.body_min(float(f), (S.get("mount_ui") or {}).get("plate_t"), plate_spigot(S, f))
+
+
+def joint_sig(S, f) -> list:
+    """What a plate sized with the feed must match: band, guide, Ø, corner radius, version, plate body and, for a
+    stepped plate, steps and build (a one-step plate keeps the signature it always had)."""
+    rf = S.get("plate_rf") or (None, 0.0, 0.0, False)
+    sig = [S.get("wr_wg"), round(float(f), 6), round(float(rf[1]), 4), round(float(rf[2]), 4), bool(rf[3]),
+           round(float(((S.get("mount_ui") or {}).get("plate_t")) or 0.0), 3)]
+    n, build = plate_steps(S)
+    sp = plate_spigot(S, f)
+    return sig + (["steps", n, build or ""] if n > 1 else []) + (["spigot", round(sp, 3)] if sp > 0 else [])
+
+
+def plate_obj(S, f, standard: bool = False):
+    """The λ/4 matching plate object as set in the WR plate tab (None if not designed yet). standard: the plate of
+    the formula even when the tab uses the one sized together with the feed by openEMS."""
     from . import plate
     wg = S.get("wr_wg")
     rf = S.get("plate_rf")
@@ -105,7 +165,9 @@ def plate_obj(S, f):
         return None
     pol, dcirc, rr, opt = rf
     mu = S.get("mount_ui") or {}
-    return plate.design_plate(f, wg, dcirc, pol, rr, opt, holes=mu.get("system", "metric") if mu.get("holes") else None,
+    n, build = plate_steps(S)
+    return plate.design_plate(f, wg, dcirc, pol, rr, opt, steps=n, build=build, spigot_h=plate_spigot(S, f),
+                              joint=None if standard else plate_joint(S, f), holes=mu.get("system", "metric") if mu.get("holes") else None,
                                 plate_screw=mu.get("plate_screw"), base_holes=mu.get("base_holes", "flange"),
                                 hole_dia=mu.get("hole_dia"), thread=mu.get("thread"), cbore=bool(mu.get("cbore")),
                                 cb_depth=mu.get("cb_depth"), cb_dia=mu.get("cb_dia"), pins=bool(mu.get("pins", True)),
@@ -125,8 +187,14 @@ def plate_of(S, f):
         if pl is None:
             return {"wg": wg}
         pol, dcirc, rr, opt = S["plate_rf"]
+        j = plate_joint(S, f)
         return {"wg": wg, "pol": pol, "circ_diam_mm": dcirc, "corner_r_mm": rr, "optimised": opt,
-                **{k: v for k, v in pl.__dict__.items() if isinstance(v, (int, float, str, bool))}}
+                **{k: v for k, v in pl.__dict__.items() if isinstance(v, (int, float, str, bool))},
+                **({"steps": pl.steps, "build": pl.build, "sections": pl.sections,
+                    "machining_warnings": pl.machining} if pl.steps > 1 else {}),
+                **({"sized_with_feed": {k: j[k] for k in ("a", "thickness", "s11_f0_db", "std_s11_f0_db", "sig",
+                                                          "sections")
+                                        if k in j}, "standard": pl.std} if j else {})}
     except Exception as e:
         return {"wg": wg, "error": str(e)}
 
@@ -272,6 +340,11 @@ def apply(S, p: dict) -> None:
     i = p["inputs"]
     d = i["dish"]
     retired_check(i.get("feed_kind"))     # before touching the session: the open design stays as it is
+    sf = i.get("step_file")
+    if sf:                                # feed imported from a STEP file: its bytes are in the project
+        import base64
+        from . import step_import
+        step_import.register(base64.b64decode(sf["data_b64"]), sf.get("name", "feed.step"))
     reset_design(S)
     S["dish"] = Dish(d["kind"], d["D_mm"], d["fD"], d.get("f_mm"), d.get("note", ""))
     S["measurements"] = {}                 # measurements belong to the project being opened

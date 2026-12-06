@@ -33,6 +33,16 @@ FEED_TYPES = {
     "iz0jny": "Dual-Flare, IZ0JNY",
 }
 
+# a feed imported from a STEP file (step_import.py): not designed by FeedLab, so it is not in FEED_TYPES (wizard,
+# tests and design rules go through FEED_TYPES), but it is offered at the end of the feed type list
+IMPORTED_FEED_TYPES = {"step_import": "Feed importato da file STEP"}
+
+
+def feed_name(kind: str) -> str:
+    """Italian name of a feed type (i18n key), the imported and the retired ones too."""
+    return FEED_TYPES.get(kind) or IMPORTED_FEED_TYPES.get(kind) or RETIRED_FEED_TYPES.get(kind) or str(kind)
+
+
 # simple horns taken out of the feed list (1.0.3, Ivan): their builders stay, but they are no longer offered in
 # the feed type list or in the wizard, and a project file made with one of them is refused with a clear message
 RETIRED_FEED_TYPES = {
@@ -49,6 +59,15 @@ CORRUGATED_KINDS = {"axial_corrugated"}
 CHOKE_KINDS = {"ve4ma", "chaparral"}
 # smooth W2IMU-type horns (input guide A, cone, aperture B, phasing cylinder C)
 W2IMU_KINDS = {"w2imu", "w2imu_oe2igl", "large_w2imu"}
+# 241 GHz (from 200 GHz): for now only the W2IMU family and the Skobelev (Ivan, 2026-12-05)
+FEEDS_ABOVE_200 = W2IMU_KINDS | {"skobelev"}
+
+
+def feeds_for(f_ghz: float | None) -> list[str]:
+    """Feed types offered at this frequency (list order kept)."""
+    if f_ghz and f_ghz >= 200.0:
+        return [k for k in FEED_TYPES if k in FEEDS_ABOVE_200]
+    return list(FEED_TYPES)
 
 # amateur band names used in short titles: (low GHz, high GHz, label)
 _BANDS = [(1.24, 1.30, "1.2"), (2.30, 2.45, "2.3"), (3.30, 3.50, "3.4"), (5.65, 5.925, "5.7"), (10.0, 10.5, "10"),
@@ -680,6 +699,9 @@ def _finish_impl(kind, f, params, profile, t, extra_polys=None, notes=None, desi
             d = fl_t + t + 0.5 - z_first
             rest = profile[2:] if z_first > 0 else profile[1:]
             profile = [(0.0, r0), (z_first + d, r0)] + [(z + d, r) for z, r in rest]
+            # rings and cups (VE4MA, Chaparral) move with the horn: at 241 GHz the 3.8 mm base is longer than the
+            # whole choke feed and the ring was left buried in the base, closed (polygons are (r, z))
+            extra_polys = [[(r, z + d) for r, z in poly] for poly in extra_polys] if extra_polys else extra_polys
             if "input_length" in params:
                 params = {**params, "input_length": params["input_length"] + d}
             notes = list(notes or []) + [f"guida d'ingresso allungata di {d:.2f} mm per la flangia forata"]
@@ -846,6 +868,9 @@ def build(kind: str, f_ghz: float, *, fD: float | None = None, opening_deg: floa
           wall: float | None = None, **kw) -> FeedGeometry:
     """Build a feed geometry. fD = prime-focus (or offset-equivalent) f/D; opening_deg = full dish
     opening angle (OE2IGL guides). Extra keyword arguments override design values."""
+    if kind in IMPORTED_FEED_TYPES:
+        from . import step_import
+        return step_import.build(f_ghz, **kw)
     lam = wavelength_mm(f_ghz)
     t = wall if wall is not None else wall_default(f_ghz)
     if opening_deg is None and fD is not None:

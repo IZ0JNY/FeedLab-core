@@ -1,4 +1,4 @@
-"""Waveguide helpers: cutoff, guide wavelength, standard sizes for 10-134 GHz."""
+"""Waveguide helpers: cutoff, guide wavelength, standard sizes for 10-241 GHz."""
 from __future__ import annotations
 
 import math
@@ -63,6 +63,8 @@ RECT_WG = {w.name: w for w in [
     RectWG("WR-8", 2.032, 1.016, 90.0, 140.0),
     RectWG("WR-6", 1.651, 0.826, 110.0, 170.0),
     RectWG("WR-5", 1.295, 0.648, 140.0, 220.0),
+    RectWG("WR-4", 1.092, 0.546, 170.0, 260.0),     # WR-4.3 (IEEE 1785-1 WM-1092)
+    RectWG("WR-3", 0.864, 0.432, 220.0, 330.0),     # WR-3.4 (IEEE 1785-1 WM-864)
 ]}
 
 # Amateur microwave bands commonly used (narrowband segments), GHz

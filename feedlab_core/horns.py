@@ -50,6 +50,7 @@ class Design:
 
 
 # ---------------- W2IMU dual-mode ----------------
+W2IMU_B_MIN = 1.22          # λ: smallest output section where TM11 propagates (0.82 B > λ)
 def w2imu_phasing_length_lambda(B_lambda: float) -> float:
     """C = 0.75 / (1/lg_TE11 - 1/lg_TM11) in the output section of diameter B (Turrin/W1GHZ)."""
     lg1 = guide_wavelength(1.0, 1.706 * B_lambda)
@@ -66,7 +67,15 @@ def w2imu(f_ghz: float, B_lambda: float | None = None, fD: float | None = None,
             raise ValueError("give B_lambda or fD")
         B_lambda = 2.35 * fD
     notes = []
-    if not 1.22 <= B_lambda <= 1.9:
+    if B_lambda < W2IMU_B_MIN:
+        # below ≈1.22 λ the TM11 mode is cut off in the output section and the horn cannot be phased (crash
+        # "mode is below cutoff" with a prime focus dish at f/D 0.38): smallest working aperture, with a warning
+        notes.append(("ATTENZIONE: il W2IMU classico non arriva a questo f/D: l'apertura richiesta è sotto il taglio "
+                      "del TM11, quindi è usata l'apertura minima e la parabola sarà sotto-illuminata. Per f/D più corti "
+                      "scegli un altro feed (VE4MA, Chaparral, guida circolare aperta)")
+                     + f" — B {B_lambda:.2f} → {W2IMU_B_MIN:.2f} λ")
+        B_lambda = W2IMU_B_MIN
+    elif B_lambda > 1.9:
         notes.append("B fuori da 1.22-1.9 λ: TM11 sotto il taglio o propagano modi superiori (TE12)")
     flare = flare_half_deg or 44.6 / B_lambda
     C = w2imu_phasing_length_lambda(B_lambda)
