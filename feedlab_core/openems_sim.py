@@ -135,7 +135,12 @@ def plate_payload(p) -> dict:
             "corner_r": float(p.corner_r), "thickness": float(p.thickness),
             "body_t": float(p.body_t) if (p.body_t or 0) > p.thickness + 0.01 else float(p.thickness),
             "circ_diam": float(p.circ_diam), "outer": float(p.outer), "shape": p.shape,
-            "flange_t": WR_FLANGE_T}
+            "flange_t": WR_FLANGE_T,
+            # stepped transformer: every window, WR side first (one step: a, b, corner_r, thickness above, and no
+            # "sections", so the one-step jobs and their caches stay the same)
+            **({"sections": [{"a": float(q["a"]), "b": float(q["b"]), "corner_r": float(q["r"]),
+                              "thickness": float(q["t"])} for q in p.sections]}
+               if len(getattr(p, "sections", None) or []) > 1 else {})}
 
 
 WR_FLANGE_T = 5.0       # mm, flange of the WR guide behind the plate (same outline as the plate): it closes the
@@ -372,9 +377,16 @@ def build(sim_path):
         FL_T = float(PL.get("flange_t") or 5.0)
         z_back = -T_PL - FL_T - max(1.25 * lam0, 3 * R_IN, 1.5 * WA)
         R_MAX = max(R_MAX, 0.5 * float(PL["outer"]))
-        xy_pl = [0.5 * WA, 0.5 * WB, 0.5 * WA + w_in, 0.5 * WB + w_in, 0.5 * float(PL["a"]), 0.5 * float(PL["b"]),
-                 0.5 * float(PL["outer"])] + ([0.5 * float(PL["circ_diam"])] if T_PL - T_AP > 1e-6 else [])
+        SECS = PL.get("sections") or [{"a": PL["a"], "b": PL["b"], "corner_r": PL.get("corner_r") or 0.0,
+                                       "thickness": T_AP}]
+        xy_pl = [0.5 * WA, 0.5 * WB, 0.5 * WA + w_in, 0.5 * WB + w_in, 0.5 * float(PL["outer"])] \
+            + [0.5 * float(q[k]) for q in SECS for k in ("a", "b")] \
+            + ([0.5 * float(PL["circ_diam"])] if T_PL - T_AP > 1e-6 else [])
         z_pl = [-T_PL, -(T_PL - T_AP), -T_PL - FL_T]
+        _z = -T_PL
+        for q in SECS[:-1]:                                 # boundaries between the windows of a stepped plate
+            _z += float(q["thickness"])
+            z_pl.append(_z)
     xy = sorted(set([-R_MAX - pad, R_MAX + pad, 0.0]
                     + ([] if PL else [-R_IN, R_IN, -(R_IN + w_in), R_IN + w_in])
                     + [s * float(r) for p in POLYS for r in p[0] for s in (1, -1)]
@@ -446,14 +458,18 @@ def build(sim_path):
         metal.AddBox([-(0.5 * WB + w_in), -(0.5 * WA + w_in), z_back], [0.5 * WB + w_in, 0.5 * WA + w_in, -T_PL],
                      priority=10)
         cut.AddBox([-0.5 * WB, -0.5 * WA, z_back], [0.5 * WB, 0.5 * WA, -T_PL], priority=20)
-        hx, hy = 0.5 * float(PL["b"]), 0.5 * float(PL["a"])
-        rc = min(float(PL.get("corner_r") or 0.0), 0.99 * hx, 0.99 * hy)
-        pts = []                                            # rounded rectangle, 9 points per corner arc
-        for sx, sy, a0 in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
-            for k in range(9 if rc > 0 else 1):
-                ang = np.radians(a0 + 90.0 * k / 8)
-                pts.append((sx * (hx - rc) + rc * np.cos(ang), sy * (hy - rc) + rc * np.sin(ang)))
-        cut.AddLinPoly(points=np.array(pts).T, norm_dir="z", elevation=-T_PL, length=T_AP, priority=20)
+        z_w = -T_PL
+        for q in SECS:                                      # windows from the WR side (window 0) to the feed side
+            hx, hy = 0.5 * float(q["b"]), 0.5 * float(q["a"])
+            rc = min(float(q.get("corner_r") or 0.0), 0.99 * hx, 0.99 * hy)
+            pts = []                                        # rounded rectangle, 9 points per corner arc
+            for sx, sy, a0 in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+                for k in range(9 if rc > 0 else 1):
+                    ang = np.radians(a0 + 90.0 * k / 8)
+                    pts.append((sx * (hx - rc) + rc * np.cos(ang), sy * (hy - rc) + rc * np.sin(ang)))
+            cut.AddLinPoly(points=np.array(pts).T, norm_dir="z", elevation=z_w, length=float(q["thickness"]),
+                           priority=20)
+            z_w += float(q["thickness"])
         if T_PL - T_AP > 1e-6:
             cut.AddCylinder([0, 0, -(T_PL - T_AP)], [0, 0, 0], 0.5 * float(PL["circ_diam"]), priority=20)
     else:

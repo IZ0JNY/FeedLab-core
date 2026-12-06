@@ -711,11 +711,14 @@ def create_job(geo, cfg, label: str = "", study: str = "", project: dict | None 
             "cells_per_lambda": cfg.cells_per_lambda, "project": project or {},
             **({"plate_opt": {"wg": cfg.plate.get("wg"), "a0": cfg.plate.get("a"), "t0": cfg.plate.get("thickness"),
                               "b": cfg.plate.get("b"), "circ_diam": cfg.plate.get("circ_diam"),
-                              "corner_r": cfg.plate.get("corner_r")}} if plate_opt is not None and cfg.plate else {})}
+                              "corner_r": cfg.plate.get("corner_r"),
+                              **({"sections": cfg.plate["sections"]} if cfg.plate.get("sections") else {})}}
+               if plate_opt is not None and cfg.plate else {})}
     try:
         meta["est_time_s"] = 60.0 * float(mesh_estimate(geo, cfg)["time_min"])     # uncalibrated, for calibration
         if "plate_opt" in meta:                  # typically 5-7 runs (3 to start, then Newton/Broyden steps)
-            meta["est_time_s"] *= PLATE_OPT_RUNS
+            n_ = len(cfg.plate.get("sections") or []) or 1  # stepped plate: 2n + 1 runs to start, then steps
+            meta["est_time_s"] *= PLATE_OPT_RUNS if n_ == 1 else 2 * n_ + 1 + 2 * n_
     except Exception:
         pass
     (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
@@ -752,6 +755,10 @@ def plate_opt_jobs(kind: str, f_ghz: float, params: dict, plate: dict) -> list[d
                for k, v in (("a0", "a"), ("t0", "thickness"), ("b", "b"), ("circ_diam", "circ_diam"),
                             ("corner_r", "corner_r"))):
             continue
+        ps, qs = po.get("sections") or [], plate.get("sections") or []
+        if len(ps) != len(qs) or any(abs(float(u[k]) - float(v[k])) > 1e-3 for u, v in zip(ps, qs)
+                                     for k in ("a", "b", "corner_r", "thickness")):
+            continue                                  # another number of steps, or other windows
         jp = meta.get("params") or {}
         if any(k not in jp or abs(float(jp[k]) - float(v)) > 1e-6 for k, v in rf_params(params).items()):
             continue
