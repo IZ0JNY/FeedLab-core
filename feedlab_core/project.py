@@ -65,8 +65,15 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
            "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "inputs": {**{k: S.get(k) for k in INPUT_KEYS}, "overrides": over,
                       "dish": {"kind": d.kind, "D_mm": d.D_mm, "fD": d.fD, "f_mm": d.f_mm, "note": d.note},
-                      "feed_name": i18n.tr(geometry.FEED_TYPES.get(kind, kind)), "scenario": sc_d,
+                      "feed_name": i18n.tr(geometry.feed_name(kind)), "scenario": sc_d,
                       "fd_design_used": fd_design}}
+    if kind in geometry.IMPORTED_FEED_TYPES:        # the STEP file goes inside the project: it opens anywhere
+        from . import step_import
+        sha = over.get("step", "")
+        if sha in step_import.REGISTRY:
+            import base64
+            data, fname = step_import.REGISTRY[sha]
+            out["inputs"]["step_file"] = {"name": fname, "sha1": sha, "data_b64": base64.b64encode(data).decode("ascii")}
     out["geometry"] = {"params": {k: v for k, v in geo.params.items() if isinstance(v, (int, float, str))},
                        "length_mm": geo.length, "aperture_diam_mm": 2 * getattr(geo, "r_aperture", 0.0),
                        "input_diam_mm": 2 * getattr(geo, "r_input", 0.0),
@@ -333,6 +340,11 @@ def apply(S, p: dict) -> None:
     i = p["inputs"]
     d = i["dish"]
     retired_check(i.get("feed_kind"))     # before touching the session: the open design stays as it is
+    sf = i.get("step_file")
+    if sf:                                # feed imported from a STEP file: its bytes are in the project
+        import base64
+        from . import step_import
+        step_import.register(base64.b64decode(sf["data_b64"]), sf.get("name", "feed.step"))
     reset_design(S)
     S["dish"] = Dish(d["kind"], d["D_mm"], d["fD"], d.get("f_mm"), d.get("note", ""))
     S["measurements"] = {}                 # measurements belong to the project being opened
