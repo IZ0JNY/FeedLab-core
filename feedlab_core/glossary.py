@@ -41,11 +41,11 @@ GROUPS = [
                  "direction. **dB/K** is the unit of G/T (see *Noise and G/T*)."}, None),
          ({"it": "Lunghezza d'onda λ", "en": "Wavelength λ"},
           {"it": "La distanza tra due creste dell'onda: **λ = c / f**, cioè in pratica **λ (mm) = 299,79 / f (GHz)**. "
-                 "A 24,048 GHz λ = 12,47 mm; a 122,25 GHz λ = 2,45 mm. Molte misure di un feed (bocca, gradini, "
+                 "A 1296 MHz λ = 23,1 cm; a 10,368 GHz λ = 2,89 cm; a 24,048 GHz λ = 12,47 mm; a 122,25 GHz λ = 2,45 mm. Molte misure di un feed (bocca, gradini, "
                  "lunghezze) e le tolleranze si ragionano in frazioni di λ: per questo lo stesso feed, scalato, "
                  "funziona su bande diverse.",
            "en": "The distance between two crests of the wave: **λ = c / f**, in practice **λ (mm) = 299.79 / f (GHz)**. "
-                 "At 24.048 GHz λ = 12.47 mm; at 122.25 GHz λ = 2.45 mm. Many feed dimensions (mouth, steps, "
+                 "At 1296 MHz λ = 23.1 cm; at 10.368 GHz λ = 2.89 cm; at 24.048 GHz λ = 12.47 mm; at 122.25 GHz λ = 2.45 mm. Many feed dimensions (mouth, steps, "
                  "lengths) and the tolerances are reasoned in fractions of λ: that is why the same feed, scaled, "
                  "works on different bands."}, None),
          ({"it": "Guida d'onda e modi (TE10, TE11, TM11)", "en": "Waveguide and modes (TE10, TE11, TM11)"},
