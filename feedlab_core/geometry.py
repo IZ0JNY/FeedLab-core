@@ -33,6 +33,16 @@ FEED_TYPES = {
     "iz0jny": "Dual-Flare, IZ0JNY",
 }
 
+# a feed imported from a STEP file (step_import.py): not designed by FeedLab, so it is not in FEED_TYPES (wizard,
+# tests and design rules go through FEED_TYPES), but it is offered at the end of the feed type list
+IMPORTED_FEED_TYPES = {"step_import": "Feed importato da file STEP"}
+
+
+def feed_name(kind: str) -> str:
+    """Italian name of a feed type (i18n key), the imported and the retired ones too."""
+    return FEED_TYPES.get(kind) or IMPORTED_FEED_TYPES.get(kind) or RETIRED_FEED_TYPES.get(kind) or str(kind)
+
+
 # simple horns taken out of the feed list (1.0.3, Ivan): their builders stay, but they are no longer offered in
 # the feed type list or in the wizard, and a project file made with one of them is refused with a clear message
 RETIRED_FEED_TYPES = {
@@ -858,6 +868,9 @@ def build(kind: str, f_ghz: float, *, fD: float | None = None, opening_deg: floa
           wall: float | None = None, **kw) -> FeedGeometry:
     """Build a feed geometry. fD = prime-focus (or offset-equivalent) f/D; opening_deg = full dish
     opening angle (OE2IGL guides). Extra keyword arguments override design values."""
+    if kind in IMPORTED_FEED_TYPES:
+        from . import step_import
+        return step_import.build(f_ghz, **kw)
     lam = wavelength_mm(f_ghz)
     t = wall if wall is not None else wall_default(f_ghz)
     if opening_deg is None and fD is not None:
