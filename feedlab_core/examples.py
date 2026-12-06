@@ -13,6 +13,7 @@ them (one feed per band); every example is an ordinary project file and carries 
 from __future__ import annotations
 
 import json
+import os
 import urllib.parse
 import urllib.request
 
@@ -20,7 +21,7 @@ from feedlab_core import product
 
 FOLDER = "esempi"
 INDEX = "index.json"
-BRANCH = "main"
+BRANCH = os.environ.get("FEEDLAB_EXAMPLES_BRANCH") or "main"   # another branch only to try new examples
 
 TEXTS = {
     "button": {"it": "📘 Apri esempio", "en": "📘 Open example"},
