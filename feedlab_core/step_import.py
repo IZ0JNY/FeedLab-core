@@ -468,3 +468,227 @@ def has_rings(geo: FeedGeometry) -> bool:
         if len(cuts) > 2:
             return True
     return False
+
+
+# ------------------------------------------------------------------ matching plate
+@dataclass
+class StepPlate:
+    """λ/4 plate read from a STEP file: the window (a × b, corner radius) through the plate and its length along
+    the plate axis. A boss or a spigot around the window makes the window longer than the plate body."""
+    name: str
+    a: float                        # long side of the window (mm)
+    b: float                        # short side
+    corner_r: float
+    thickness: float                # length of the window through the plate (body + boss)
+    body_t: float                   # thickness of the plate body (largest outline)
+    outer: float                    # outer diameter (round) or side (square)
+    shape: str                      # "round" / "square"
+    sections: list                  # stepped window: [{a, b, corner_r, thickness}] from the low face up (one = plain)
+    unit: str
+    notes: list = field(default_factory=list)
+
+
+def _plate_axis(solid):
+    """normal of the largest plane faces (the plate faces)"""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Plane
+    best = None
+    for f in solid.Faces():
+        ad = BRepAdaptor_Surface(f.wrapped)
+        if ad.GetType() == GeomAbs_Plane:
+            n = ad.Plane().Axis().Direction()
+            if best is None or f.Area() > best[0]:
+                best = (f.Area(), np.array([n.X(), n.Y(), n.Z()]))
+    if best is None:
+        raise StepImportError("Nel file non c'è nessuna faccia piana: non è una piastrina.")
+    d = best[1] / np.linalg.norm(best[1])
+    return d if d[int(np.argmax(np.abs(d)))] > 0 else -d
+
+
+def _window(wire, step):
+    """(a, b, corner radius, centre x, y) of a window outline in the plate plane, long side first"""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Circle
+    pts = np.array(_wire_points(wire, step))[:, :2]
+    c = pts.mean(axis=0)
+    q = pts - c
+    w, v = np.linalg.eigh(q.T @ q)
+    ax = v[:, np.argmax(w)]
+    u = q @ ax
+    t = q @ np.array([-ax[1], ax[0]])
+    a, b = float(u.max() - u.min()), float(t.max() - t.min())
+    rr = [BRepAdaptor_Curve(e.wrapped).Circle().Radius() for e in wire.Edges()
+          if BRepAdaptor_Curve(e.wrapped).GetType() == GeomAbs_Circle]
+    r = float(np.median(rr)) if rr else 0.0
+    if r >= 0.5 * min(a, b) - 1e-6 and len(rr) >= 2:
+        r = 0.5 * min(a, b)          # rounded ends (slot): radius = half the short side
+    return max(a, b), min(a, b), r, float(c[0]), float(c[1]), pts
+
+
+def import_plate(src, name: str = "") -> StepPlate:
+    """Read a λ/4 matching plate from a STEP file: the rectangular window near the centre, its corner radius and
+    its length (the plate body plus any boss around it). Windows of different size along the axis are a stepped
+    transformer (sections)."""
+    import cadquery as cq
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
+    tmp = None
+    if isinstance(src, (bytes, bytearray)):
+        fd, tmp = tempfile.mkstemp(suffix=".step")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(src)
+        path = Path(tmp)
+        text = bytes(src[:200000]).decode("latin-1", "replace")
+    else:
+        path = Path(src)
+        text = path.read_bytes()[:200000].decode("latin-1", "replace")
+        name = name or path.name
+    try:
+        if "ISO-10303-21" not in text[:400].upper():
+            raise StepImportError("Il file non è uno STEP (manca l'intestazione ISO-10303-21).")
+        solids = _read(path)
+    finally:
+        if tmp:
+            with __import__("contextlib").suppress(OSError):
+                os.unlink(tmp)
+    body = solids[0]
+    for s in solids[1:]:
+        body = body.fuse(s)
+    d = _plate_axis(body)
+    ref = np.array([1.0, 0.0, 0.0]) if abs(d[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    xd = ref - np.dot(ref, d) * d
+    xd /= np.linalg.norm(xd)
+    bb0 = body.BoundingBox()
+    c0 = np.array([bb0.center.x, bb0.center.y, bb0.center.z])
+    tr = gp_Trsf()
+    tr.SetTransformation(gp_Ax3(gp_Pnt(*map(float, c0)), gp_Dir(*map(float, d)), gp_Dir(*map(float, xd))))
+    body = body.transformShape(cq.Matrix(tr))
+    bb = body.BoundingBox()
+    body = body.translate(cq.Vector(0, 0, -bb.zmin))
+    zt = bb.zmax - bb.zmin
+    # z levels of the plane faces across the axis: between two of them the plate is a prism
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Plane
+    zl = {0.0, round(zt, 6)}
+    for f in body.Faces():
+        ad = BRepAdaptor_Surface(f.wrapped)
+        if ad.GetType() == GeomAbs_Plane and abs(abs(ad.Plane().Axis().Direction().Z()) - 1) < 1e-6:
+            zl.add(round(f.Center().z, 6))
+    zl = sorted(zl)
+    R = 2 * max(bb.xlen, bb.ylen)
+    secs, outer, shape = [], 0.0, "round"
+    area_max = 0.0
+    for z0, z1 in zip(zl[:-1], zl[1:]):
+        if z1 - z0 < 1e-6:
+            continue
+        zm = 0.5 * (z0 + z1)
+        cut = body.intersect(cq.Face.makePlane(R, R, basePnt=(0, 0, zm), dir=(0, 0, 1)))
+        faces = cut.Faces()
+        if not faces:
+            continue
+        win = None                   # the hole around the centre of the plate (not the screw holes)
+        cand = []
+        for f in faces:
+            for w in f.innerWires():
+                wb = w.BoundingBox()
+                if wb.xmin < 0 < wb.xmax and wb.ymin < 0 < wb.ymax:
+                    cand.append((wb.xlen * wb.ylen, w))
+        if cand:
+            win = min(cand, key=lambda c_: c_[0])[1]
+        a_tot = sum(f.Area() for f in faces)
+        if a_tot > area_max:
+            area_max = a_tot
+            ob = faces[0].outerWire().BoundingBox()
+            outer = max(ob.xlen, ob.ylen)
+            shape = "round" if abs(a_tot + sum(_area_wire(w) for f in faces for w in f.innerWires())
+                                   - math.pi * outer ** 2 / 4) < 0.02 * outer ** 2 else "square"
+        if win is None:
+            continue
+        a, b, r, cx, cy, pts = _window(win, 0.01)
+        if secs and abs(secs[-1]["a"] - a) < 1e-3 and abs(secs[-1]["b"] - b) < 1e-3 and abs(secs[-1]["corner_r"] - r) < 1e-3:
+            secs[-1]["thickness"] += z1 - z0
+        else:
+            secs.append({"a": a, "b": b, "corner_r": r, "thickness": z1 - z0, "cx": cx, "cy": cy, "pts": pts})
+    # a round hole at one end is the feed-side pocket (circular guide), not part of the window
+    def _round(q):
+        return abs(q["a"] - q["b"]) < 1e-3 and abs(q["corner_r"] - 0.5 * q["a"]) < 1e-3
+    pocket, pl_low = None, False
+    if len(secs) > 1 and _round(secs[0]) and not _round(secs[-1]):
+        pocket, pl_low = secs.pop(0), True
+    elif len(secs) > 1 and _round(secs[-1]) and not _round(secs[0]):
+        pocket = secs.pop()
+        secs.reverse()                 # WR side first, the pocket is on the feed side
+    if pocket is not None and len(secs) > 1 and pl_low:
+        secs.reverse()                 # pocket at the low end: the WR side is the top
+    if pocket is None and len(secs) > 1 and secs[-1]["a"] > secs[0]["a"]:
+        secs.reverse()                 # no pocket: the widest window faces the WR guide
+    if not secs:
+        raise StepImportError("Nella piastrina non c'è una finestra al centro.")
+    th = sum(s["thickness"] for s in secs)
+    notes = []
+    unit = file_unit(text)
+    if unit != "mm":
+        notes.append(("Unità del file: {unit}, convertite in mm.", {"unit": unit}))
+    body_full = _body_thickness(body, zl, R)
+    if th > body_full + 1e-3:
+        notes.append(("Spallatura attorno alla finestra: la finestra è lunga {t:.2f} mm, il corpo della piastrina "
+                      "{c:.2f} mm.", {"t": th, "c": body_full}))
+    # a and b of every window along the long side of the window on the WR side (a = along the WR broad wall)
+    q0 = secs[0]["pts"] - secs[0]["pts"].mean(axis=0)
+    w_, v_ = np.linalg.eigh(q0.T @ q0)
+    ax = v_[:, int(np.argmax(w_))]
+    for s_ in secs:
+        q = s_["pts"] - s_["pts"].mean(axis=0)
+        u, t = q @ ax, q @ np.array([-ax[1], ax[0]])
+        s_["a"], s_["b"] = float(u.max() - u.min()), float(t.max() - t.min())
+    off = max(math.hypot(s["cx"], s["cy"]) for s in secs)
+    if off > 0.01:
+        notes.append(("Finestra fuori centro di {d:.3f} mm.", {"d": off}))
+    for s in secs + ([pocket] if pocket else []):
+        s.pop("cx", None); s.pop("cy", None); s.pop("pts", None)
+    out = StepPlate(name or "piastrina.step", secs[0]["a"], secs[0]["b"], secs[0]["corner_r"], th, body_full,
+                    outer, shape, secs, unit, notes)
+    out.pocket = (float(pocket["a"]), float(pocket["thickness"])) if pocket else None
+    return out
+
+
+def _area_wire(w) -> float:
+    import cadquery as cq
+    try:
+        return cq.Face.makeFromWires(w).Area()
+    except Exception:            # noqa: BLE001
+        return 0.0
+
+
+def _body_thickness(body, zl, R) -> float:
+    """thickness of the plate where its outline is largest (the body, not the boss)"""
+    import cadquery as cq
+    best, t = 0.0, 0.0
+    for z0, z1 in zip(zl[:-1], zl[1:]):
+        if z1 - z0 < 1e-6:
+            continue
+        cut = body.intersect(cq.Face.makePlane(R, R, basePnt=(0, 0, 0.5 * (z0 + z1)), dir=(0, 0, 1)))
+        fs = cut.Faces()
+        if not fs:
+            continue
+        ob = max(f.outerWire().BoundingBox().xlen for f in fs)
+        if ob > best + 1e-6:
+            best, t = ob, z1 - z0
+        elif abs(ob - best) <= 1e-6:
+            t += z1 - z0
+    return t
+
+
+def plate_payload(pl: StepPlate, wg: str, circ_diam: float, wr_flange_t: float = 5.0) -> dict:
+    """openEMS plate dictionary (openems_sim.plate_payload format) for an imported plate on the WR guide `wg`. The
+    whole window length is one prism: a boss is modelled as part of the plate (its outside carries no field)."""
+    from .waveguide import RECT_WG
+    w = RECT_WG[wg]
+    out = {"wg": wg, "wr_a": float(w.a_mm), "wr_b": float(w.b_mm), "a": float(pl.a), "b": float(pl.b),
+           "corner_r": float(pl.corner_r), "thickness": float(pl.thickness),
+           "body_t": float(pl.thickness + (pl.pocket[1] if getattr(pl, "pocket", None) else 0.0)),
+           "circ_diam": float(pl.pocket[0] if getattr(pl, "pocket", None) else circ_diam), "outer": float(pl.outer), "shape": pl.shape, "flange_t": wr_flange_t,
+           "source_file": pl.name}
+    if len(pl.sections) > 1:
+        out["sections"] = [{"a": float(s["a"]), "b": float(s["b"]), "corner_r": float(s["corner_r"]),
+                            "thickness": float(s["thickness"])} for s in pl.sections]
+    return out
