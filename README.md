@@ -14,7 +14,7 @@ Una correzione fatta qui arriva a tutti i programmi: ognuno include questo repos
 | openEMS | `openems_sim`, `openems_local`, `sim_export`, `deep_analysis`, `spacemap` |
 | Meccanica | `flanges`, `mounting`, `plate`, `production`, `costing`, `cnc_services`, `mount_minis`, `holes3d`, `section_marks`, `tolerance` |
 | 3D, disegni, file | `view3d`, `assembly3d`, `cad` (STEP/STL), `drawing` (PDF), `report`, `project`, `compare`, `filenames` |
-| Testi IT/EN | `i18n`, `i18n_catalog` |
+| Testi IT/EN | `i18n`, `i18n_catalog`, `openems_why` (perché verificare con openEMS, con il simbolo `openems_logo`) |
 | Identità del programma | `product` |
 
 Restano nei singoli programmi l'interfaccia Streamlit (`app.py` …), i crediti, le donazioni, gli
