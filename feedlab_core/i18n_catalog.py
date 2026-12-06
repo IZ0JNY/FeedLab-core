@@ -26,6 +26,13 @@ ENTRIES = [
     ('A brugola, in lamatura', 'Socket head, counterbored'),
     ('Cilindrica Phillips, in lamatura', 'Phillips pan head, counterbored'),
     ('Piana svasata, a filo', 'Flat head, countersunk flush'),
+    # CNC files in Project outputs (feedlab/cam.py: its advice texts are bilingual there)
+    ('Lavorazione CNC', 'CNC machining'),
+    ('🛠️ Profilo del feed per il tornio (DXF)', '🛠️ Feed profile for the lathe (DXF)'),
+    ('🛠️ G-code del feed per il tornio', '🛠️ Feed G-code for the lathe'),
+    ('🛠️ Piastrina λ/4 per la fresa (DXF)', '🛠️ λ/4 plate for the mill (DXF)'),
+    ('🛠️ G-code della piastrina per la fresa', '🛠️ Plate G-code for the mill'),
+    ('📋 Scheda utensili e tolleranze (TXT)', '📋 Tools and tolerances sheet (TXT)'),
     # production cost estimate and quote package (costing.py, cnc_services.py)
     ('💶 Quanto costa farlo? STIMA del prezzo e preventivo', '💶 What does it cost to make? Price ESTIMATE and quote'),
     ('1 pezzo', '1 piece'),
