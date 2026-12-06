@@ -2484,4 +2484,34 @@ ENTRIES = [
      "gap between the stacked plates (the one-piece plate stays whole)"),
     ("Colori: piastrina 1 (lato WR), 2, 3 (lato feed).", "Colours: plate 1 (WR side), 2, 3 (feed side)."),
     ("Pezzo unico: gradino 1 fresato dal lato WR, gradino 2 dal lato feed.", "One piece: step 1 milled from the WR side, step 2 from the feed side."),
+    # feed from a STEP file in openEMS (openems_step, tab «⑥ Modello STEP» of the openEMS tab)
+    ('⑥ Modello STEP', '⑥ STEP model'),
+    ("Feed da file STEP, così com'è", 'Feed from a STEP file, as it is'),
+    ("Carica il feed disegnato in un CAD o in CST (STEP AP203/AP214/AP242, millimetri): tromba tonda, "
+     "corrugata, piramidale o diagonale, con la sua flangia. Ogni solido diventa metallo perfetto in openEMS "
+     "senza cambiare forma; i solidi «Air» restano vuoti. L'asse del feed e la guida d'ingresso (WR "
+     "rettangolare o tonda) si trovano da soli: la porta è il modo fondamentale della guida, con il campo "
+     "lungo x come nei feed di mm-FeedLab. I risultati si aprono in ④ Risultati, con la parabola del progetto.",
+     "Load the feed drawn in a CAD program or in CST (STEP AP203/AP214/AP242, millimetres): round, corrugated, "
+     "pyramidal or diagonal horn, with its flange. Every solid becomes perfect metal in openEMS with no change of "
+     "shape; «Air» solids stay empty. The feed axis and the input guide (rectangular WR or round) are found by "
+     "themselves: the port is the fundamental mode of the guide, with the field along x as in mm-FeedLab's feeds. "
+     "The results open in ④ Results, with the project's dish."),
+    ('File STEP del feed', 'STEP file of the feed'),
+    ('Lettura dello STEP e conversione…', 'Reading and converting the STEP file…'),
+    ('Lo STEP non si può convertire: {e}', 'The STEP file cannot be converted: {e}'),
+    ('rettangolare {a:.3f} × {b:.3f} mm (TE10)', 'rectangular {a:.3f} × {b:.3f} mm (TE10)'),
+    ('tonda Ø {d:.3f} mm (TE11)', 'round Ø {d:.3f} mm (TE11)'),
+    ("Feed lungo {l:.2f} mm, apertura Ø {d:.2f} mm (equivalente), guida d'ingresso {g}.",
+     'Feed {l:.2f} mm long, aperture Ø {d:.2f} mm (equivalent), input guide {g}.'),
+    ('Mesh ≈ {c:.1f} M celle, RAM ≈ {r:.0f} MB, durata stimata {t}.',
+     'Mesh ≈ {c:.1f} M cells, RAM ≈ {r:.0f} MB, estimated time {t}.'),
+    ('📦 Script openEMS (.zip)', '📦 openEMS script (.zip)'),
+    ('script, feed.json e istruzioni: si lancia su qualsiasi PC con openEMS',
+     'script, feed.json and instructions: it runs on any PC with openEMS'),
+    ('▶️ Avvia in background', '▶️ Start in background'),
+    ('Simulazione avviata: la segui in ③ Simulazioni, i risultati sono in ④ Risultati.',
+     'Simulation started: follow it in ③ Simulations, the results are in ④ Results.'),
+    ('Solido', 'Solid'),
+    ('Nel modello openEMS', 'In the openEMS model'),
 ]

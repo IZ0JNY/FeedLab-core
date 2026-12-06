@@ -11,7 +11,7 @@ Una correzione fatta qui arriva a tutti i programmi: ognuno include questo repos
 |---|---|
 | Geometria e feed | `geometry`, `horns`, `balanis`, `waveguide`, `wizard`, `explore`, `synth`, `materials` |
 | Modelli RF | `patterns`, `modematch`, `reflector`, `efficiency`, `noise`, `cassegrain`, `illumination`, `farfield`, `dishes`, `measure` |
-| openEMS | `openems_sim`, `openems_local`, `sim_export`, `deep_analysis`, `spacemap` |
+| openEMS | `openems_sim`, `openems_local`, `openems_step` (feed da file STEP), `sim_export`, `deep_analysis`, `spacemap` |
 | Meccanica | `flanges`, `mounting`, `plate`, `production`, `costing`, `cnc_services`, `mount_minis`, `holes3d`, `section_marks`, `tolerance` |
 | 3D, disegni, file | `view3d`, `assembly3d`, `cad` (STEP/STL), `drawing` (PDF), `report`, `project`, `compare`, `filenames` |
 | Testi IT/EN | `i18n`, `i18n_catalog`, `openems_why` (perché verificare con openEMS, con il simbolo `openems_logo`) |
