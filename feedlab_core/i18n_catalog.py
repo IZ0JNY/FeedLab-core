@@ -6,6 +6,8 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
+    # tab «Anello porta LNB» (feedlab_core.lnb_ring, Ivan 7/12/2026): its own texts are written in both languages
+    ('🖨️ Anello porta LNB', '🖨️ LNB holder ring'),
     ('🛠️ Verifica la fattibilità meccanica', '🛠️ Check mechanical feasibility'),
     ('controlla fori, viti, filetti, teste, pareti, lamature e interno RF prima di produrre', 'checks holes, screws, threads, heads, walls, counterbores and the RF interior before production'),
     ('🛠️ Fattibilità meccanica: pronto per la produzione?', '🛠️ Mechanical feasibility: ready for production?'),
