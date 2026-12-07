@@ -16,6 +16,7 @@ IDX = {"examples": [
 @pytest.fixture
 def cm(monkeypatch):
     monkeypatch.setattr(product, "REPO", "IZ0JNY/FeedLab-cm")
+    monkeypatch.setattr(product, "F_MIN_GHZ", 1.2)          # cm-FeedLab: MHz
 
 
 def test_list_sorted_by_frequency(cm):
