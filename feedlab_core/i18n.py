@@ -227,7 +227,13 @@ def _call(fn, name, *args, **kw):
             kw["page_title"] = tr(kw["page_title"])
         elif name in ("text_input", "text_area") and len(args) > 1 and isinstance(args[1], str):
             args[1] = tr(args[1])
+    if name == "number_input":                   # min/max checked here, value taken without Enter
+        from . import numinput
+        return numinput.call(fn, args, kw, _lang)
     res = fn(*args, **kw)
+    if name == "set_page_config":               # once per run: number fields apply without Enter
+        from . import numinput
+        numinput.install()
     if name in _CONTAINERS:
         if isinstance(res, (list, tuple)):
             return [Proxy(r) for r in res]
