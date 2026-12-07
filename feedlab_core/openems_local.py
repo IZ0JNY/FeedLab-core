@@ -6,7 +6,9 @@ Everything here is optional: FeedLab works without openEMS. This module lets the
     user folder — no administrator rights — plus OPENEMS_INSTALL_PATH and the Python bindings);
   * find an existing installation and a Python interpreter whose openEMS bindings import;
   * run full-wave jobs in the background, one after the other, detached from the app: closing FeedLab
-    does not stop a simulation; on reopening, the jobs and their progress are found again.
+    does not stop a simulation; on reopening, the jobs and their progress are found again;
+  * collect variants in a queue (coda.json) and start it later, now or at a set time (e.g. the night):
+    the variants run one after the other and their results are compared at the end.
 
 Command line (used by the Windows installer and handy for debugging):
     python -m feedlab_core.openems_local status
@@ -636,8 +638,12 @@ def read_status(path: str | Path) -> dict | None:
 
 # ------------------------------------------------------------------ background jobs
 _RUNNER = r'''# FeedLab queue runner (auto-generated, stdlib only): runs openEMS jobs one after the other.
+# A queue can wait for a start time (start_at, e.g. the night) and for the queues started before it (after):
+# two openEMS runs never share the PC.
 import json, os, subprocess, sys, time
-q = json.load(open(sys.argv[1]))
+QF = sys.argv[1]
+WD = os.path.dirname(QF)
+q = json.load(open(QF))
 env = os.environ.copy(); env.update(q.get("env", {}))
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 def put(jd, **kw):
@@ -655,10 +661,51 @@ def put(jd, **kw):
             break
         except OSError:
             time.sleep(0.05)
+def save_q(**kw):
+    try:
+        d = json.load(open(QF))
+    except Exception:
+        d = dict(q)
+    d.update(kw)
+    for i in range(40):
+        try:
+            with open(QF + ".tmp", "w") as fh:
+                fh.write(json.dumps(d, indent=1))
+            os.replace(QF + ".tmp", QF)
+            break
+        except OSError:
+            time.sleep(0.05)
+def stopped():
+    return os.path.exists(os.path.join(WD, "STOP_" + q["id"]))
+def busy(qid):
+    # a queue started before this one is still at work: not finished and active in the last 3 minutes
+    try:
+        o = json.load(open(os.path.join(WD, "queue_" + qid + ".json")))
+    except Exception:
+        return False
+    if o.get("finished") or os.path.exists(os.path.join(WD, "STOP_" + qid)):
+        return False
+    now = time.time()
+    for jd in o.get("jobs", []):
+        for f in ("run.log", "status.json", "runner.json"):
+            try:
+                if now - os.path.getmtime(os.path.join(jd, f)) < 180:
+                    return True
+            except OSError:
+                pass
+    return False
+save_q(runner_pid=os.getpid())
 for jd in q["jobs"]:
-    put(jd, state="queued", runner_pid=os.getpid())
+    put(jd, state="queued", runner_pid=os.getpid(), queue=q["id"], start_at=q.get("start_at"))
+last = 0.0
+while not stopped() and (time.time() < (q.get("start_at") or 0) or any(busy(x) for x in q.get("after", []))):
+    if time.time() - last > 60:              # keep the jobs visibly alive while they wait
+        for jd in q["jobs"]:
+            put(jd, state="queued", runner_pid=os.getpid())
+        last = time.time()
+    time.sleep(2)
 for jd in q["jobs"]:
-    if os.path.exists(os.path.join(os.path.dirname(sys.argv[1]), "STOP_" + q["id"])):
+    if stopped():
         put(jd, state="stopped"); continue
     script = os.path.join(jd, q["scripts"][jd])
     log = open(os.path.join(jd, "run.log"), "w")
@@ -668,8 +715,9 @@ for jd in q["jobs"]:
     put(jd, state="running", pid=p.pid, start=t0, runner_pid=os.getpid())
     rc = p.wait(); log.close()
     ok = rc == 0 and os.path.exists(os.path.join(jd, "results.json"))
-    stopped = os.path.exists(os.path.join(jd, "STOP"))
-    put(jd, state="done" if ok else ("stopped" if stopped else "error"), rc=rc, end=time.time())
+    stopped_ = os.path.exists(os.path.join(jd, "STOP"))
+    put(jd, state="done" if ok else ("stopped" if stopped_ else "error"), rc=rc, end=time.time())
+save_q(finished=time.time())
 '''
 
 
@@ -768,25 +816,141 @@ def plate_opt_jobs(kind: str, f_ghz: float, params: dict, plate: dict) -> list[d
     return out
 
 
-def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None = None) -> str:
-    """Run the jobs one after the other in a detached process (they survive closing FeedLab)."""
+def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None = None,
+                start_at: float | None = None, name: str = "") -> str:
+    """Run the jobs one after the other in a detached process (they survive closing FeedLab).
+    start_at: epoch seconds of the start (e.g. tonight), None = now. The queue also waits for the queues
+    already at work, so that two openEMS runs never share the PC."""
     inst = inst or find_install()
     wd = work_dir()
     runner = wd / "_queue_runner.py"
     runner.write_text(_RUNNER)
     qid = time.strftime("%Y%m%d%H%M%S")
+    while (wd / f"queue_{qid}.json").exists():           # two queues in the same second
+        qid = str(int(qid) + 1)
     jobs = [str(Path(j).resolve()) for j in job_dirs]
     scripts = {j: json.loads((Path(j) / "job.json").read_text())["script"] for j in jobs}
     env = {"OPENEMS_INSTALL_PATH": inst.root or "", "PYTHONIOENCODING": "utf-8"}
     if inst.root:
         env["PATH"] = inst.root + os.pathsep + os.environ.get("PATH", "")
-    q = {"id": qid, "python": python, "jobs": jobs, "scripts": scripts, "env": env}
+    after = [x["id"] for x in queues() if x["active"]]
+    q = {"id": qid, "python": python, "jobs": jobs, "scripts": scripts, "env": env, "created": time.time(),
+         "start_at": float(start_at) if start_at else None, "after": after, "name": name}
     qf = wd / f"queue_{qid}.json"
     qf.write_text(json.dumps(q, indent=1))
     for j in jobs:
-        (Path(j) / "runner.json").write_text(json.dumps({"state": "queued", "queue": qid}))
+        (Path(j) / "runner.json").write_text(json.dumps({"state": "queued", "queue": qid, "start_at": q["start_at"]}))
     _spawn_detached([python, str(runner), str(qf)], cwd=str(wd), log=wd / f"queue_{qid}.log")
     return qid
+
+
+# ------------------------------------------------------------------ queue of variants (built now, run later)
+PENDING_FILE = "coda.json"
+
+
+def _pending_path() -> Path:
+    return work_dir() / PENDING_FILE
+
+
+def pending() -> list[str]:
+    """Job folders added to the queue and not started yet, in run order (missing folders dropped)."""
+    d = read_json(_pending_path(), default=[])
+    return [j for j in (d if isinstance(d, list) else []) if (Path(j) / "job.json").exists()]
+
+
+def _save_pending(jobs: list[str]) -> None:
+    p = _pending_path()
+    p.write_text(json.dumps(jobs, indent=1))
+
+
+def queue_add(job_dirs: list[Path]) -> int:
+    """Add prepared jobs (create_job) to the queue still to be started; returns how many are in it."""
+    jobs = pending()
+    for j in job_dirs:
+        j = str(Path(j).resolve())
+        if j not in jobs:
+            jobs.append(j)
+            (Path(j) / "runner.json").write_text(json.dumps({"state": "pending"}))
+    _save_pending(jobs)
+    return len(jobs)
+
+
+def queue_move(jd: str | Path, step: int) -> None:
+    jobs = pending()
+    jd = str(Path(jd).resolve())
+    if jd in jobs:
+        i = jobs.index(jd)
+        k = min(max(i + step, 0), len(jobs) - 1)
+        jobs.insert(k, jobs.pop(i))
+        _save_pending(jobs)
+
+
+def queue_remove(jd: str | Path) -> None:
+    """Take a variant out of the queue and delete its folder (it was never run)."""
+    jd = str(Path(jd).resolve())
+    _save_pending([j for j in pending() if j != jd])
+    delete_job(jd)
+
+
+def queue_clear() -> None:
+    for j in pending():
+        delete_job(j)
+    _save_pending([])
+
+
+def queue_estimate_s(jobs: list[str] | None = None) -> float:
+    """Estimated duration of the queue on this PC (calibrated on the simulations already done)."""
+    k, _ = time_calibration()
+    return sum(float(read_json(Path(j) / "job.json").get("est_time_s") or 0.0)
+               for j in (pending() if jobs is None else jobs)) * k
+
+
+def queue_start(python: str, inst: OpenEMSInstall | None = None, start_at: float | None = None) -> str | None:
+    """Start the queue (now or at start_at): its variants run one after the other; the queue is emptied."""
+    jobs = pending()
+    if not jobs:
+        return None
+    qid = start_batch(jobs, python, inst, start_at=start_at, name="coda")
+    _save_pending([])
+    return qid
+
+
+def next_time(hh: int, mm: int, now: float | None = None) -> float:
+    """Epoch seconds of the next hh:mm (today, or tomorrow if it is already past)."""
+    now = time.time() if now is None else now
+    t = time.localtime(now)
+    at = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, hh, mm, 0, 0, 0, -1))
+    return at + 86400 if at <= now else at
+
+
+def queues(last: int = 20) -> list[dict]:
+    """The queues started on this PC, newest first: id, name, start time, jobs, counts of each state, active."""
+    out = []
+    try:
+        files = sorted(work_dir().glob("queue_*.json"), reverse=True)[:last]
+    except OSError:
+        return out
+    for f in files:
+        q = read_json(f, tries=3)
+        if not q or not q.get("jobs"):
+            continue
+        jobs = [j for j in q["jobs"] if (Path(j) / "job.json").exists()]
+        states = [job_state(j)["state"] for j in jobs]
+        count = {s: states.count(s) for s in set(states)}
+        active = not q.get("finished") and any(s in ("queued", "running") for s in states)
+        out.append({"id": q.get("id", f.stem[6:]), "name": q.get("name", ""), "created": q.get("created"),
+                    "start_at": q.get("start_at"), "jobs": jobs, "count": count, "active": active,
+                    "finished": q.get("finished"), "done": [j for j, s in zip(jobs, states) if s == "done"]})
+    return out
+
+
+def stop_queue(qid: str) -> None:
+    """Stop a queue: the running simulation is stopped and the next ones are skipped."""
+    (work_dir() / f"STOP_{qid}").write_text("stop")
+    q = read_json(work_dir() / f"queue_{qid}.json")
+    for j in q.get("jobs", []):
+        if read_json(Path(j) / "runner.json").get("state") == "running":
+            stop_job(j)
 
 
 def pid_alive(pid: int | None) -> bool:
@@ -896,7 +1060,8 @@ def job_state(jd: str | Path) -> dict:
             "state": state, "stage": stage, "progress": prog, "timestep": ts[-1] if ts else None,
             "energy_db": -e_db if en else None, "speed_mcs": float(sp[-1]) if sp else None,
             "elapsed_s": elapsed, "eta_s": eta, "error": stt.get("error", ""), "summary": stt,
-            "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:]}
+            "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:],
+            "queue": run.get("queue"), "start_at": run.get("start_at")}
 
 
 def time_calibration(jobs: list[dict] | None = None, last: int = 10) -> tuple[float, int]:
