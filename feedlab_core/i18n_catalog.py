@@ -1713,7 +1713,6 @@ ENTRIES = [
     ('Argento', 'Silver'),
     ('Oro', 'Gold'),
     ('Platino', 'Platinum'),
-    ('Offerta libera', 'Any amount'),
     ('Stampa 3D', '3D print'),
     ('metallizzata', 'metallised'),
     ('Acciaio inox', 'Stainless steel'),
