@@ -88,7 +88,9 @@ def label(e: dict, lang: str = "it") -> str:
     t = e.get("title") or {}
     t = t.get(lang) or t.get("en") or e.get("file") if isinstance(t, dict) else str(t)
     f = e.get("f_mhz")
-    head = " · ".join(x for x in (str(e.get("band") or ""), f"{float(f):g} MHz" if f else "") if x)
+    ghz = product.F_MIN_GHZ >= 8              # mm-FeedLab speaks GHz (241.92 GHz), cm-FeedLab MHz (1296 MHz)
+    fs = (f"{float(f) / 1000:g} GHz" if ghz else f"{float(f):g} MHz") if f else ""
+    head = " · ".join(x for x in (str(e.get("band") or ""), fs) if x)
     who = e.get("callsign") or e.get("name")
     return f"{head} — {t}" + (f" ({who})" if who else "")
 
