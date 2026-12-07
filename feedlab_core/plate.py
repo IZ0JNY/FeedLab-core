@@ -565,6 +565,10 @@ def drawing_pdf(p: MatchingPlate, path, material: str = "Ottone / Alluminio"):
            "Metodo: design guide OE2IGL (openEMS), ottimizzazione HB9PZK.\n"
            + ("Apertura a e spessore: guida WR + piastrina + feed simulati\ninsieme con openEMS (S11 totale a f0).\n"
               if p.std else "Verificare S11 con openEMS prima della produzione."))
+    from . import author
+    _by = author.designed_by()               # «Progettato da»: name and callsign of the user, never translated
+    if _by:
+        txt += "\n" + i18n.tr("Progettato da") + ": " + _by + "\n"
     ax2.text(0, 1, txt, va="top", family="monospace", fontsize=6.8 if p.mount is not None else 9)
     if p.steps > 1 or p.spigot_h > 0:
         _section_view(fig, p)

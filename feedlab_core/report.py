@@ -38,6 +38,15 @@ def _header(fig, proj, title):
              f"{_tr(i.get('material') or '')}", fontsize=8, color="0.3")
     fig.text(0.06, 0.02, f"{proj.get('app') or product.NAME} {proj.get('app_version', '')} · {proj.get('created_utc', '')} UTC · © Ivan De Cesaris IZ0JNY",
              fontsize=6.5, color="0.45")
+    _by = _designer(proj)
+    if _by:                                  # «Progettato da»: who made the project (feedlab_core.author)
+        fig.text(0.94, 0.02, f"{_tr('Progettato da')}: {_by}", ha="right", fontsize=7, color="0.15")
+
+
+def _designer(proj) -> str:
+    """Name and callsign stored in the project («designer»), else the user's own (settings); "" when none."""
+    from . import author
+    return author.project_designer(proj) or author.designed_by()
 
 
 def _table(ax, rows, col_w=(0.55, 0.45), fs=8):
@@ -348,6 +357,8 @@ def _cover(pdf, proj):
                  f"{_tr('taper al bordo')} {r['edge_taper_db']:.1f} dB", ha="center", fontsize=10)
     fig.text(0.5, 0.20, f"{proj.get('app') or product.NAME} {proj.get('app_version', '')} · {proj.get('created_utc', '')} UTC", ha="center", fontsize=9, color="0.4")
     fig.text(0.5, 0.17, "© Ivan De Cesaris IZ0JNY · GPL-3.0-or-later", ha="center", fontsize=9, color="0.4")
+    if _designer(proj):
+        fig.text(0.5, 0.48, f"{_tr('Progettato da')}: {_designer(proj)}", ha="center", fontsize=11, weight="bold")
     pdf.savefig(fig)
 
 

@@ -16,6 +16,7 @@ IDX = {"examples": [
 @pytest.fixture
 def cm(monkeypatch):
     monkeypatch.setattr(product, "REPO", "IZ0JNY/FeedLab-cm")
+    monkeypatch.setattr(product, "F_MIN_GHZ", 1.2)          # cm-FeedLab: MHz
 
 
 def test_list_sorted_by_frequency(cm):
@@ -49,3 +50,12 @@ def test_offline_raises(cm):
 def test_texts_bilingual():
     for k, v in examples.TEXTS.items():
         assert v.get("it") and v.get("en"), k
+
+
+def test_label_in_ghz_for_mm_feedlab(monkeypatch):
+    from feedlab_core import examples, product
+    e = {"band": "1.2 mm", "f_mhz": 241920.0, "title": {"it": "W2IMU", "en": "W2IMU"}, "callsign": "IZ0JNY"}
+    monkeypatch.setattr(product, "F_MIN_GHZ", 8.0)
+    assert examples.label(e) == "1.2 mm · 241.92 GHz — W2IMU (IZ0JNY)"
+    monkeypatch.setattr(product, "F_MIN_GHZ", 1.2)
+    assert examples.label({**e, "band": "23 cm", "f_mhz": 1296.0}) == "23 cm · 1296 MHz — W2IMU (IZ0JNY)"
