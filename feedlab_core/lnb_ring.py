@@ -223,7 +223,7 @@ def design(geo, d_out: float, height: float, d_in: float | None = None) -> Ring:
         r.warnings.append(("thin", dict(w=r.wall)))
     if not fits:
         free = max((hi - lo for lo, hi in nk.free), default=0.0)
-        r.warnings.append(("too_tall", dict(L=free)))
+        r.warnings.append(("too_tall", dict(L=free, h=height, x=math.ceil(height - free + 1.0))))
     r.screw, r.screw_len, r.s, r.nut = _screw(d_in, r.d_out, height)
     if r.screw is None:
         r.warnings.append(("no_screw", {}))
@@ -382,10 +382,12 @@ TEXTS = {
     "thin": {"it": "Parete dell'anello sottile ({w:.1f} mm): stampala piena (100 % di riempimento) e stringi con "
                    "delicatezza.",
              "en": "Thin ring wall ({w:.1f} mm): print it solid (100 % infill) and tighten gently."},
-    "too_tall": {"it": "Il collo libero è lungo solo {L:.0f} mm: l'anello è più alto e copre anche il connettore o "
-                       "l'inizio della tromba. Abbassa l'altezza.",
-                 "en": "The free neck is only {L:.0f} mm long: the ring is taller and covers the connector or the "
-                       "start of the horn. Lower the height."},
+    "too_tall": {"it": "Il collo libero è lungo solo {L:.0f} mm e l'anello è alto {h:.0f} mm: così copre il connettore "
+                       "o l'inizio della tromba. **Allunga il collo del feed di almeno {x} mm** (guida d'ingresso, "
+                       "scheda 📐 Progetto feed), così l'anello ci sta tutto.",
+                 "en": "The free neck is only {L:.0f} mm long and the ring is {h:.0f} mm tall: it covers the connector "
+                       "or the start of the horn. **Make the feed neck at least {x} mm longer** (input guide, "
+                       "📐 Feed design tab), so the whole ring fits."},
     "no_screw": {"it": "La parete è troppo sottile per viti e dadi: le due metà sono lisce e le tiene chiuse il "
                        "morsetto del porta LNB (un giro di nastro o una fascetta aiutano a montarle).",
                  "en": "The wall is too thin for screws and nuts: the two halves are plain and the LNB holder's "
@@ -546,7 +548,7 @@ def render(st, geo, feed_mesh, workdir: str | Path, file_base: str = "anello_lnb
     d_out = c[0].number_input(text("d_out", lang), min_value=float(math.floor(nk.d)) + 1.0, max_value=1000.0,
                               value=float(default_d_out(nk.d)), step=0.5, format="%.1f",
                               key=f"{key}_dout_{nk.d:.2f}", help=text("d_out_help", lang))
-    h_def = float(min(25.0, max(MIN_HEIGHT, math.floor(free_L)))) if free_L else 25.0
+    h_def = 25.0                     # a typical LNB holder collar: a shorter neck gets the advice to lengthen it
     height = c[1].number_input(text("height", lang), min_value=MIN_HEIGHT, max_value=MAX_HEIGHT, value=h_def,
                                step=1.0, format="%.0f", key=f"{key}_h_{nk.d:.2f}", help=text("height_help", lang))
     c[2].markdown(text("d_in", lang, d=nk.d))

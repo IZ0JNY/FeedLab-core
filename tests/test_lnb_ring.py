@@ -80,3 +80,13 @@ def test_closing_text_names_screw_and_length(geo):
     r = L.design(geo, L.neck(geo).d + 24, 20)
     t = L.text("screws", "it", s=r.screw, L=r.screw_len, k=L.KERF)
     assert t.startswith("Chiusura") and f"{r.screw} × {r.screw_len} mm" in t
+
+
+def test_short_neck_suggests_a_longer_neck(geo):
+    nk = L.neck(geo)
+    free = max(hi - lo for lo, hi in nk.free)
+    r = L.design(geo, 40, free + 10)
+    k, kw = next(w for w in r.warnings if w[0] == "too_tall")
+    assert kw["x"] >= 10
+    assert "Allunga il collo del feed di almeno" in L.text(k, "it", **kw)
+    assert "longer" in L.text(k, "en", **kw)
