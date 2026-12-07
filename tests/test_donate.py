@@ -33,3 +33,14 @@ def test_levels_and_buttons():
     for metal in donate.METAL:
         svg = donate.feed_svg(metal, True)
         assert svg.startswith("<svg") and "Gradient" not in svg
+
+
+def test_english_box_has_no_italian_metals():
+    """cm-FeedLab showed «Oro», «Platino» and «(Platino, any amount)» in English (Ivan, 2026-12-07)."""
+    from feedlab_core import i18n
+    names = [l[1] for l in donate.levels("en")]
+    assert names == ["Aluminium", "Brass", "Copper", "Silver", "Gold", "Platinum"]
+    assert donate.button_label(names[-1], donate.levels("en")[-1][2], "en") == "💳 Donate with PayPal (Platinum, any amount)"
+    for it, en, _c, _a in donate.TIERS:               # also when a program translates the Italian labels
+        assert i18n.tr(it, "en") == en
+    assert i18n.tr("offerta libera", "en") == "any amount"
