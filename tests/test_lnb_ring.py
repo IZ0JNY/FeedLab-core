@@ -64,3 +64,19 @@ def test_texts_both_languages():
         assert w not in en, w
     assert "PETG" in L.text("mat_body", "it") and "consigliato" in L.text("mat_body", "it")
     assert not re.search(r"\d,\d", en)
+
+
+def test_no_duplicate_text_keys():
+    import ast, inspect
+    src = inspect.getsource(L)
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "TEXTS":
+            keys = [k.value for k in node.value.keys]
+            assert len(keys) == len(set(keys)), [k for k in keys if keys.count(k) > 1]
+
+
+def test_closing_text_names_screw_and_length(geo):
+    r = L.design(geo, L.neck(geo).d + 24, 20)
+    t = L.text("screws", "it", s=r.screw, L=r.screw_len, k=L.KERF)
+    assert t.startswith("Chiusura") and f"{r.screw} × {r.screw_len} mm" in t

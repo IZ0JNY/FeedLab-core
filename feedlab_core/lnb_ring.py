@@ -417,8 +417,8 @@ TEXTS = {
     "half_b_plain": {"it": "Anello: seconda metà", "en": "Ring: second half"},
     "half_a_plain": {"it": "Anello: prima metà", "en": "Ring: first half"},
     "feed": {"it": "Feed", "en": "Feed"},
-    "screws": {"it": "Viti {s} dell'anello", "en": "Ring screws {s}"},
-    "nuts": {"it": "Dadi {s} dell'anello", "en": "Ring nuts {s}"},
+    "hw_screws": {"it": "Viti {s} dell'anello", "en": "Ring screws {s}"},
+    "hw_nuts": {"it": "Dadi {s} dell'anello", "en": "Ring nuts {s}"},
     "gen_step": {"it": "🧊 Genera STEP", "en": "🧊 Make STEP"},
     "gen_stl": {"it": "🖨️ Genera STL", "en": "🖨️ Make STL"},
     "dl_step": {"it": "Scarica .stp", "en": "Download .stp"},
@@ -446,10 +446,10 @@ stretto il feed senza cedere.
 feed: il PLA si ammorbidisce, l'anello stretto dalle viti si schiaccia e il feed scivola fuori fuoco. Dopo qualche \
 mese all'aperto diventa anche fragile. Va bene solo per una prova veloce.
 - **ABS**: regge bene il caldo, ma al sole (UV) ingiallisce e si infragilisce, e in stampa si imbarca e si crepa se \
-la stampante non è chiusa. Si può usare se lo verniciate.
+la stampante non è chiusa. Si può usare se lo vernici.
 - **PETG**: regge il caldo della parabola, i raggi UV e l'acqua molto meglio del PLA, è un po' elastico (non si \
 spacca quando stringi le viti) e si stampa quasi come il PLA. Per questo è la scelta giusta.
-- Se avete l'**ASA** (l'ABS fatto per l'esterno), è ancora meglio del PETG al sole, ma si stampa come l'ABS.
+- Se hai l'**ASA** (l'ABS fatto per l'esterno), è ancora meglio del PETG al sole, ma si stampa come l'ABS.
 
 **Come stamparlo:** colore chiaro (bianco o grigio: si scalda meno al sole), 4 perimetri, 40–50 % di riempimento \
 (100 % se la parete è sottile), strato 0,2 mm, le metà distese sul piatto come nello STL (mai in piedi \
@@ -516,7 +516,7 @@ def figure(feed_v, feed_f, r: Ring, opened: float = 0.0, feed_color: str = "#b5a
         e = view3d.edge_trace(v, f, color="#6b3d10", width=2)
         if e is not None:
             fig.add_trace(e)
-    for (v, f), nm in zip(hardware_meshes(r, opened), ("screws", "nuts")):     # without nuts: the screws only
+    for (v, f), nm in zip(hardware_meshes(r, opened), ("hw_screws", "hw_nuts")):     # without nuts: the screws only
         fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2],
                                 name=text(nm, lang, s=r.screw), showlegend=True,
                                 **view3d.surface(v, f, "#3a3f45")))
