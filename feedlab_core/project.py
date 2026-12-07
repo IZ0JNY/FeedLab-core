@@ -53,7 +53,7 @@ def default_scenario(f_ghz: float) -> dict:
 
 def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     """Project dictionary from the app state S and the current feed geometry."""
-    from . import explore, geometry, i18n, modematch, noise, product
+    from . import author, explore, geometry, i18n, modematch, noise, product
     f = float(S["f_ghz"])
     d = S["dish"]
     kind = S["feed_kind"]
@@ -63,6 +63,7 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     over = dict((S.get("overrides") or {}).get(kind, {}))
     out = {"format": FORMAT, "schema": SCHEMA, "app_version": product.VERSION, "app": product.NAME,
            "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "designer": author.project_meta(),     # «Progettato da»: name and callsign of who made it (or None)
            "inputs": {**{k: S.get(k) for k in INPUT_KEYS}, "overrides": over,
                       "dish": {"kind": d.kind, "D_mm": d.D_mm, "fD": d.fD, "f_mm": d.f_mm, "note": d.note},
                       "feed_name": i18n.tr(geometry.feed_name(kind)), "scenario": sc_d,

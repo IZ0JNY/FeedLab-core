@@ -28,7 +28,7 @@ import io
 import math
 from dataclasses import dataclass, field
 
-from . import product
+from . import author, i18n, product
 
 STD_NOSE = (0.4, 0.2, 0.1, 0.05, 0.02)      # mm, standard insert nose radii (micro tools down to 0.02)
 EPS = 1e-6
@@ -482,6 +482,9 @@ def feed_dxf(geo, title: str = "") -> bytes:
     txt = (title or product.NAME) + f"  -  {geo.f_ghz:g} GHz  -  mm  -  half section: x = axis Z, y = radius"
     msp.add_text(_ascii(txt), height=max(0.5, lp.r_max / 20),
                  dxfattribs={"layer": "TEXT"}).set_placement((cx - cx_off, -lp.r_max - 3))
+    _by = author.dxf_line(i18n.get_lang())          # «Progettato da: Mario Rossi IZ0ABC» (feedlab_core.author)
+    if _by:
+        msp.add_text(_by, height=max(0.5, lp.r_max / 20), dxfattribs={"layer": "TEXT"}).set_placement((cx - cx_off, -lp.r_max - 3 - 1.6 * max(0.5, lp.r_max / 20)))
     return _dxf_bytes(doc)
 
 
@@ -543,6 +546,9 @@ def _plate_view(doc, msp, p, title):
         txt += f"  -  step D{p.spigot_d:.2f} x {p.spigot_h:.2f} high, disc {p.disc_t:.2f}"
     msp.add_text(_ascii(txt), height=max(0.5, p.outer / 30),
                  dxfattribs={"layer": "TEXT"}).set_placement((-p.outer / 2, -p.outer / 2 - 3))
+    _by = author.dxf_line(i18n.get_lang())          # «Progettato da: Mario Rossi IZ0ABC» (feedlab_core.author)
+    if _by:
+        msp.add_text(_by, height=max(0.5, p.outer / 30), dxfattribs={"layer": "TEXT"}).set_placement((-p.outer / 2, -p.outer / 2 - 3 - 1.6 * max(0.5, p.outer / 30)))
 
 
 # ------------------------------------------------------------------ G-code

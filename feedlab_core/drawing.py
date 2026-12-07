@@ -186,15 +186,18 @@ def _ring_dims(ax, geo):
 
 
 def _title_block(fig, geo, title, material, sheet):
-    """Title block: long texts (feed names, materials) wrap inside their cell and the row grows to fit."""
-    from . import i18n
+    """Title block: long texts (feed names, materials) wrap inside their cell and the row grows to fit.
+    «Progettato da»: name and callsign of the user (feedlab_core.author), empty when not set."""
+    from . import author, i18n
     rows = [("Titolo", title), ("Frequenza", f"{geo.f_ghz:g} GHz  (λ = {geo.lam:.3f} mm)"),
             ("Materiale", material), ("Tolleranze generali", f"±{general_tolerance(geo.f_ghz):g} mm  (Ø interni: precisione λ/100)"),
             ("Tolleranze fori", HOLE_TOLERANCES),
             ("Quote", "mm  —  z = 0 faccia flangia d'ingresso"),
-            ("Data / Foglio", f"{_dt.date.today().isoformat()}  —  {sheet}"), ("Generato da", product.NAME)]
+            ("Data / Foglio", f"{_dt.date.today().isoformat()}  —  {sheet}"),
+            ("Progettato da", author.designed_by()), ("Generato da", product.NAME)]
     # translate whole texts first, then wrap (a wrapped line would no longer match the translation)
-    cells = [(i18n.tr(k), textwrap.wrap(i18n.tr(str(v)), 52) or [""]) for k, v in rows]
+    cells = [(i18n.tr(k), textwrap.wrap(str(v) if k == "Progettato da" else i18n.tr(str(v)), 52) or [""])
+             for k, v in rows]                    # a name and callsign are never translated
     n_lines = sum(len(v) for _, v in cells)
     h = min(0.215, 0.17 * (n_lines + 0.6 * len(cells)) / (1.6 * len(cells)))   # stays below the dimension table
     ax = fig.add_axes([0.62, 0.03, 0.36, h]); ax.set_axis_off()
