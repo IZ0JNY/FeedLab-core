@@ -62,3 +62,48 @@ def test_title_block_and_dxf(tmp_path):
     txt = "".join(p.extract_text() for p in PdfReader(str(pdf)).pages)
     assert "Progettato da" in txt and "Mario Rossi IZ0ABC" in txt
     assert b"Progettato da: Mario Rossi IZ0ABC" in cam.feed_dxf(geo)
+
+
+def _pdf_text(path_or_bytes) -> str:
+    import io
+    from pathlib import Path
+
+    from pypdf import PdfReader
+    data = Path(path_or_bytes).read_bytes() if not isinstance(path_or_bytes, bytes) else path_or_bytes
+    return "".join(p.extract_text() for p in PdfReader(io.BytesIO(data)).pages)
+
+
+@pytest.mark.parametrize("lang,word", [("it", "Progettato da"), ("en", "Designed by")])
+def test_plate_drawing_carries_designer(tmp_path, lang, word):
+    pytest.importorskip("pypdf")
+    from feedlab_core import i18n, plate
+    author.save("Mario Rossi", "IZ0ABC")
+    p = plate.design_plate(24.048, "WR-42", 9.0)
+    i18n.set_lang(lang)
+    try:
+        plate.drawing_pdf(p, tmp_path / "p.pdf")
+    finally:
+        i18n.set_lang("it")
+    t = " ".join(_pdf_text(tmp_path / "p.pdf").split())
+    assert f"{word}: Mario Rossi IZ0ABC" in t
+
+
+def test_plate_drawing_without_designer(tmp_path):
+    pytest.importorskip("pypdf")
+    from feedlab_core import plate
+    plate.drawing_pdf(plate.design_plate(24.048, "WR-42", 9.0), tmp_path / "p.pdf")
+    assert "Progettato da" not in _pdf_text(tmp_path / "p.pdf")
+
+
+def test_report_pages_carry_the_project_designer():
+    """Report PDFs: the designer saved in the project (an example by IZ0JNY stays IZ0JNY's)."""
+    pytest.importorskip("pypdf")
+    from feedlab_core import report
+    author.save("Mario Rossi", "IZ0ABC")
+    proj = {"inputs": {"f_ghz": 24.048, "feed_name": "W2IMU", "material": "Alluminio",
+                       "dish": {"kind": "prime", "D_mm": 600.0, "fD": 0.5}},
+            "results": {}, "designer": {"name": "Ivan", "callsign": "IZ0JNY"}}
+    t = " ".join(_pdf_text(report.data_pdf(proj)).split())
+    assert "Progettato da: Ivan IZ0JNY" in t
+    proj.pop("designer")
+    assert "Progettato da: Mario Rossi IZ0ABC" in " ".join(_pdf_text(report.data_pdf(proj)).split())
