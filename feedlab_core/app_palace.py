@@ -243,7 +243,7 @@ def choose_solver(S, geo) -> str:
     lg = i18n.get_lang()
     rec, why = advice(geo) if geo is not None else ("openems", "plain")
     keys = list(SOLVERS)
-    pick = _st.radio(i18n.tr("Solutore"), keys, format_func=lambda k: SOLVERS[k], horizontal=True,
+    pick = _st.radio(i18n.tr("Solutore"), keys, format_func=lambda k: i18n.tr(SOLVERS[k]), horizontal=True,
                      index=keys.index(rec), key="fw_solver")
     if geo is not None:
         _st.caption("💡 " + _ADVICE[why][lg])
