@@ -259,8 +259,8 @@ def choose_solver(S, geo) -> str:
                 pass
             if getattr(geo, "kind", "") not in __import__("feedlab_core.geometry", fromlist=["RECT_KINDS"]).RECT_KINDS:
                 if c[1].button(i18n.tr("📏 Stima per Palace (maglia «Buona»)"), key="pal_est"):
-                    S["pal_est"] = (geo.kind, round(float(geo.f_ghz), 4))
-                if S.get("pal_est") == (geo.kind, round(float(geo.f_ghz), 4)):
+                    S["pal_est_for"] = (geo.kind, round(float(geo.f_ghz), 4))
+                if S.get("pal_est_for") == (geo.kind, round(float(geo.f_ghz), 4)):
                     try:
                         da, dm = QUALITY["Buona"]
                         k = (geo.kind, float(geo.f_ghz), json.dumps(getattr(geo, "params", {}), sort_keys=True,
