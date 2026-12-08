@@ -376,6 +376,42 @@ GROUPS = [
      ]),
 ]
 
+# PRO editions (product.EDITION set): the second full-wave solver, Palace
+PALACE_GROUP = (
+    "palace",
+    {"it": "openEMS e Palace", "en": "openEMS and Palace"},
+    {"it": "Due solutori full-wave: stesse equazioni di Maxwell, due metodi diversi.",
+     "en": "Two full-wave solvers: the same Maxwell equations, two different methods."},
+    [
+        ({"it": "Palace (FEM in frequenza) e tetraedri", "en": "Palace (frequency-domain FEM) and tetrahedra"},
+         {"it": "**FEM** (metodo agli elementi finiti) è il metodo dei solutori «in frequenza» come il F-Solver di "
+                "CST. Lo spazio è diviso in **tetraedri** (piramidi a base triangolare) che seguono la forma vera del "
+                "pezzo, anche curve, gole sottili e spigoli, senza la «scalinata» delle celle cubiche. Il campo si "
+                "calcola **una frequenza per volta**; per una banda c'è lo *sweep veloce adattivo*, che risolve "
+                "davvero pochi punti e ricostruisce gli altri. **Palace** (di AWS, open source) gira su Linux; su "
+                "Windows dentro WSL, il Linux di Windows. Usa più memoria: circa 7,5 GB per milione di incognite.",
+          "en": "**FEM** (finite element method) is the method of the \u201cfrequency-domain\u201d solvers such as "
+                "the CST F-Solver. Space is divided into **tetrahedra** (triangular pyramids) that follow the true "
+                "shape of the part, curves, thin grooves and edges included, without the \u201cstaircase\u201d of "
+                "cubic cells. The field is computed **one frequency at a time**; for a band there is the *adaptive "
+                "fast sweep*, which truly solves a few points and rebuilds the others. **Palace** (by AWS, open "
+                "source) runs on Linux; on Windows inside WSL, the Linux of Windows. It uses more memory: about "
+                "7.5 GB per million unknowns."}, None),
+        ({"it": "openEMS o Palace: quale usare", "en": "openEMS or Palace: which one to use"},
+         {"it": "Danno gli stessi risultati quando la maglia è abbastanza fine (prova W2IMU: efficienza 76,6 % con "
+                "openEMS, 76,8 % con Palace). **openEMS** (FDTD, nel tempo) dà tutta la banda in una sola corsa, usa "
+                "poca memoria e si installa ovunque: è la scelta normale per S11, diagramma e guadagno. **Palace** "
+                "segue esattamente gole, choke, setti e sonde sottili, dove openEMS ha bisogno di celle molto "
+                "piccole; è utile come seconda opinione su S11, isolamento e rapporto assiale, e per confrontarsi con "
+                "chi usa il F-Solver di CST. Chiede più memoria e, su Windows, WSL.",
+          "en": "They give the same results when the mesh is fine enough (W2IMU test: efficiency 76.6 % with openEMS, "
+                "76.8 % with Palace). **openEMS** (FDTD, time domain) gives the whole band in one run, uses little "
+                "memory and installs everywhere: it is the normal choice for S11, pattern and gain. **Palace** "
+                "follows grooves, chokes, septa and thin probes exactly, where openEMS needs very small cells; it is "
+                "useful as a second opinion on S11, isolation and axial ratio, and to compare with those who use the "
+                "CST F-Solver. It needs more memory and, on Windows, WSL."}, None),
+    ])
+
 TITLE = {"it": "📖 Glossario: cosa vogliono dire i termini di questa pagina",
          "en": "📖 Glossary: what the terms on this page mean"}
 INTRO = {"it": "Ogni voce dice prima cosa significa in pratica, poi la definizione esatta o la formula.",
@@ -402,8 +438,10 @@ def figure_html(key: str, lang: str | None = None, max_width: int = 520) -> str:
 
 
 def groups(extra=None) -> list:
-    """The common groups followed by the program's own ones (`extra`, same shape as GROUPS)."""
-    return list(GROUPS) + list(extra or [])
+    """The common groups followed by the program's own ones (`extra`, same shape as GROUPS); the PRO editions
+    (product.EDITION set) also get openEMS and Palace."""
+    from . import product
+    return list(GROUPS) + ([PALACE_GROUP] if product.EDITION else []) + list(extra or [])
 
 
 def terms(lang: str | None = None, extra=None) -> list[str]:

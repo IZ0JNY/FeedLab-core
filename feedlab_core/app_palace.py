@@ -19,6 +19,10 @@ from . import i18n, palace_local, palace_sim
 
 st = i18n.wrap(_st)
 
+# the names, in one place (Ivan 8/12/2026 is still choosing them)
+TAB_LABEL = "🖥️ Simulazione full-wave"            # the program's tab in the PRO editions
+SOLVERS = {"openems": "T-Solver · openEMS (nel tempo)", "palace": "F-Solver · Palace (in frequenza)"}
+
 QUALITY = {  # mesh: wavelength divided by ... (air, metal of the feed)
     "Prova veloce": (5.0, 10.0),
     "Buona": (6.0, 16.0),
@@ -88,21 +92,43 @@ def _install(S) -> bool:
     if st.button("⬇️ Installa Palace", key="pal_install"):
         _install_file()
     pat = "feedlab-wsl-…tar.gz" if palace_local.IS_WIN else "palace-…-linux-x86_64.tar.gz"
-    up = st.file_uploader(i18n.tr("oppure l'archivio già scaricato ({p})").format(p=pat), type=["gz"], key="pal_tar")
-    if up is not None and st.button("Installa da questo archivio", key="pal_install_tar"):
-        p = Path(tempfile.gettempdir()) / up.name
-        p.write_bytes(up.getvalue())
-        _install_file(p)
+    found = palace_local.find_downloaded()
+    if found:
+        st.markdown(i18n.tr("Archivio trovato nei Download: **{n}**").format(n=found[0].name))
+        if st.button("📦 Installa da questo archivio", key="pal_install_dl"):
+            _install_file(found[0])
+    else:
+        st.caption(i18n.tr("Se hai già scaricato l'archivio ({p}), mettilo nella cartella Download (anche dentro lo "
+                           "zip estratto) e premi «Ricontrolla», oppure scrivi qui sotto dove si trova.").format(p=pat))
+    path = st.text_input(i18n.tr("Percorso dell'archivio"), key="pal_tar_path", placeholder=pat)
+    if path and st.button("Installa da questo percorso", key="pal_install_path"):
+        q = Path(path.strip().strip('"'))
+        if q.is_file():
+            _install_file(q)
+        else:
+            st.error(i18n.tr("File non trovato: {p}").format(p=q))
     return False
 
 
 def render(S, geo) -> None:
+    """Installation and new analysis on one page (programs without the solver choice)."""
     st.subheader("Palace: analisi in frequenza a tetraedri (come il F-Solver di CST)")
     st.caption("Metodo agli elementi finiti in frequenza, maglia di tetraedri che segue la forma vera del feed. "
                "Palace (awslabs, open source) gira su Linux; su Windows dentro WSL. Una frequenza per volta, oppure "
                "una banda con lo sweep veloce adattivo. I risultati si aprono in ④ Risultati come quelli di openEMS.")
-    ready = _install(S)
+    render_install(S)
     st.divider()
+    render_new(S, geo)
+
+
+def render_install(S) -> bool:
+    """① Installazione Palace: guided installation; True when Palace is ready."""
+    return _install(S)
+
+
+def render_new(S, geo) -> None:
+    """② Nuova analisi with Palace: the project's feed, mesh quality, optional band; runs in the background."""
+    ready = _find()["ok"]
     if geo is None:
         st.info("Progetta prima un feed: Palace simula il feed del progetto.")
         return
@@ -137,3 +163,169 @@ def render(S, geo) -> None:
                                                                        r=m["ram_gb_est"]))
     except Exception as e:                         # noqa: BLE001
         st.error(i18n.tr("Non si può avviare: {e}").format(e=e))
+
+
+# ------------------------------------------------------------------ the choice between the two solvers (PRO)
+_WHY = {
+    "it": """**Due solutori full-wave, stesse equazioni di Maxwell, due metodi.** Con una maglia abbastanza fine danno gli
+stessi risultati (prova W2IMU: efficienza 76,6 % con openEMS, 76,8 % con Palace).
+
+| | **T-Solver · openEMS** (FDTD, nel tempo) | **F-Solver · Palace** (FEM, in frequenza) |
+|---|---|---|
+| Come lavora | celle cubiche, il campo avanza nel tempo | tetraedri che seguono la forma vera, una frequenza per volta |
+| Banda | tutta la banda in una sola corsa | pochi punti veri + sweep veloce adattivo |
+| Forme difficili (gole, choke, setti, sonde sottili) | servono celle molto piccole | seguite esattamente dalla maglia |
+| Memoria | poca | molta (circa 7,5 GB per milione di incognite) |
+| Installazione | Windows e Linux | Linux; su Windows dentro WSL |
+| Quando sceglierlo | la scelta normale: S11, diagramma, guadagno | seconda opinione su S11, isolamento, rapporto assiale; confronto con chi usa il F-Solver di CST |
+""",
+    "en": """**Two full-wave solvers, the same Maxwell equations, two methods.** With a fine enough mesh they give the
+same results (W2IMU test: efficiency 76.6 % with openEMS, 76.8 % with Palace).
+
+| | **T-Solver · openEMS** (FDTD, time domain) | **F-Solver · Palace** (FEM, frequency domain) |
+|---|---|---|
+| How it works | cubic cells, the field advances in time | tetrahedra that follow the true shape, one frequency at a time |
+| Band | the whole band in one run | a few true points + adaptive fast sweep |
+| Difficult shapes (grooves, chokes, septa, thin probes) | need very small cells | followed exactly by the mesh |
+| Memory | little | a lot (about 7.5 GB per million unknowns) |
+| Installation | Windows and Linux | Linux; on Windows inside WSL |
+| When to choose it | the normal choice: S11, pattern, gain | second opinion on S11, isolation, axial ratio; comparison with those who use the CST F-Solver |
+""",
+}
+
+_ADVICE = {
+    "rect": {"it": "Per questo feed (tromba rettangolare o diagonale) usa openEMS: Palace per ora simula solo feed a "
+                   "sezione circolare.",
+             "en": "For this feed (rectangular or diagonal horn) use openEMS: for now Palace simulates only feeds of "
+                   "circular cross-section."},
+    "grooves": {"it": "Questo feed ha gole o choke: openEMS va bene per diagramma e guadagno; Palace segue le gole "
+                      "esattamente ed è una buona seconda opinione su S11.",
+                "en": "This feed has grooves or chokes: openEMS is fine for pattern and gain; Palace follows the grooves "
+                      "exactly and is a good second opinion on S11."},
+    "plain": {"it": "Per questo feed openEMS basta e avanza; Palace serve come seconda opinione o per confrontarsi con "
+                    "CST.",
+              "en": "For this feed openEMS is more than enough; Palace is a second opinion or a comparison with CST."},
+}
+
+
+def advice(geo) -> tuple[str, str]:
+    """(recommended solver, reason key) for the feed: openEMS by default, Palace as a second opinion where the
+    shape has grooves/chokes; rectangular horns only with openEMS."""
+    from .geometry import CHOKE_KINDS, CORRUGATED_KINDS, RECT_KINDS
+    kind = getattr(geo, "kind", "")
+    if kind in RECT_KINDS:
+        return "openems", "rect"
+    if kind in CHOKE_KINDS or kind in CORRUGATED_KINDS:
+        return "openems", "grooves"
+    return "openems", "plain"
+
+
+@_st.cache_data(show_spinner=False, max_entries=8)
+def _palace_estimate(key: tuple, _geo, div_air: float, div_metal: float) -> dict:
+    """Mesh the feed once (Gmsh, seconds) to know tetrahedra, unknowns and memory."""
+    d = Path(tempfile.mkdtemp(prefix="pal_est_"))
+    info = palace_sim.mesh_from_geometry(_geo, d, div_air=div_air, div_metal=div_metal)
+    import shutil
+    shutil.rmtree(d, ignore_errors=True)
+    # time: measured 2026-12 on 4 cores, ~0.45 M unknowns in 140-180 s (one frequency, order 2)
+    info["time_min"] = 3.0 * (info["unknowns_est"] / 0.45e6) ** 1.3
+    return info
+
+
+def choose_solver(S, geo) -> str:
+    """Solver choice at the top of the full-wave tab (PRO editions): T-Solver openEMS or F-Solver Palace, with the
+    explanation, the advice for the open feed and the size of the run. Returns 'openems' or 'palace'."""
+    from . import openems_sim
+    lg = i18n.get_lang()
+    rec, why = advice(geo) if geo is not None else ("openems", "plain")
+    keys = list(SOLVERS)
+    pick = _st.radio(i18n.tr("Solutore"), keys, format_func=lambda k: SOLVERS[k], horizontal=True,
+                     index=keys.index(rec), key="fw_solver")
+    if geo is not None:
+        _st.caption("💡 " + _ADVICE[why][lg])
+    with _st.expander(i18n.tr("❓ T-Solver o F-Solver: a cosa servono e quale scegliere")):
+        _st.markdown(_WHY[lg])
+        if geo is not None:
+            c = _st.columns(2)
+            try:
+                e = openems_sim.mesh_estimate(geo, openems_sim.DeepConfig())
+                c[0].metric(i18n.tr("openEMS: memoria / tempo"), f"{e['ram_mb'] / 1024:.1f} GB",
+                            f"~{e['time_min']:.0f} min", delta_color="off")
+            except Exception:                      # noqa: BLE001
+                pass
+            if getattr(geo, "kind", "") not in __import__("feedlab_core.geometry", fromlist=["RECT_KINDS"]).RECT_KINDS:
+                if c[1].button(i18n.tr("📏 Stima per Palace (maglia «Buona»)"), key="pal_est"):
+                    S["pal_est"] = (geo.kind, round(float(geo.f_ghz), 4))
+                if S.get("pal_est") == (geo.kind, round(float(geo.f_ghz), 4)):
+                    try:
+                        da, dm = QUALITY["Buona"]
+                        k = (geo.kind, float(geo.f_ghz), json.dumps(getattr(geo, "params", {}), sort_keys=True,
+                                                                   default=str))
+                        with _st.spinner(i18n.tr("Maglia di tetraedri (Gmsh)...")):
+                            pe = _palace_estimate(k, geo, da, dm)
+                        c[1].metric(i18n.tr("Palace: memoria / tempo"), f"{pe['ram_gb_est']:.1f} GB",
+                                    f"~{pe['time_min']:.0f} min", delta_color="off")
+                    except Exception as ex:            # noqa: BLE001
+                        c[1].caption(str(ex))
+            _st.caption(i18n.tr("Stime indicative per un PC da tavolo; openEMS per tutta la banda, Palace per una "
+                                "frequenza."))
+    return pick
+
+
+# ------------------------------------------------------------------ header with the two logos
+def render_header(title: str) -> None:
+    """Tab title with the openEMS and Palace logos (PRO editions), like openems_why.render_header for openEMS."""
+    import html
+    from .openems_logo import data_uri as oems_uri
+    from .palace_logo import data_uri as pal_uri
+    t = i18n.tr(title)
+    _st.markdown(
+        f'<div style="display:flex;align-items:center;gap:1.1rem;margin:0.4rem 0 0.6rem 0;flex-wrap:wrap">'
+        f'<img src="{oems_uri()}" alt="openEMS" title="openEMS" style="height:3.2rem;width:auto">'
+        f'<img src="{pal_uri()}" alt="Palace" title="Palace (awslabs)" style="height:2.4rem;width:auto">'
+        f'<h2 style="margin:0;padding:0">{html.escape(t)}</h2></div>',
+        unsafe_allow_html=True)
+
+
+# ------------------------------------------------------------------ openEMS vs Palace on the same feed
+def render_solver_diff(results: list, rows: list) -> None:
+    """When the compared runs include both solvers: Palace minus openEMS on the main figures, and the E/H-plane
+    patterns of the two overlaid. `results` = [(label, DeepResult)], `rows` = deep_analysis.compare(...)."""
+    import numpy as np
+    import plotly.graph_objects as go
+    oe = [(r, res) for r, (_, res) in zip(rows, results) if r.get("solver", "openems") == "openems"]
+    pa = [(r, res) for r, (_, res) in zip(rows, results) if r.get("solver") == "palace"]
+    if not oe or not pa:
+        return
+    (ro, Ro), (rp, Rp) = oe[0], pa[0]
+    st.markdown("#### " + i18n.tr("T-Solver (openEMS) e F-Solver (Palace) a confronto"))
+    fig_rows = [("S11 a f0 (dB)", "s11_f0_db", 1, 1.0), ("Direttività (dBi)", "D_dbi", 2, 1.0),
+                ("Efficienza η (%)", "eta", 1, 100.0), ("Cross-pol (dB)", "xpol_db", 1, 1.0),
+                ("Guadagno (dBi)", "gain_dbi", 2, 1.0), ("G/T (dB/K)", "g_over_t_db", 2, 1.0)]
+    tab = []
+    for name, k, nd, sc in fig_rows:
+        a, b = ro.get(k), rp.get(k)
+        if a is None or b is None:
+            continue
+        tab.append({i18n.tr("Grandezza"): i18n.tr(name), "openEMS": round(sc * float(a), nd),
+                    "Palace": round(sc * float(b), nd), i18n.tr("Differenza"): round(sc * (float(b) - float(a)), nd)})
+    st.dataframe(tab, hide_index=True, width="stretch")
+    dD, deta = abs(rp["D_dbi"] - ro["D_dbi"]), 100 * abs(rp["eta"] - ro["eta"])
+    if dD < 0.2 and deta < 1.5:
+        st.success(i18n.tr("I due solutori concordano: direttività entro {d:.2f} dB, efficienza entro {e:.1f} %.")
+                   .format(d=dD, e=deta))
+    else:
+        st.warning(i18n.tr("Differenza sensibile (direttività {d:.2f} dB, efficienza {e:.1f} %): prova una maglia più "
+                           "fine in tutti e due, poi confronta di nuovo.").format(d=dD, e=deta))
+    f0 = Rp.f0
+    fig = go.Figure()
+    for lab, R, dash in (("openEMS", Ro, "solid"), ("Palace", Rp, "dash")):
+        ff = R.ff_at(f0)
+        for phi, plane in ((0.0, "E"), (90.0, "H")):
+            j = int(np.argmin(np.abs(np.asarray(ff.phis) - phi)))
+            E = np.abs(ff.Et[:, j]) ** 2 + np.abs(ff.Ep[:, j]) ** 2
+            fig.add_trace(go.Scatter(x=ff.theta, y=10 * np.log10(E / E.max() + 1e-12), name=f"{lab} {plane}",
+                                     line=dict(dash=dash)))
+    fig.update_layout(title=i18n.tr("Diagramma normalizzato a {f:g} GHz (piani E e H)").format(f=round(f0, 4)),
+                      xaxis_title="θ (°)", yaxis_title="dB", yaxis_range=[-40, 1], height=380)
+    st.plotly_chart(fig, width="stretch")

@@ -206,6 +206,20 @@ def find() -> dict:
 
 
 # ------------------------------------------------------------------ installation
+def find_downloaded() -> list[Path]:
+    """The Palace archives for this system in the Downloads folder (also inside an extracted zip), newest first."""
+    rx = ROOTFS_RE if IS_WIN else ASSET_RE
+    base = Path(os.environ.get("FEEDLAB_DOWNLOADS") or Path.home() / "Downloads")
+    out = []
+    try:
+        for p in list(base.glob("*.tar.gz")) + list(base.glob("*/*.tar.gz")):
+            if rx.match(p.name) and p.is_file():
+                out.append(p)
+    except OSError:
+        pass
+    return sorted(out, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 def latest_asset(timeout: float = 30) -> dict:
     """The newest release of FeedLab that carries the Palace archive for this system (pre-releases included:
     the test versions are pre-releases)."""
