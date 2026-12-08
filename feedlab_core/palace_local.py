@@ -69,8 +69,12 @@ def _dec(b: bytes) -> str:
 
 
 def _ps(cmd: str, timeout: float = 60) -> str:
-    r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True,
-                       text=True, timeout=timeout, creationflags=NO_WINDOW)
+    # -EncodedCommand: the quotes inside the command reach PowerShell untouched (with -Command they were mangled
+    # and the PC checks came back empty on Windows, 2026-12-08)
+    import base64
+    enc = base64.b64encode(cmd.encode("utf-16-le")).decode("ascii")
+    r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", enc],
+                       capture_output=True, text=True, timeout=timeout, creationflags=NO_WINDOW)
     return (r.stdout or "").strip()
 
 
