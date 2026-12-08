@@ -58,7 +58,9 @@ def _gmsh():
             f"Gmsh non si carica ({e}). Su Linux installa le librerie grafiche: "
             "sudo apt install libglu1-mesa libxcursor1 libxinerama1 libxft2") from e
     if not gmsh.isInitialized():
-        gmsh.initialize(readConfigFiles=False)
+        # interruptible=False: no SIGINT handler, which Python allows only in the main thread (the program meshes
+        # from Streamlit's script thread: «signal only works in main thread», 2026-12-08)
+        gmsh.initialize(readConfigFiles=False, interruptible=False)
     gmsh.option.setNumber("General.Terminal", 0)
     return gmsh
 

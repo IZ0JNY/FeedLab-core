@@ -45,3 +45,23 @@ def test_post_short_dipole(tmp_path):
     assert abs(res["Dmax_dbi"] - 1.76) < 0.05 and abs(res["s11_f0_db"] + 20) < 1e-6
     r = openems_sim.load_results(tmp_path / "results.json")
     assert np.allclose(np.abs(r["pattern"].E[[0, 90]]) ** 2, [0.0, 1.5], atol=0.02)   # D(90°) = 1.5
+
+
+def test_mesh_from_a_thread(tmp_path):
+    """The programs mesh from Streamlit's script thread: Gmsh must not install a signal handler there."""
+    import threading
+    try:
+        import gmsh  # noqa: F401
+    except (ImportError, OSError) as e:
+        pytest.skip(f"gmsh non disponibile: {e}")
+    out = {}
+
+    def run():
+        try:
+            out["n"] = palace_sim.mesh_from_geometry(_w2imu(), tmp_path, div_air=4, div_metal=8)["n_tets"]
+        except Exception as e:  # noqa: BLE001
+            out["e"] = repr(e)
+    t = threading.Thread(target=run)
+    t.start()
+    t.join()
+    assert out.get("n", 0) > 1000, out
