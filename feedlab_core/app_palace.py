@@ -232,6 +232,10 @@ def _palace_estimate(key: tuple, _geo, div_air: float, div_metal: float) -> dict
     return info
 
 
+def _fmt_min(m: float) -> str:
+    return f"{m:.0f} min" if m < 90 else f"{m / 60:.1f} h"
+
+
 def choose_solver(S, geo) -> str:
     """Solver choice at the top of the full-wave tab (PRO editions): T-Solver openEMS or F-Solver Palace, with the
     explanation, the advice for the open feed and the size of the run. Returns 'openems' or 'palace'."""
@@ -249,8 +253,8 @@ def choose_solver(S, geo) -> str:
             c = _st.columns(2)
             try:
                 e = openems_sim.mesh_estimate(geo, openems_sim.DeepConfig())
-                c[0].metric(i18n.tr("openEMS: memoria / tempo"), f"{e['ram_mb'] / 1024:.1f} GB",
-                            f"~{e['time_min']:.0f} min", delta_color="off")
+                c[0].metric(i18n.tr("openEMS: memoria / tempo"),
+                            f"{e['ram_mb'] / 1024:.1f} GB · ~{_fmt_min(e['time_min'])}")
             except Exception:                      # noqa: BLE001
                 pass
             if getattr(geo, "kind", "") not in __import__("feedlab_core.geometry", fromlist=["RECT_KINDS"]).RECT_KINDS:
@@ -263,8 +267,8 @@ def choose_solver(S, geo) -> str:
                                                                    default=str))
                         with _st.spinner(i18n.tr("Maglia di tetraedri (Gmsh)...")):
                             pe = _palace_estimate(k, geo, da, dm)
-                        c[1].metric(i18n.tr("Palace: memoria / tempo"), f"{pe['ram_gb_est']:.1f} GB",
-                                    f"~{pe['time_min']:.0f} min", delta_color="off")
+                        c[1].metric(i18n.tr("Palace: memoria / tempo"),
+                                    f"{pe['ram_gb_est']:.1f} GB · ~{_fmt_min(pe['time_min'])}")
                     except Exception as ex:            # noqa: BLE001
                         c[1].caption(str(ex))
             _st.caption(i18n.tr("Stime indicative per un PC da tavolo; openEMS per tutta la banda, Palace per una "
@@ -282,7 +286,7 @@ def render_header(title: str) -> None:
     _st.markdown(
         f'<div style="display:flex;align-items:center;gap:1.1rem;margin:0.4rem 0 0.6rem 0;flex-wrap:wrap">'
         f'<img src="{oems_uri()}" alt="openEMS" title="openEMS" style="height:3.2rem;width:auto">'
-        f'<img src="{pal_uri()}" alt="Palace" title="Palace (awslabs)" style="height:2.4rem;width:auto">'
+        f'<img src="{pal_uri()}" alt="Palace" title="Palace (awslabs)" style="height:3.0rem;width:auto">'
         f'<h2 style="margin:0;padding:0">{html.escape(t)}</h2></div>',
         unsafe_allow_html=True)
 
