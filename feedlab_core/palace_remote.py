@@ -363,7 +363,10 @@ BUILD_DIR = "FeedLab-Palace/build"
 # 9/12/2026). patchelf: the binaries are built in palace.new and then moved, their RUNPATH is set to $ORIGIN.
 APT = ("build-essential gfortran cmake git pkg-config libopenmpi-dev openmpi-bin libopenblas-dev liblapack-dev "
        "python3 curl ca-certificates patchelf")
-MPI_ENV = ("OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,vader "
+# rmaps_base_oversubscribe: OpenMPI counts physical cores only and refused 4 processes on a 4-vCPU machine
+# («not enough slots available», CI 9/12/2026); virtual servers often show vCPUs as hyperthreads
+MPI_ENV = ("OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 OMPI_MCA_rmaps_base_oversubscribe=1 "
+           "OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,vader "
            "OMPI_MCA_btl_vader_single_copy_mechanism=none UCX_TLS=self,sm")
 BUILD_PROBE = ('echo "$(cat ~/{b}/STATE 2>/dev/null)"; '
                'echo "$(grep -o \'\\[ *[0-9]*%\\]\' ~/{b}/build.log 2>/dev/null | tail -1)"; '

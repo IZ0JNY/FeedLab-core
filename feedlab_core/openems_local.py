@@ -995,15 +995,43 @@ def pid_alive(pid: int | None) -> bool:
         return code.value == 259                                           # STILL_ACTIVE
     try:
         os.kill(int(pid), 0)
-        return True
     except OSError:
         return False
+    try:                                   # a dead child not yet reaped by its parent (zombie) is not alive
+        with open("/proc/%d/stat" % int(pid)) as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
 
 
 _TS = re.compile(r"Timestep:\s*(\d+)")
 _EN = re.compile(r"Energy:\s*~?\s*([0-9.eE+-]+)\s*\(\s*-?\s*([0-9.]+)\s*dB\)")
 _SPEED = re.compile(r"Speed:\s*([0-9.]+)\s*MC/s")
 _MAXTS = re.compile(r"[Mm]ax\.? (?:number of )?timesteps:?\s*(\d+)")
+_LINE = re.compile(r"\[@\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(\d+)s\]\s*Timestep:\s*(\d+).*?Energy:.*?\(\s*-?\s*([0-9.]+)\s*dB\)")
+
+
+def decay_eta(log: str, end_db: float, max_ts: int = 0, window_s: float = 600.0) -> float | None:
+    """Seconds left to the end of an openEMS run from how fast it is going NOW: the energy falls by some dB per minute
+    (measured over the last window_s seconds of the log) and must reach end_db; or the time steps run out first.
+    The old estimate (elapsed x (1 - progress) / progress) stood still for half an hour near the end of a 100 cells/λ
+    run (Ivan 9/12/2026: «left 12 min» at −36, −38 dB)."""
+    pts = [((int(h or 0) * 60 + int(m or 0)) * 60 + int(sec), int(ts), float(db))
+           for h, m, sec, ts, db in _LINE.findall(log)]
+    if len(pts) < 3:
+        return None
+    t1, ts1, db1 = pts[-1]
+    old = [p for p in pts if p[0] <= t1 - window_s] or pts[:1]
+    t0, ts0, db0 = old[-1]
+    if t1 - t0 < 30:
+        return None
+    rate = (db1 - db0) / (t1 - t0)                 # dB per second (the energy falls: dB grows)
+    left = []
+    if rate > 1e-5 and db1 < end_db:
+        left.append((end_db - db1) / rate)
+    if max_ts and ts1 > ts0:
+        left.append((max_ts - ts1) * (t1 - t0) / (ts1 - ts0))
+    return max(30.0, min(left)) if left else None
 
 
 def _tail(p: Path, n: int = 40000) -> str:
@@ -1082,6 +1110,10 @@ def job_state(jd: str | Path) -> dict:
     start = run.get("start")
     elapsed = (run.get("end") or time.time()) - start if start else stt.get("elapsed", 0)
     eta = elapsed * (1 - prog) / prog if 0.06 < prog < 1 and state == "running" else None
+    if state == "running" and stage == "fdtd":
+        e2 = decay_eta(log, end_db, int(mx[-1]) if mx else 0)
+        if e2 is not None:
+            eta = e2 + 0.04 * elapsed               # + port and far field after the time steps
     eta_rough = False
     if stage == "server_queue":                    # waiting in the queue of the other machine: not started yet
         eta, prog = None, 0.0
