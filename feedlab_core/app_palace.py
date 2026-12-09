@@ -260,6 +260,9 @@ def _install_remote(S) -> bool:
             palace_remote.forget()
             _clear()
             st.rerun()
+        if conn_ok:
+            _terminal(building, any(r["name"] == "Palace" and r["ok"] is False and "compilazione" in r["detail"]
+                                    for r in rows))
         if building:
             st.info("⏳ " + i18n.tr("Palace è in compilazione sulla macchina (circa 30–60 minuti, una volta sola). Va "
                                    "avanti anche se chiudi mm-FeedLab: premi «Ricontrolla» per vedere a che punto è."))
@@ -305,6 +308,34 @@ def _install_remote(S) -> bool:
         except Exception as e:                     # noqa: BLE001
             st.error(i18n.tr("Collegamento non riuscito: {e}").format(e=i18n.tr(str(e))))
     return False
+
+
+def _terminal(building: bool, failed: bool) -> None:
+    """The other machine's terminal: the build log of Palace live (every 5 s while it runs), or the log of the last
+    analysis run there; saved whole with one button (to send for debugging)."""
+    with st.expander(i18n.tr("🖥️ Terminale della macchina (in tempo reale)"), expanded=building or failed):
+        which = st.radio("Cosa mostrare", ["build", "job"], horizontal=True, key="pal_r_logwhich",
+                         format_func=lambda k: i18n.tr({"build": "Installazione / compilazione di Palace",
+                                                        "job": "Ultima analisi"}[k]))
+
+        @_st.fragment(run_every=5 if building else None)
+        def _show():
+            try:
+                txt = palace_remote.remote_log(which)
+            except Exception as e:                 # noqa: BLE001
+                txt = str(e)
+            # the last lines, newest at the bottom (like the terminal); the whole log with the button below
+            _st.code("\n".join(txt.splitlines()[-25:]) or i18n.tr("(vuoto)"), language=None)
+            _st.caption(i18n.tr("Aggiornato alle {t}").format(t=__import__("time").strftime("%H:%M:%S")) +
+                        (" · " + i18n.tr("si aggiorna da solo ogni 5 secondi") if building else ""))
+        _show()
+        if st.button("💾 Prepara il log completo da salvare", key="pal_r_logfull"):
+            try:
+                S_full = palace_remote.remote_log(which, tail_bytes=0)
+                _st.download_button(i18n.tr("Salva il log"), S_full.encode("utf-8"),
+                                    file_name="palace_%s_log.txt" % which, mime="text/plain", key="pal_r_logdl")
+            except Exception as e:                 # noqa: BLE001
+                st.error(str(e))
 
 
 def _install_pc(S) -> bool:

@@ -438,6 +438,22 @@ def start_build(c=None, log=print) -> dict:
                        "Puoi chiudere mm-FeedLab: va avanti da sola. Premi «Ricontrolla» per vedere a che punto è."}
 
 
+def remote_log(which: str = "build", tail_bytes: int = 12000) -> str:
+    """What the other machine's terminal shows: the build of Palace ("build") or the last analysis ("job"), the
+    last tail_bytes (0 = the whole file). For the «terminal» window of the tab and for debugging."""
+    c = connect(timeout=10)
+    try:
+        if which == "build":
+            f = "~/%s/build.log" % BUILD_DIR
+        else:
+            f = "$(ls -td ~/%s/*/ 2>/dev/null | head -1)palace.log" % REMOTE_JOBS
+        cmd = ("tail -c %d %s 2>/dev/null" % (tail_bytes, f)) if tail_bytes else ("cat %s 2>/dev/null" % f)
+        _, out = run(c, cmd, timeout=60)
+    finally:
+        c.close()
+    return out
+
+
 def _linux_asset() -> dict:
     """The newest Linux Palace archive (the same one native Linux installs), whatever system this PC runs."""
     from . import palace_local
