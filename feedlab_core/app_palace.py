@@ -28,6 +28,17 @@ QUALITY = {  # mesh: wavelength divided by ... (air, metal of the feed)
     "Buona": (6.0, 16.0),
     "Fine (verifica di convergenza)": (6.0, 24.0),
 }
+# what each mesh means in numbers (Ivan 9/12/2026): tetrahedron size in air and on the metal, element order, and
+# the size of the problem compared with «Buona» (unknowns ~ (div_metal)^2 near the metal, which dominates)
+QUALITY_HELP = {
+    "Prova veloce": "tetraedri di λ/5 in aria e λ/10 sul metallo, elementi di ordine 2: circa 1/3 delle incognite "
+                    "di «Buona». Solo per vedere che tutto funziona; S11 indicativo",
+    "Buona": "tetraedri di λ/6 in aria e λ/16 sul metallo, elementi di ordine 2: S11 entro circa 1 dB, diagramma e "
+             "guadagno affidabili. La scelta normale",
+    "Fine (verifica di convergenza)": "tetraedri di λ/6 in aria e λ/24 sul metallo, elementi di ordine 2: circa 2–3 "
+                                      "volte le incognite di «Buona». Se i risultati non cambiano rispetto a «Buona», "
+                                      "la maglia è sufficiente",
+}
 
 
 @_st.cache_data(show_spinner=False, ttl=30)
@@ -407,8 +418,55 @@ def render_install(S) -> bool:
     return _install(S)
 
 
+def _job_box(S) -> None:
+    """The analysis just started, live (every 5 s): state, phase, time, what Palace is printing (on the other
+    machine too), the stop button; where to find it when it ends (Ivan 9/12/2026: «come capiamo se è finita?»)."""
+    jd = S.get("pal_last_job")
+    if not jd or not Path(jd).exists():
+        return
+    from . import openems_local as oel
+
+    @_st.fragment(run_every=5)
+    def _box():
+        j = oel.job_state(jd)
+        stt = j["state"]
+        lab = {"running": "⏳ In corso", "queued": "⏳ In coda", "done": "✅ Finita", "error": "❌ Errore",
+               "stopped": "⏹️ Fermata", "interrotto": "⚠️ Interrotta"}.get(stt, stt)
+        el = int(j.get("elapsed_s") or 0)
+        msg = "**%s** — %s · %s" % (i18n.tr(lab), j.get("label", ""), i18n.tr("tempo") + " %d:%02d" % (el // 60, el % 60))
+        try:
+            m = json.loads((Path(jd) / "job.json").read_text()).get("mesh") or {}
+            msg += "  \n" + i18n.tr("Maglia: {n} tetraedri, circa {u:.1f} milioni di incognite, memoria stimata {r} GB").format(
+                n=m["n_tets"], u=m["unknowns_est"] / 1e6, r=m["ram_gb_est"])
+        except Exception:                          # noqa: BLE001
+            pass
+        if stt in ("running", "queued"):
+            _st.info(msg)
+        elif stt == "done":
+            _st.success(msg + " — " + i18n.tr("i risultati sono in ④ Risultati"))
+        else:
+            err = j.get("error", "")
+            _st.error(msg + (" — " + str(err) if err else ""))
+        log = ""
+        for f in ("palace.log", "run.log"):
+            try:
+                log = (Path(jd) / f).read_text(errors="ignore")
+            except OSError:
+                continue
+            if log.strip():
+                break
+        with _st.expander(i18n.tr("🖥️ Cosa sta facendo Palace (in tempo reale)"), expanded=stt in ("running", "error")):
+            _st.code("\n".join(log.splitlines()[-25:]) or i18n.tr("(vuoto)"), language=None)
+        if stt in ("running", "queued"):
+            if _st.button(i18n.tr("⏹️ Ferma la simulazione"), key="pal_stop_last"):
+                oel.stop_job(jd)
+                _st.toast(i18n.tr("Simulazione fermata"))
+    _box()
+
+
 def render_new(S, geo) -> None:
     """② Nuova analisi with Palace: the project's feed, mesh quality, optional band; runs in the background."""
+    _job_box(S)
     ready = _find()["ok"]
     if geo is None:
         st.info("Progetta prima un feed: Palace simula il feed del progetto.")
@@ -419,6 +477,7 @@ def render_new(S, geo) -> None:
     c = st.columns(2)
     q = c[0].selectbox("Maglia", list(QUALITY), index=1, key="pal_q",
                        help="«Buona» per i risultati; «Fine» per controllare che non cambino più")
+    c[0].caption(i18n.tr(QUALITY_HELP[q]))
     band_on = c[1].checkbox("Banda (sweep veloce)", value=False, key="pal_band",
                             help="S11 su tutta la banda con poche soluzioni vere; il diagramma resta a f0")
     da, dm = QUALITY[q]
@@ -435,12 +494,14 @@ def render_new(S, geo) -> None:
         return
     try:
         with st.spinner(i18n.tr("Maglia di tetraedri (Gmsh)...")):
-            jd = palace_local.create_job(geo.kind, lambda d: palace_sim.mesh_from_geometry(
+            jd = palace_local.create_job(geo.kind, lambda d: palace_sim.mesh_isolated(
                 geo, d, div_air=da, div_metal=dm), f0, band=band, kind=geo.kind)
         m = json.loads((jd / "job.json").read_text())["mesh"]
         if palace_local.where() == "remote":
             palace_remote.reap()
         palace_local.start([jd])
+        S["pal_last_job"] = str(jd)
+        _st.rerun()                                # the status box (top of this tab) takes over
         st.success(i18n.tr("Avviata: {n} tetraedri, circa {u:.1f} milioni di incognite, memoria stimata {r} GB. "
                            "L'avanzamento è in ③ Simulazioni.").format(n=m["n_tets"], u=m["unknowns_est"] / 1e6,
                                                                        r=m["ram_gb_est"]))
@@ -507,7 +568,7 @@ def advice(geo) -> tuple[str, str]:
 def _palace_estimate(key: tuple, _geo, div_air: float, div_metal: float) -> dict:
     """Mesh the feed once (Gmsh, seconds) to know tetrahedra, unknowns and memory."""
     d = Path(tempfile.mkdtemp(prefix="pal_est_"))
-    info = palace_sim.mesh_from_geometry(_geo, d, div_air=div_air, div_metal=div_metal)
+    info = palace_sim.mesh_isolated(_geo, d, div_air=div_air, div_metal=div_metal)
     import shutil
     shutil.rmtree(d, ignore_errors=True)
     # time: measured 2026-12 on 4 cores, ~0.45 M unknowns in 140-180 s (one frequency, order 2)

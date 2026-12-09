@@ -65,7 +65,7 @@ def _gmsh():
     return gmsh
 
 
-def _size_fields(gmsh, lam, div_air, fine: list[tuple[list[int], float, float]]):
+def _size_fields(gmsh, lam, div_air, fine: list[tuple[list[int], float, float]], threads: int = 1):
     """Background mesh size: lam/div_air in the air, `size` within `dist` of each list of surfaces."""
     fd = gmsh.model.mesh.field
     ths = []
@@ -88,7 +88,8 @@ def _size_fields(gmsh, lam, div_air, fine: list[tuple[list[int], float, float]])
     for k, v in {"Mesh.MeshSizeExtendFromBoundary": 0, "Mesh.MeshSizeFromPoints": 0,
                  "Mesh.MeshSizeFromCurvature": 12, "Mesh.MeshSizeMax": lam / div_air,
                  "Mesh.Algorithm3D": 10, "Mesh.MshFileVersion": 2.2,
-                 "General.NumThreads": max(1, min(8, os.cpu_count() or 1))}.items():
+                 # one thread: HXT with several threads crashed (segmentation fault) on some feeds, 2026-12-09
+                 "General.NumThreads": int(threads or 1)}.items():
         gmsh.option.setNumber(k, v)
 
 
@@ -107,7 +108,7 @@ def _finish(gmsh, out: Path, info: dict) -> dict:
 # ------------------------------------------------------------------ mesh: feed of revolution, waveguide input
 def mesh_from_geometry(geo, out: str | Path, f0_ghz: float | None = None, div_air: float = 6.0,
                        div_metal: float = 14.0, air_lambda: float = 0.75, guide_lambda: float = 0.6,
-                       ellipticity: float = 0.01) -> dict:
+                       ellipticity: float = 0.01, overlap: float = 0.0, threads: int = 1) -> dict:
     """Feed of revolution (geo.polygons, r-z, input at z = 0, radius geo.r_input) with a piece of its circular
     input guide behind it (guide_lambda wavelengths, wall as thick as the feed's), the TE11 wave port on the guide's
     end, everything in a sphere of air with an absorbing boundary.
@@ -144,8 +145,11 @@ def mesh_from_geometry(geo, out: str | Path, f0_ghz: float | None = None, div_ai
     zc = 0.5 * (z0 + zmax)
     Rs = math.hypot(rmax + w, 0.5 * (zmax - z0) + w) + air_lambda * lam
     sph = occ.addSphere(0, 0, zc, Rs)
-    block = occ.addCylinder(0, 0, z0 - w, 0, 0, L + w + 1e-3, R_IN + w)    # guide wall, back plate, inside
-    guide = occ.addCylinder(0, 0, z0, 0, 0, L + 1e-3, R_IN)               # the air inside the port guide
+    # the guide ends exactly where the feed starts (overlap 0): the old 1 µm overlap left sliver faces that Gmsh
+    # could not mesh on some feeds («Impossible to mesh periodic surface», Dual-Flare, 2026-12-09)
+    ovl = float(overlap)
+    block = occ.addCylinder(0, 0, z0 - w, 0, 0, L + w + ovl, R_IN + w)    # guide wall, back plate, inside
+    guide = occ.addCylinder(0, 0, z0, 0, 0, L + ovl, R_IN)               # the air inside the port guide
     if ellipticity > 0:
         occ.dilate([(3, guide)], 0, 0, 0, 1.0 - ellipticity, 1.0, 1.0)
     occ.synchronize()
@@ -172,10 +176,59 @@ def mesh_from_geometry(geo, out: str | Path, f0_ghz: float | None = None, div_ai
     gmsh.model.addPhysicalGroup(2, sph_s, ABC, "abc")
     gmsh.model.addPhysicalGroup(2, port_s, PORT0 + 1, "port1")
     ports = [{"index": 1, "attr": PORT0 + 1, "type": "wave"}]
-    _size_fields(gmsh, lam, div_air, [(pec_s, lam / div_metal, 0.5 * lam), (port_s, lam / div_metal, 0.3 * lam)])
+    _size_fields(gmsh, lam, div_air, [(pec_s, lam / div_metal, 0.5 * lam), (port_s, lam / div_metal, 0.3 * lam)],
+                 threads=threads)
     info = {"source": "geometry", "kind": geo.kind, "f0_ghz": f0, "lam_mm": lam, "Rs": Rs, "zc": zc, "z_port": z0,
             "z_ref": float(geo.z_aperture), "ports": ports, "div_air": div_air, "div_metal": div_metal}
     return _finish(gmsh, out, info)
+
+# ------------------------------------------------------------------ mesh in a separate process
+_MESH_CHILD = """import sys, json, pickle
+sys.path.insert(0, sys.argv[4])
+from feedlab_core import palace_sim
+geo = pickle.load(open(sys.argv[1], "rb"))
+info = palace_sim.mesh_from_geometry(geo, sys.argv[2], **json.loads(sys.argv[3]))
+print("MESH_OK", info["n_tets"])
+"""
+# tried in order: a crash or a refusal of Gmsh on one is retried with the next
+MESH_ATTEMPTS = ({"overlap": 0.0}, {"overlap": 1e-3}, {"overlap": 0.3})
+
+
+def mesh_isolated(geo, out: str | Path, timeout: float = 1200, **kw) -> dict:
+    """mesh_from_geometry in a separate Python process: if Gmsh crashes (it can, with a segmentation fault) the
+    program stays up and the error is shown; on a failure the next of MESH_ATTEMPTS is tried."""
+    import pickle
+    import subprocess
+    import sys
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    pk = out / "geometry.pkl"
+    pk.write_bytes(pickle.dumps(geo))
+    app = str(Path(__file__).resolve().parents[1])
+    py = sys.executable
+    if py.lower().endswith("pythonw.exe"):          # pythonw has no stdout
+        alt = Path(py).with_name("python.exe")
+        py = str(alt) if alt.exists() else py
+    errs = []
+    for a in MESH_ATTEMPTS:
+        args = {**kw, **a}
+        try:
+            r = subprocess.run([py, "-c", _MESH_CHILD, str(pk), str(out), json.dumps(args), app], capture_output=True,
+                               text=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            errs.append("tempo scaduto")
+            continue
+        if r.returncode == 0 and "MESH_OK" in r.stdout and (out / "mesh_info.json").exists():
+            try:
+                pk.unlink()
+            except OSError:
+                pass
+            return json.loads((out / "mesh_info.json").read_text())
+        last = [ln for ln in (r.stderr or "").strip().splitlines() if ln.strip()]
+        errs.append(last[-1][:200] if last else ("Gmsh si è chiuso di colpo (codice %s)" % r.returncode))
+    raise RuntimeError("la maglia di tetraedri non si riesce a fare per questo feed (%s). Prova un'altra maglia o "
+                       "usa openEMS." % "; ".join(dict.fromkeys(errs)))
+
 
 # ------------------------------------------------------------------ Palace configuration
 def write_config(jd: str | Path, f0_ghz: float | None = None, band: tuple[float, float, int] | None = None,

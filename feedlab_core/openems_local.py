@@ -1104,6 +1104,12 @@ def stop_job(jd: str | Path) -> None:
     q = run.get("queue")
     if q:
         (work_dir() / f"STOP_{q}").write_text("stop")       # the rest of the queue is skipped
+    if (jd / "palace_remote.json").exists():          # Palace on another machine: stop it there too
+        try:
+            from . import palace_remote
+            palace_remote.stop_remote(jd)
+        except Exception:                                # noqa: BLE001 - the stop here still goes on
+            pass
     pid = run.get("pid")
     if pid and pid_alive(pid):
         if IS_WIN:

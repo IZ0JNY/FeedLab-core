@@ -582,6 +582,17 @@ def _kill(c, rj: str) -> None:
         pass
 
 
+def stop_remote(jd: str | Path) -> None:
+    """The stop button for a Palace job on the other machine: its run there is stopped and its folder deleted."""
+    info = json.loads((Path(jd) / "palace_remote.json").read_text())
+    c = connect(timeout=10)
+    try:
+        _kill(c, info["dir"])
+        run(c, "rm -rf %s" % shlex.quote(info["dir"]), timeout=60)
+    finally:
+        c.close()
+
+
 def reap() -> int:
     """Stops runs left over there by jobs stopped here (the stop button kills FeedLab's runner before it can tell
     the other machine). Called when a new run starts and when the tab opens. Returns how many were stopped."""
