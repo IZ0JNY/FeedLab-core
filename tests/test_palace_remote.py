@@ -108,3 +108,26 @@ def test_background_job_reads_the_programs_settings(tmp_path, monkeypatch):
     out = subprocess.run([sys.executable, "-c", "from feedlab_core import palace_remote as p; print(p.config()['host'])"],
                          env=child, capture_output=True, text=True, cwd=str(Path(__file__).resolve().parent.parent))
     assert out.stdout.strip() == "77.0.0.1", out.stderr
+
+
+def test_palace_job_eta_and_resume(cfgdir, monkeypatch):
+    """A Palace job shows a rough time left from its mesh, and one whose follower died is followed again."""
+    import json
+    import time as _t
+    from feedlab_core import openems_local as oel, palace_local
+    jd = oel.work_dir() / "20261209-163600_palace_iz0jny_24.048GHz_iz0jny"
+    jd.mkdir(parents=True)
+    (jd / "job.json").write_text(json.dumps({"solver": "palace", "kind": "iz0jny", "f_ghz": 24.048, "quality": "Buona",
+                                             "mesh": {"unknowns_est": 1.8e6}, "est_time_s": 1200.0}))
+    (jd / "runner.json").write_text(json.dumps({"state": "running", "pid": 999999, "runner_pid": 999998,
+                                                "start": _t.time() - 300}))
+    (jd / "status.json").write_text(json.dumps({"stage": "fdtd"}))
+    monkeypatch.setattr(oel, "recently_active", lambda d: True)
+    j = oel.job_state(jd)
+    assert j["state"] == "running" and j["eta_rough"] and 800 < j["eta_s"] < 1000 and 0.2 < j["progress"] < 0.3
+    monkeypatch.setattr(oel, "recently_active", lambda d: False)
+    (jd / "palace_remote.json").write_text(json.dumps({"host": "h", "dir": "/root/x", "start": _t.time() - 300}))
+    started = []
+    monkeypatch.setattr(palace_local, "start", lambda dirs: started.extend(dirs))
+    assert palace_local.resume_interrupted() == [jd.name] and started == [jd]
+    assert palace_local.resume_interrupted() == []          # not again within 10 minutes

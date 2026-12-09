@@ -3023,4 +3023,6 @@ ENTRIES = [
      'time out'),
     ('Maglia: {n} tetraedri, circa {u:.1f} milioni di incognite, memoria stimata {r} GB',
      'Mesh: {n} tetrahedra, about {u:.1f} million unknowns, estimated memory {r} GB'),
+    ("Palace: ricollegato all'analisi in corso sul server ({n})",
+     'Palace: reconnected to the analysis running on the server ({n})'),
 ]

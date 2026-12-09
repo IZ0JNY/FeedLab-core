@@ -16,6 +16,7 @@ from pathlib import Path
 import streamlit as _st
 
 from . import i18n, palace_local, palace_remote, palace_sim
+from . import openems_local as oel
 
 st = i18n.wrap(_st)
 
@@ -500,7 +501,7 @@ def render_new(S, geo) -> None:
     try:
         with st.spinner(i18n.tr("Maglia di tetraedri (Gmsh)...")):
             jd = palace_local.create_job(geo.kind, lambda d: palace_sim.mesh_isolated(
-                geo, d, div_air=da, div_metal=dm), f0, band=band, kind=geo.kind)
+                geo, d, div_air=da, div_metal=dm), f0, band=band, kind=geo.kind, quality=q)
         m = json.loads((jd / "job.json").read_text())["mesh"]
         if palace_local.where() == "remote":
             palace_remote.reap()
@@ -577,7 +578,7 @@ def _palace_estimate(key: tuple, _geo, div_air: float, div_metal: float) -> dict
     import shutil
     shutil.rmtree(d, ignore_errors=True)
     # time: measured 2026-12 on 4 cores, ~0.45 M unknowns in 140-180 s (one frequency, order 2)
-    info["time_min"] = 3.0 * (info["unknowns_est"] / 0.45e6) ** 1.3
+    info["time_min"] = oel.palace_time_s(info["unknowns_est"]) / 60.0
     return info
 
 
@@ -589,6 +590,11 @@ def choose_solver(S, geo) -> str:
     """Solver choice at the top of the full-wave tab (PRO editions): T-Solver openEMS or F-Solver Palace, with the
     explanation, the advice for the open feed and the size of the run. Returns 'openems' or 'palace'."""
     from . import openems_sim
+    try:                                           # Palace runs left alone over there: follow them again
+        for name in palace_local.resume_interrupted():
+            _st.toast(i18n.tr("Palace: ricollegato all'analisi in corso sul server ({n})").format(n=name))
+    except Exception:                              # noqa: BLE001 - never blocks the tab
+        pass
     lg = i18n.get_lang()
     rec, why = advice(geo) if geo is not None else ("openems", "plain")
     keys = list(SOLVERS)

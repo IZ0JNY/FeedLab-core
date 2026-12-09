@@ -504,6 +504,15 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.
     cores = int(out.split()[0])
     n = np_ or max(1, min(16, cores // 2 if cores >= 8 else cores))
     t = threads or 1
+    # already started over there (FeedLab or the PC was closed, the runner died): Palace went on by itself, so this
+    # run follows it again and brings back its results instead of starting from scratch (Ivan 9/12/2026)
+    prev = oel.read_json(jd / "palace_remote.json")
+    if prev.get("dir") == rj and prev.get("host") == cfg["host"]:
+        rc_, _ = run(c, "test -f {d}/palace.pid || test -f {d}/palace.rc".format(d=shlex.quote(rj)), timeout=30)
+        if rc_ == 0:
+            print("Palace: riprendo l'analisi già avviata su %s" % cfg["host"], flush=True)
+            return _follow(c, cfg, jd, rj, float(prev.get("start") or time.time()), int(prev.get("np") or n),
+                           int(prev.get("threads") or t), cores, poll, give_up_h)
     run(c, "rm -rf {d} && mkdir -p {d}".format(d=shlex.quote(rj)), timeout=60)
     sf = c.open_sftp()
     for f in INPUTS:
@@ -519,6 +528,12 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.
     t0 = time.time()
     (jd / "palace_remote.json").write_text(json.dumps({"host": cfg["host"], "user": cfg["user"], "dir": rj,
                                                        "start": t0, "np": n, "threads": t}))
+    return _follow(c, cfg, jd, rj, t0, n, t, cores, poll, give_up_h)
+
+
+def _follow(c, cfg: dict, jd: Path, rj: str, t0: float, n: int, t: int, cores: int, poll: float,
+            give_up_h: float) -> int:
+    """Follow Palace running over there until it ends, then bring back postpro/ and palace.log."""
     code = None
     fails = 0
     while code is None:

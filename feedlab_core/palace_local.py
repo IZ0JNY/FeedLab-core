@@ -374,7 +374,7 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0) -> int:
 
 
 def create_job(label: str, mesh_fn, f0_ghz: float, band=None, kind: str = "", project: dict | None = None,
-               order: int = 2, excite: int = 1) -> Path:
+               order: int = 2, excite: int = 1, quality: str = "") -> Path:
     """A job folder next to the openEMS ones (same queue and job list): mesh_fn(job_dir) makes mesh.msh +
     mesh_info.json, then palace.json and the job script are written."""
     from . import palace_sim
@@ -387,9 +387,28 @@ def create_job(label: str, mesh_fn, f0_ghz: float, band=None, kind: str = "", pr
     (jd / "palace_run.py").write_text(palace_sim.JOB_SCRIPT.replace("@@APP@@", app))
     meta = {"label": label or kind, "study": "Palace", "kind": kind, "f_ghz": f0_ghz, "created": time.time(),
             "script": "palace_run.py", "solver": "palace", "params": {}, "cells_per_lambda": None,
-            "project": project or {}, "mesh": {k: info.get(k) for k in ("n_tets", "unknowns_est", "ram_gb_est")}}
+            "quality": quality, "project": project or {},
+            "est_time_s": oel.palace_time_s(info.get("unknowns_est") or 0) if info.get("unknowns_est") else None, "mesh": {k: info.get(k) for k in ("n_tets", "unknowns_est", "ram_gb_est")}}
     (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
     return jd
+
+
+def resume_interrupted() -> list[str]:
+    """Palace runs on another machine whose follower here died (FeedLab closed badly, the PC restarted): Palace went
+    on over there, so they are followed again and their results brought back. Returns the jobs resumed."""
+    out = []
+    for j in oel.list_jobs():
+        jd = Path(j["dir"])
+        if j.get("solver") != "palace" or j["state"] != "interrotto" or not (jd / "palace_remote.json").exists() \
+                or (jd / "STOP").exists():
+            continue
+        mark = jd / "resumed.json"
+        if time.time() - float(oel.read_json(mark).get("at") or 0) < 600:    # one try every 10 minutes
+            continue
+        mark.write_text(json.dumps({"at": time.time()}))
+        start([jd])
+        out.append(jd.name)
+    return out
 
 
 def start(job_dirs: list[Path]) -> str:

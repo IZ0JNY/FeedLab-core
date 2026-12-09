@@ -1059,12 +1059,23 @@ def job_state(jd: str | Path) -> dict:
     start = run.get("start")
     elapsed = (run.get("end") or time.time()) - start if start else stt.get("elapsed", 0)
     eta = elapsed * (1 - prog) / prog if 0.06 < prog < 1 and state == "running" else None
+    eta_rough = False
+    est = meta.get("est_time_s")
+    if meta.get("solver") == "palace" and not est and (meta.get("mesh") or {}).get("unknowns_est"):
+        est = palace_time_s(meta["mesh"]["unknowns_est"])
+    if state == "running" and est and (meta.get("solver") == "palace" or eta is None):
+        # no progress to measure yet (openEMS' first minutes) or never (Palace): the estimate made at the start,
+        # shown as «circa» (Ivan 9/12/2026: «mettiamo tempo stimato alla fine»)
+        eta, eta_rough = max(60.0, float(est) - elapsed), True
+        if meta.get("solver") == "palace" and stage != "nf2ff":
+            prog = min(0.95, elapsed / float(est))
     return {"dir": str(jd), "name": jd.name, "label": meta.get("label", jd.name), "study": meta.get("study", ""),
             "kind": meta.get("kind", ""), "f_ghz": meta.get("f_ghz"), "created": meta.get("created", 0),
             "cells_per_lambda": meta.get("cells_per_lambda"), "params": meta.get("params", {}),
+            "solver": meta.get("solver", "openems"), "quality": meta.get("quality", ""), "mesh": meta.get("mesh") or {},
             "state": state, "stage": stage, "progress": prog, "timestep": ts[-1] if ts else None,
             "energy_db": -e_db if en else None, "speed_mcs": float(sp[-1]) if sp else None,
-            "elapsed_s": elapsed, "eta_s": eta, "error": stt.get("error", ""), "summary": stt,
+            "elapsed_s": elapsed, "eta_s": eta, "eta_rough": eta_rough, "error": stt.get("error", ""), "summary": stt,
             "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:],
             "queue": run.get("queue"), "start_at": run.get("start_at")}
 
@@ -1089,6 +1100,11 @@ def time_calibration(jobs: list[dict] | None = None, last: int = 10) -> tuple[fl
     m = len(ratios) // 2
     med = ratios[m] if len(ratios) % 2 else 0.5 * (ratios[m - 1] + ratios[m])
     return min(20.0, max(0.05, med)), len(ratios)
+
+
+def palace_time_s(unknowns: float) -> float:
+    """Palace, one frequency, order 2: measured 2026-12 on 4 cores, ~0.45 M unknowns in 140-180 s."""
+    return 180.0 * (float(unknowns) / 0.45e6) ** 1.3
 
 
 def list_jobs() -> list[dict]:
