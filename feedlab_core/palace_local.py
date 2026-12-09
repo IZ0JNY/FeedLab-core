@@ -181,9 +181,32 @@ def to_wsl_path(p: str | Path) -> str:
     return "/mnt/%s/%s" % (m.group(1).lower(), m.group(2).replace("\\", "/"))
 
 
+# ------------------------------------------------------------------ where Palace runs
+# "remote": another Linux machine over SSH (home PC, a friend's PC, an online server: palace_remote), the first
+# choice; "pc": this PC (native on Linux, WSL on Windows: the «advanced» choice).
+WHERE = {"remote": "Un PC Linux in rete o un server online (consigliato)", "pc": "Questo PC"}
+
+
+def where() -> str:
+    w = str(oel.load_settings().get("palace_where") or "")
+    return w if w in WHERE else "remote"
+
+
+def set_where(w: str) -> None:
+    oel.save_settings(palace_where=w if w in WHERE else "remote")
+
+
 # ------------------------------------------------------------------ detection
 def find() -> dict:
-    """{'ok', 'where': 'native'|'wsl'|'', 'version', 'root', 'message'}"""
+    """{'ok', 'where': 'native'|'wsl'|'remote'|'', 'version', 'root', 'message'}"""
+    if where() == "remote":
+        from . import palace_remote
+        return palace_remote.find()
+    return find_pc()
+
+
+def find_pc() -> dict:
+    """Palace on this PC (native or WSL)."""
     if IS_WIN:
         st = wsl_state()
         if not st["distro"]:
@@ -240,7 +263,11 @@ def latest_asset(timeout: float = 30) -> dict:
 
 
 def install(tar_path: str | Path | None = None, log=print, progress=None) -> dict:
-    """Linux: unpacks the Palace archive. Windows: imports FeedLab's Linux (archive with Palace inside) in WSL."""
+    """Linux: unpacks the Palace archive. Windows: imports FeedLab's Linux (archive with Palace inside) in WSL.
+    With the remote choice: installs Palace on the other machine."""
+    if where() == "remote":
+        from . import palace_remote
+        return palace_remote.install(tar_path, log=log, progress=progress)
     if tar_path is None:
         a = latest_asset()
         log("Scarico %s (%.0f MB) da %s" % (a["name"], a["size"] / 1e6, a["tag"]))
@@ -277,7 +304,7 @@ def install(tar_path: str | Path | None = None, log=print, progress=None) -> dic
         d.parent.mkdir(parents=True, exist_ok=True)
         with tarfile.open(tar_path) as tf:
             tf.extractall(d.parent, filter="data")
-    f = find()
+    f = find_pc()
     log(f["message"])
     if f["ok"]:
         t = self_test()
@@ -298,7 +325,7 @@ def self_test() -> dict:
 
 
 def _run_shell(cmd: str, timeout: float = 120) -> subprocess.CompletedProcess:
-    f = find()
+    f = find_pc()
     if not f["ok"]:
         raise RuntimeError(f["message"])
     if f["where"] == "wsl":
@@ -317,7 +344,10 @@ def cpu_layout(np_: int = 0, threads: int = 0) -> tuple[int, int]:
 def run_palace(jd: str | Path, np_: int = 0, threads: int = 0) -> int:
     """Runs Palace in the job folder (blocking): log in palace.log, time and peak memory in palace_stats.json."""
     jd = Path(jd)
-    f = find()
+    if where() == "remote":
+        from . import palace_remote
+        return palace_remote.run_palace(jd, np_, threads)
+    f = find_pc()
     if not f["ok"]:
         raise RuntimeError(f["message"])
     n, t = cpu_layout(np_, threads)

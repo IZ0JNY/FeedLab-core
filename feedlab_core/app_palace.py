@@ -15,7 +15,7 @@ from pathlib import Path
 
 import streamlit as _st
 
-from . import i18n, palace_local, palace_sim
+from . import i18n, palace_local, palace_remote, palace_sim
 
 st = i18n.wrap(_st)
 
@@ -40,12 +40,22 @@ def _checks() -> list:
     return palace_local.checks()
 
 
+@_st.cache_data(show_spinner=False, ttl=60)
+def _remote_checks(_cfg_key: tuple) -> list:
+    return palace_remote.checks()
+
+
+def _clear():
+    _find.clear()
+    _checks.clear()
+    _remote_checks.clear()
+
+
 def _install_file(path=None):
     with st.spinner(i18n.tr("Scarico e preparo Palace (qualche minuto)...")):
         try:
             r = palace_local.install(path, log=lambda m: None)
-            _find.clear()
-            _checks.clear()
+            _clear()
             if r.get("ok"):
                 st.success(r["message"])
             else:
@@ -54,8 +64,152 @@ def _install_file(path=None):
             st.error(i18n.tr("Installazione non riuscita: {e}").format(e=e))
 
 
+_WHERE_LABEL = {"remote": "🏠☁️ Su un PC Linux in rete o su un server online (consigliato)",
+               "pc": "🖥️ Su questo PC (WSL, avanzato)" if palace_local.IS_WIN else "🖥️ Su questo PC"}
+
+_REMOTE_HOW = {
+    "home": {"it": """**PC Linux in rete: il tuo PC di casa o quello di un amico, sempre acceso.**
+Il tuo PC resta pulito: Palace gira sull'altro PC. mm-FeedLab prepara la maglia, manda il lavoro, segue
+l'avanzamento e riprende i risultati; se chiudi il programma o cade la rete, il calcolo va avanti di là.
+
+Cosa serve sull'altro PC (una volta sola):
+1. **Linux a 64 bit** per processori Intel/AMD: consigliato **Ubuntu 24.04 LTS** (va bene anche in dual boot accanto
+   a Windows: quando lavora per Palace dev'essere avviato su Ubuntu).
+2. Il **server SSH**: apri il Terminale e scrivi `sudo apt install openssh-server`.
+3. L'**indirizzo**: nel Terminale `hostname -I` (per esempio 192.168.1.50). Conviene fissarlo nel router
+   («prenotazione DHCP»), così non cambia.
+4. **PC di un amico, fuori casa**: deve crearti un utente (`sudo adduser nome`) e renderlo raggiungibile da internet
+   (porta SSH aperta sul suo router, oppure una rete privata come Tailscale). Poi ti dà indirizzo, utente e password.
+
+Qui sotto scrivi indirizzo, utente e password e premi «Collega». La password serve **solo la prima volta**:
+mm-FeedLab crea una sua chiave, la copia sull'altro PC e non salva la password. Palace si installa nella cartella
+dell'utente (circa 1 GB), senza permessi di amministratore e senza toccare il resto del sistema.""",
+             "en": """**Linux PC on the network: your home PC or a friend's, always on.**
+Your PC stays clean: Palace runs on the other PC. mm-FeedLab makes the mesh, sends the job, follows the progress
+and brings the results back; if you close the program or the network drops, the run goes on over there.
+
+What the other PC needs (once):
+1. **64-bit Linux** for Intel/AMD processors: **Ubuntu 24.04 LTS** recommended (also in dual boot next to
+   Windows: while it works for Palace it must be running Ubuntu).
+2. The **SSH server**: open the Terminal and type `sudo apt install openssh-server`.
+3. The **address**: in the Terminal `hostname -I` (for example 192.168.1.50). Better fix it in the router
+   («DHCP reservation»), so it does not change.
+4. **A friend's PC, outside your home**: they create a user for you (`sudo adduser name`) and make it reachable from
+   the internet (SSH port open on their router, or a private network such as Tailscale). Then they give you address,
+   user and password.
+
+Below, type address, user and password and press «Connect». The password is needed **only the first time**:
+mm-FeedLab makes its own key, copies it to the other PC and does not save the password. Palace is installed in the
+user's folder (about 1 GB), with no administrator rights and without touching the rest of the system."""},
+    "cloud": {"it": """**Server online: un computer Linux in affitto, usato come il PC di casa.**
+Consigliato **Contabo Cloud VPS 30** (8 core, 24 GB, circa 14 € al mese): al momento dell'ordine scegli
+**Ubuntu 24.04**. L'e-mail di benvenuto contiene **indirizzo IP**, utente (**root**) e **password**: scrivili qui
+sotto e premi «Collega». Il server SSH è già attivo, non serve altro.
+
+La password serve solo la prima volta (mm-FeedLab copia una sua chiave e non la salva). Il server costa anche
+quando non lavora: disdicilo quando non ti serve più.""",
+              "en": """**Online server: a rented Linux computer, used like the home PC.**
+Recommended **Contabo Cloud VPS 30** (8 cores, 24 GB, about €14 a month): when ordering choose **Ubuntu 24.04**.
+The welcome e-mail has the **IP address**, the user (**root**) and the **password**: type them below and press
+«Connect». The SSH server is already on, nothing else is needed.
+
+The password is needed only the first time (mm-FeedLab copies its own key and does not save it). The server costs
+money even when idle: cancel it when you no longer need it."""},
+}
+
+
 def _install(S) -> bool:
-    """Guided installation. Windows: checks of the PC, WSL enabled by the program (administrator + restart, the
+    """Where Palace runs (another Linux machine over SSH, recommended; or this PC), then its guided installation."""
+    cur = palace_local.where()
+    keys = list(_WHERE_LABEL)
+    w = st.radio("Dove gira Palace", keys, index=keys.index(cur), format_func=lambda k: i18n.tr(_WHERE_LABEL[k]),
+                 key="pal_where", horizontal=True)
+    if w != cur:
+        palace_local.set_where(w)
+        _clear()
+    if w == "remote":
+        return _install_remote(S)
+    return _install_pc(S)
+
+
+def _check_rows(rows: list) -> None:
+    for c in rows:
+        icon = "✅" if c["ok"] else ("⚪" if c["ok"] is None else "❌")
+        st.markdown(f"{icon} **{i18n.tr(c['name'])}** — {i18n.tr(c['detail'])}")
+        if c["ok"] is False and c.get("fix"):
+            st.caption("➜ " + i18n.tr(c["fix"]))
+
+
+def _install_remote(S) -> bool:
+    """Another Linux machine over SSH: connect once (address, user, password), checks, Palace installed there."""
+    cfg = palace_remote.config()
+    lg = i18n.get_lang()
+    if cfg:
+        kind = cfg.get("kind", "home")
+        rows = _remote_checks((cfg["host"], cfg["user"], cfg.get("port", 22)))
+        conn_ok = bool(rows) and rows[0]["ok"]
+        pal_ok = conn_ok and any(r["name"] == "Palace" and r["ok"] for r in rows)
+        title = i18n.tr("Macchina collegata: **{u}@{h}**").format(u=cfg["user"], h=cfg["host"])
+        if pal_ok:
+            st.success(i18n.tr(_find()["message"]))
+        else:
+            st.markdown(title)
+        with st.expander(i18n.tr("Controlli della macchina"), expanded=not pal_ok):
+            _check_rows(rows)
+        b = st.columns(3)
+        if b[0].button("🔄 Ricontrolla", key="pal_r_recheck"):
+            _clear()
+            st.rerun()
+        if b[1].button("🗑️ Dimentica la macchina", key="pal_r_forget"):
+            palace_remote.forget()
+            _clear()
+            st.rerun()
+        if conn_ok and not pal_ok:
+            if st.button("⬇️ Installa Palace su quella macchina", key="pal_r_install", type="primary"):
+                _install_file()
+            with st.expander(i18n.tr("Quella macchina non ha internet? Installa da un archivio")):
+                st.caption(i18n.tr("Scarica qui l'archivio palace-…-linux-x86_64.tar.gz e scrivi dove si trova: "
+                                   "mm-FeedLab lo manda alla macchina."))
+                path = st.text_input(i18n.tr("Percorso dell'archivio"), key="pal_r_tar",
+                                     placeholder="palace-…-linux-x86_64.tar.gz")
+                if path and st.button("Installa da questo percorso", key="pal_r_tar_go"):
+                    q = Path(path.strip().strip('"'))
+                    if q.is_file():
+                        _install_file(q)
+                    else:
+                        st.error(i18n.tr("File non trovato: {p}").format(p=q))
+        if conn_ok:
+            return pal_ok
+        st.caption(i18n.tr("Se la chiave non viene più accettata, scrivi di nuovo la password qui sotto."))
+    else:
+        kind = st.radio("Che macchina è", list(palace_remote.KINDS), key="pal_r_kind", horizontal=True,
+                        format_func=lambda k: i18n.tr(palace_remote.KINDS[k]))
+        with st.expander(i18n.tr("Come si prepara (una volta sola)"), expanded=True):
+            st.markdown(_REMOTE_HOW[kind][lg])
+    with st.form("pal_r_form"):
+        c = st.columns([3, 2, 2])
+        addr = c[0].text_input("Indirizzo", value=(cfg.get("host", "") + (
+            ":%s" % cfg["port"] if cfg and int(cfg.get("port") or 22) != 22 else "")) if cfg else "",
+                               placeholder="192.168.1.50", help="Indirizzo IP o nome; porta diversa da 22 con «:porta»")
+        user = c[1].text_input("Utente", value=cfg.get("user", "") if cfg else "",
+                               placeholder="root" if kind == "cloud" else "ivan")
+        pw = c[2].text_input("Password", type="password", help="Serve solo la prima volta: non viene salvata")
+        go = st.form_submit_button("🔗 Collega", type="primary")
+    if go:
+        try:
+            with st.spinner(i18n.tr("Collego...")):
+                r = palace_remote.first_connect(addr, user, pw, kind=kind)
+            _clear()
+            st.success(i18n.tr(r["message"]))
+            st.caption(i18n.tr("Impronta della macchina: {f}").format(f=r["fingerprint"]))
+            st.rerun()
+        except Exception as e:                     # noqa: BLE001
+            st.error(i18n.tr("Collegamento non riuscito: {e}").format(e=i18n.tr(str(e))))
+    return False
+
+
+def _install_pc(S) -> bool:
+    """Guided installation on this PC. Windows: checks of the PC, WSL enabled by the program (administrator + restart, the
     program reopens by itself), then FeedLab's own small Linux with Palace imported in WSL. Linux: one archive."""
     f = _find()
     if f["ok"]:
@@ -68,14 +222,9 @@ def _install(S) -> bool:
         st.markdown(i18n.tr("**Installazione guidata.** Palace gira su Linux: FeedLab usa il Linux di Windows "
                             "(WSL) con una sua piccola distribuzione già pronta, senza utenti da creare. I passi:"))
         rows = _checks()
-        for c in rows:
-            icon = "✅" if c["ok"] else ("⚪" if c["ok"] is None else "❌")
-            st.markdown(f"{icon} **{i18n.tr(c['name'])}** — {c['detail']}")
-            if c["ok"] is False:
-                st.caption("➜ " + i18n.tr(c["fix"]))
+        _check_rows(rows)
         if st.button("🔄 Ricontrolla", key="pal_recheck"):
-            _checks.clear()
-            _find.clear()
+            _clear()
             st.rerun()
         wsl_ok = any(c["name"].startswith("WSL") and c["ok"] for c in rows)
         vt_bad = any(c["name"].startswith("Virtualizzazione") and c["ok"] is False for c in rows)
@@ -114,7 +263,8 @@ def render(S, geo) -> None:
     """Installation and new analysis on one page (programs without the solver choice)."""
     st.subheader("Palace: analisi in frequenza a tetraedri (come il F-Solver di CST)")
     st.caption("Metodo agli elementi finiti in frequenza, maglia di tetraedri che segue la forma vera del feed. "
-               "Palace (awslabs, open source) gira su Linux; su Windows dentro WSL. Una frequenza per volta, oppure "
+               "Palace (awslabs, open source) gira su Linux: su un PC Linux in rete, su un server online o, su Windows, "
+               "dentro WSL. Una frequenza per volta, oppure "
                "una banda con lo sweep veloce adattivo. I risultati si aprono in ④ Risultati come quelli di openEMS.")
     render_install(S)
     st.divider()
@@ -157,6 +307,8 @@ def render_new(S, geo) -> None:
             jd = palace_local.create_job(geo.kind, lambda d: palace_sim.mesh_from_geometry(
                 geo, d, div_air=da, div_metal=dm), f0, band=band, kind=geo.kind)
         m = json.loads((jd / "job.json").read_text())["mesh"]
+        if palace_local.where() == "remote":
+            palace_remote.reap()
         palace_local.start([jd])
         st.success(i18n.tr("Avviata: {n} tetraedri, circa {u:.1f} milioni di incognite, memoria stimata {r} GB. "
                            "L'avanzamento è in ③ Simulazioni.").format(n=m["n_tets"], u=m["unknowns_est"] / 1e6,
@@ -176,7 +328,7 @@ stessi risultati (prova W2IMU: efficienza 76,6 % con openEMS, 76,8 % con Palace)
 | Banda | tutta la banda in una sola corsa | pochi punti veri + sweep veloce adattivo |
 | Forme difficili (gole, choke, setti, sonde sottili) | servono celle molto piccole | seguite esattamente dalla maglia |
 | Memoria | poca | molta (circa 7,5 GB per milione di incognite) |
-| Installazione | Windows e Linux | Linux; su Windows dentro WSL |
+| Installazione | Windows e Linux | Linux: un PC Linux in rete, un server online o WSL su Windows |
 | Quando sceglierlo | la scelta normale: S11, diagramma, guadagno | seconda opinione su S11, isolamento, rapporto assiale; confronto con chi usa il F-Solver di CST |
 """,
     "en": """**Two full-wave solvers, the same Maxwell equations, two methods.** With a fine enough mesh they give the
@@ -188,7 +340,7 @@ same results (W2IMU test: efficiency 76.6 % with openEMS, 76.8 % with Palace).
 | Band | the whole band in one run | a few true points + adaptive fast sweep |
 | Difficult shapes (grooves, chokes, septa, thin probes) | need very small cells | followed exactly by the mesh |
 | Memory | little | a lot (about 7.5 GB per million unknowns) |
-| Installation | Windows and Linux | Linux; on Windows inside WSL |
+| Installation | Windows and Linux | Linux: a Linux PC on the network, an online server or WSL on Windows |
 | When to choose it | the normal choice: S11, pattern, gain | second opinion on S11, isolation, axial ratio; comparison with those who use the CST F-Solver |
 """,
 }
