@@ -358,6 +358,9 @@ BUILD_SCRIPT = r"""#!/bin/sh
 # Palace for FeedLab, built on this machine (written by FeedLab-core palace_remote)
 B="$HOME/@@BUILD@@"; P="$HOME/@@ROOT@@"
 fail() { echo "ERRORE: $*"; echo error > "$B/STATE"; exit 1; }
+# MPI on one machine: shared memory only (MPICH's UCX network layer failed to start on some virtual servers,
+# «ucx_init init_worker Input/output error», which broke PETSc's configure test)
+export UCX_TLS=self,sm
 echo running > "$B/STATE"
 SUDO=""
 if [ "$(id -u)" != 0 ]; then
@@ -506,7 +509,7 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.
     for f in INPUTS:
         sf.put(str(jd / f), posixpath.join(rj, f))
     sf.close()
-    inner = ("export OMP_NUM_THREADS={t}; {r}/bin/mpiexec -n {n} {r}/bin/palace-x86_64.bin palace.json "
+    inner = ("export OMP_NUM_THREADS={t} UCX_TLS=self,sm; {r}/bin/mpiexec -n {n} {r}/bin/palace-x86_64.bin palace.json "
              "> palace.log 2>&1; echo $? > palace.rc").format(t=t, n=n, r=shlex.quote(root))
     # "cd || exit" on its own line: with «cd && nohup … &» the whole list would go in the background holding the
     # SSH channel open until Palace ends
