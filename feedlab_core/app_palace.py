@@ -614,7 +614,7 @@ def choose_solver(S, geo) -> str:
     rec, why = advice(geo) if geo is not None else ("openems", "plain")
     keys = list(SOLVERS)
     _st.markdown(_solver_logos_css(), unsafe_allow_html=True)
-    pick = _st.radio(i18n.tr("Solutore"), keys, format_func=lambda k: i18n.tr(SOLVERS[k]),
+    pick = _st.radio(i18n.tr("Solutore"), keys, format_func=lambda k: i18n.tr(SOLVERS[k]), horizontal=True,
                      index=keys.index(rec), key="fw_solver")
     if geo is not None:
         _st.caption("💡 " + _ADVICE[why][lg])
@@ -655,16 +655,18 @@ def render_header(title: str) -> None:
 
 
 def _solver_logos_css() -> str:
-    """CSS that draws the openEMS logo on the T-Solver row and the Palace logo on the F-Solver row of the solver
-    choice, vertically centred on the row, the logos one under the other (the option texts get the same width)."""
+    """CSS for the solver choice side by side (Ivan 9/12/2026: «logo sopra, pulsante sotto»): two columns, the
+    openEMS logo above the T-Solver button and the Palace logo above the F-Solver button, each centred."""
     from .openems_logo import data_uri as oems_uri
     from .palace_logo import data_uri as pal_uri
-    row = ".st-key-fw_solver [data-testid=stRadioGroup] > div:nth-child({n}) [data-testid=stRadioOption]"
-    css = (".st-key-fw_solver [data-testid=stRadioOption]{display:flex !important;flex-direction:row;align-items:center;min-height:4.6rem}"
-           ".st-key-fw_solver [data-testid=stRadioOption] [data-testid=stMarkdownContainer] p{min-width:19rem}")
-    for n, uri, w in ((1, oems_uri(), "10rem"), (2, pal_uri(), "10rem")):
-        css += (row.format(n=n) + "::after{content:'';display:block;flex:none;width:" + w + ";height:4rem;"
-                "margin-left:1rem;background:url(" + uri + ") center/contain no-repeat}")
+    opt = ".st-key-fw_solver [data-testid=stRadioGroup] > div:nth-child({n}) [data-testid=stRadioOption]"
+    css = (".st-key-fw_solver [data-testid=stRadioGroup]{gap:3rem !important;flex-wrap:wrap}"
+           ".st-key-fw_solver [data-testid=stRadioOption]{display:flex !important;flex-direction:column;"
+           "align-items:center;min-width:17rem;padding:0.4rem 0.8rem;border-radius:0.6rem}"
+           ".st-key-fw_solver [data-testid=stRadioOption][data-selected=true]{background:rgba(255,75,75,0.06)}")
+    for n, uri in ((1, oems_uri()), (2, pal_uri())):
+        css += (opt.format(n=n) + "::before{content:'';display:block;width:11rem;height:4.4rem;margin-bottom:0.5rem;"
+                "background:url(" + uri + ") center/contain no-repeat}")
     return "<style>" + css + "</style>"
 
 

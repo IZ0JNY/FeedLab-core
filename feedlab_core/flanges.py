@@ -272,6 +272,7 @@ class Mount:
     tap_depth: float = 0.0       # threaded depth in the feed flange
     screw_in: float = 0.0        # length of screw inside the feed (screw length − grip in the plate)
     stack: bool = False          # round MIL flange: guide screws through the plate into the feed, no plate screws
+    keep_min: tuple | None = None   # feed base size of the full drilling, kept when the base is left solid
     feed_cbore: bool = False     # through holes in the base: screws from the feed side (head in a counterbore or on the base)
     base_holes: str = "flange"   # "flange" | "clear" | "tap" | "none" (see mount)
     thread: str = ""             # thread of the base holes (base_holes "tap")
@@ -281,7 +282,7 @@ class Mount:
 
     @property
     def plate_radius(self) -> float:
-        return max(math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.plate_holes)
+        return max((math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.plate_holes), default=0.0)
 
     def plate_body_min(self) -> float:
         """The plate keeps its λ/4 thickness (flush countersunk screws): nothing to add."""
@@ -294,6 +295,8 @@ class Mount:
 
     def feed_flange_min(self) -> tuple[float, float]:
         """(diameter, thickness) the feed base needs for these holes."""
+        if self.keep_min:                         # base left solid: as large as with its holes, to drill them later
+            return self.keep_min
         d_major = SCREWS[self.thread or self.screw][0]
         guide = [h for h in self.feed_holes if h.kind in ("tap", "cbore_back") and h.depth is None]
         r_need = max((math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.feed_holes), default=0.0)
@@ -477,7 +480,7 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
           cbore: bool = False, cb_depth: float | None = None, cb_dia: float | None = None,
           pins: bool = True, plate_head: str = "allen", plate_tap: bool = False,
           plate_hole_dia: float | None = None, plate_cb_dia: float | None = None,
-          plate_cb_depth: float | None = None, guide_screw: str | None = None) -> Mount:
+          plate_cb_depth: float | None = None, guide_screw: str | None = None, drill: str = "both") -> Mount:
     """Holes of the plate and of the feed base for waveguide `wg`.
 
     The 4 holes of the standard flange are reproduced, at the same positions, in the plate and in the feed base:
@@ -500,7 +503,10 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
                       flange hole); plate_cb_dia / plate_cb_depth: counterbore of the plate→feed screws.
       guide_screw: waveguide screw chosen by the user (metric or UNC, whatever the system; Ivan 2026-12-04), None =
                    the flange's own screw (screw_for). Yellow warnings when it does not pass the flange holes or
-                   is smaller than the standard one."""
+                   is smaller than the standard one.
+      drill: where the holes are made (Ivan, 2026-12-09: «fori solo sulla piastrina e non sul feed, e viceversa»):
+             "both" (plate and feed base), "plate" (the feed base stays solid: you drill it yourself, e.g. at
+             assembly), "feed" (the plate stays without holes)."""
     if wg not in FLANGES:
         raise ValueError(f"nessuna flangia standard in tabella per {wg}")
     if base_holes not in BASE_HOLE_MODES:
@@ -604,6 +610,13 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
                       head=plate_head, cb_dia=plate_cb_dia, cb_depth=plate_cb_depth, f_ghz=f_ghz)
     if system == "imperial":
         _to_inch_drills(m, wg)
+    if drill == "plate":                              # feed base left solid
+        m.keep_min = m.feed_flange_min()
+        m.feed_holes = []
+        m.base_holes = "none"
+        m.feed_cbore = False
+    elif drill == "feed":                             # plate left without holes
+        m.plate_holes = []
     # interference with the feed's circular input guide
     if feed_input_diam:
         for h in m.feed_holes:

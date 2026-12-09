@@ -577,7 +577,8 @@ def _finish_impl(kind, f, params, profile, t, extra_polys=None, notes=None, desi
                     MOUNT.get("hole_dia"), MOUNT.get("thread"), bool(MOUNT.get("cbore")),
                     MOUNT.get("cb_depth"), MOUNT.get("cb_dia"), MOUNT.get("pins", True),
                     MOUNT.get("plate_head") or "allen", bool(MOUNT.get("plate_tap")), MOUNT.get("plate_hole_dia"),
-                    MOUNT.get("plate_cb_dia"), MOUNT.get("plate_cb_depth"), MOUNT.get("guide_screw"))
+                    MOUNT.get("plate_cb_dia"), MOUNT.get("plate_cb_depth"), MOUNT.get("guide_screw"),
+                    MOUNT.get("drill") or "both")
         d_need, t_need = mnt.feed_flange_min()
     # base (flange) thickness: chosen by the user (≥ 1 mm) or automatic (enough for the threaded holes)
     t_user = BASE.get("thickness")
