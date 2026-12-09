@@ -331,7 +331,7 @@ def install(tar_path: str | Path | None = None, log=print, progress=None) -> dic
                          "test -x palace/bin/palace-x86_64.bin".format(d=shlex.quote(dest)), timeout=900)
         if rc != 0:
             raise RemoteError("archivio non estratto: " + out[-300:])
-        rc, out = run(c, "cd %s && bin/mpiexec -n 1 bin/palace-x86_64.bin --help" % shlex.quote(
+        rc, out = run(c, "cd %s && \"$(readlink -f bin/mpiexec)\" -n 1 bin/palace-x86_64.bin --help" % shlex.quote(
             posixpath.join(home, REMOTE_ROOT)), timeout=300)
         ok = "palace" in out.lower() or "usage" in out.lower()
     finally:
@@ -388,6 +388,7 @@ cmake -S src -B b -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P.new"   -
 cmake --build b -j "$N" || fail "compilazione"
 [ -x "$P.new/bin/palace-x86_64.bin" ] || fail "palace-x86_64.bin non trovato dopo la compilazione"
 ln -sf "$(command -v mpiexec.mpich || command -v mpiexec)" "$P.new/bin/mpiexec"
+H="$(dirname "$(readlink -f "$P.new/bin/mpiexec")")/hydra_pmi_proxy"; [ -x "$H" ] && ln -sf "$H" "$P.new/bin/hydra_pmi_proxy"
 echo "@@TAG@@" | sed 's/^v//' > "$P.new/VERSION"
 rm -rf "$P" && mv "$P.new" "$P" || fail "installazione"
 rm -rf src b
@@ -641,7 +642,11 @@ def mark_started(jd: Path, started: float) -> None:
 
 
 def palace_run_sh(root: str, n: int, t: int) -> str:
-    return ("export OMP_NUM_THREADS={t} UCX_TLS=self,sm\n{r}/bin/mpiexec -n {n} {r}/bin/palace-x86_64.bin palace.json "
+    # mpiexec through its real path: MPICH's mpiexec.hydra looks for hydra_pmi_proxy next to the name it was started
+    # with, and bin/mpiexec is a link to the system one («execvp error on file …/bin/hydra_pmi_proxy», then it hangs:
+    # Ivan's first run on the Contabo, 9/12/2026)
+    return ("export OMP_NUM_THREADS={t} UCX_TLS=self,sm\nM=$(readlink -f {r}/bin/mpiexec)\n"
+            "\"$M\" -n {n} {r}/bin/palace-x86_64.bin palace.json "
             "> palace.log 2>&1\nrc=$?\necho $rc > palace.rc\nexit $rc").format(t=t, n=n, r=shlex.quote(root))
 
 
