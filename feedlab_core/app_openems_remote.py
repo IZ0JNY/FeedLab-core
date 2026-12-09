@@ -102,7 +102,6 @@ def _render_one_server(S, cfg) -> str:
                 _st.caption(i18n.tr("Aggiornato alle {t}").format(t=time.strftime("%H:%M:%S")) +
                             (" · " + i18n.tr("si aggiorna da solo ogni 5 secondi") if building else ""))
             _show()
-    render_web(S)
     return "remote"
 
 

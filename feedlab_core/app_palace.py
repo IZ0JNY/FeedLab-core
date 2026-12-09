@@ -309,9 +309,6 @@ def _install_remote(S) -> bool:
                         st.error(i18n.tr("File non trovato: {p}").format(p=q))
         if conn_ok:
             from . import product
-            if product.EDITION:                     # FeedLab PRO: the status page on the server (optional)
-                from . import app_openems_remote
-                app_openems_remote.render_web(S)
             return pal_ok
         st.caption(i18n.tr("Se la chiave non viene più accettata, scrivi di nuovo la password qui sotto."))
     else:

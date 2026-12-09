@@ -573,7 +573,9 @@ def _get_tree(sf, rdir: str, ldir: Path) -> None:
 # PC that sent them switched off. One queue at a time (flock); a new job only wakes it.
 QUEUE_SCRIPT = r"""#!/bin/sh
 # FeedLab's queue on this machine (written by FeedLab-core palace_remote): runs the jobs of ~/@@JOBS@@ one after
-# the other, in the order they arrived (folder names start with date and time)
+# the other, in the order they arrived (folder names start with date and time); at the end of each, a notification
+# on the phone if one is set (feedlab_core.notify)
+@@NOTIFY@@
 J="$HOME/@@JOBS@@"
 while :; do
   next=""
@@ -585,10 +587,13 @@ while :; do
   [ -n "$next" ] || exit 0
   if ! cd "$next"; then continue; fi
   date +%s > started
+  notify start
   setsid sh ./run.sh > /dev/null 2>&1 < /dev/null &
   echo $! > pid
   wait $!
-  echo $? > rc
+  r=$?
+  echo $r > rc
+  notify "$r"
 done
 """
 
@@ -603,7 +608,8 @@ def kick(c, home: str) -> None:
     sf = c.open_sftp()
     try:
         with sf.open(posixpath.join(base, "queue.sh"), "w") as fh:
-            fh.write(QUEUE_SCRIPT.replace("@@JOBS@@", REMOTE_JOBS))
+            from .notify import NOTIFY_SH
+            fh.write(QUEUE_SCRIPT.replace("@@JOBS@@", REMOTE_JOBS).replace("@@NOTIFY@@", NOTIFY_SH.strip()))
     finally:
         sf.close()
     # -w 30: a queue just ending lets this one start; a queue busy with a long job keeps the lock and finds the new
@@ -642,6 +648,14 @@ def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = No
                 fh.write(json.dumps({"title": title, "label": meta.get("label", ""), "quality": meta.get("quality", ""),
                                      "cells": meta.get("cells_per_lambda"), "est_time_s": meta.get("est_time_s"),
                                      "solver": meta.get("solver", "openems"), "submitted": time.time()}))
+            try:                                   # the phone notification at the end (FeedLab PRO 0.9)
+                from . import notify, servers
+                with sf.open(posixpath.join(rj, notify.NOTE_FILE), "w") as fh:
+                    fh.write(json.dumps(notify.job_note(meta, servers.name(cfg) if cfg.get("id") else ""),
+                                        ensure_ascii=False))
+                notify.push_topic(c)
+            except Exception:                      # noqa: BLE001 - never blocks the job
+                pass
             with sf.open(posixpath.join(rj, "run.sh.tmp"), "w") as fh:
                 fh.write("#!/bin/sh\ncd %s || exit 1\n%s\n" % (shlex.quote(rj), run_sh))
             sf.rename(posixpath.join(rj, "run.sh.tmp"), posixpath.join(rj, "run.sh"))   # the queue sees it whole

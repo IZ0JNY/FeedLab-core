@@ -346,9 +346,54 @@ def render(S) -> None:
     for i, s in enumerate(lst):
         _card(S, s, i, len(lst))
     _add_form(S)
-    if lst:                                        # the status page on the server: here, not in Full-wave (Ivan 9/12)
-        from . import app_openems_remote
-        app_openems_remote.render_web(S)
+    if lst:                                        # the phone notification (in place of the web page, Ivan 9/12)
+        _notify_section(S)
+
+
+def _notify_section(S) -> None:
+    """📱 Avviso sul telefono: the servers themselves send it through ntfy.sh when a simulation ends or fails, also
+    with the PC switched off. No account: a topic nobody can guess, scanned with the ntfy app."""
+    from . import notify
+    t = notify.topic()
+    with st.expander(i18n.tr("📱 Avviso sul telefono quando una simulazione finisce"), expanded=bool(t)):
+        st.caption(i18n.tr("Il server stesso ti manda una notifica quando una simulazione parte (▶), finisce (✅ con "
+                           "l'S11) o va in errore (❌), anche col PC spento. Serve solo l'app gratuita ntfy sul telefono: niente "
+                           "account. Il messaggio dice solo feed, solutore e numero del server."))
+        if not t:
+            if st.button(i18n.tr("🔔 Attiva le notifiche"), key="ntfy_on", type="primary"):
+                notify.set_topic(notify.new_topic())
+                notify.push_all()
+                _st.rerun()
+            return
+        c = st.columns([1, 2], vertical_alignment="top")
+        svg = notify.qr_svg(notify.subscribe_url(t))
+        if svg:
+            c[0].markdown("<div style='max-width:220px'>%s</div>" % svg, unsafe_allow_html=True)
+        links = notify.app_links()
+        c[1].markdown(i18n.tr("1. Installa l'app **ntfy** ([Android]({a}) · [iPhone]({i})).\n"
+                              "2. Inquadra il codice QR, oppure nell'app premi **+** e scrivi il nome qui sotto.\n"
+                              "3. Premi **Manda una prova**: la notifica arriva da ogni server.").format(
+                                  a=links["android"], i=links["ios"]))
+        c[1].code(t, language=None)
+        b = c[1].columns(3)
+        if b[0].button(i18n.tr("🔔 Manda una prova"), key="ntfy_test"):
+            with st.spinner(i18n.tr("Mando la prova dai server...")):
+                for nm, ok, det in notify.test_from_servers(t):
+                    (c[1].success if ok else c[1].error)(("✅ " if ok else "❌ ") + nm + ("" if ok else " — " + det))
+        with b[1].popover(i18n.tr("✏️ Cambia nome")):
+            nt = st.text_input(i18n.tr("Nome del canale (topic)"), value=t, key="ntfy_topic_in",
+                               help=i18n.tr("Se sul telefono sei già iscritto a un canale, scrivi qui il suo nome."))
+            if st.button(i18n.tr("Salva"), key="ntfy_save"):
+                try:
+                    notify.set_topic(nt)
+                    notify.push_all()
+                    _st.rerun()
+                except ValueError as e:
+                    st.error(i18n.tr(str(e)))
+        if b[2].button(i18n.tr("🔕 Disattiva"), key="ntfy_off"):
+            notify.set_topic("")
+            notify.push_all("")
+            _st.rerun()
 
 
 @_st.cache_data(show_spinner=False, ttl=30)
