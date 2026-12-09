@@ -116,6 +116,99 @@ The welcome e-mail has the **IP address**, the user (**root**) and the **passwor
 The password is needed only the first time (mm-FeedLab copies its own key and does not save it). The server costs
 money even when idle: cancel it when you no longer need it."""},
 }
+# what the installation does, in plain words, shown BEFORE the user chooses to install (Ivan 9/12/2026)
+_EXPLAIN = {"it": """Palace è **facoltativo**: il programma funziona benissimo senza. Progetto, disegni e simulazione \
+full-wave con openEMS (T-Solver) non ne hanno bisogno. Palace aggiunge solo un secondo solutore, in frequenza \
+(F-Solver), per confrontare i risultati.
+
+**Cosa fa l'installazione, in parole semplici**
+
+Palace esiste solo per Linux. Per usarlo su Windows il programma si appoggia a **WSL2**, il «Linux dentro Windows» \
+di Microsoft: una piccola **macchina Linux virtuale**, leggera, che parte da sola solo quando serve.
+
+1. **Attiva WSL2** in Windows: Windows chiede il permesso di **amministratore** e poi va **riavviato**. Dopo il \
+riavvio il programma si riapre da solo e continua da dove era.
+2. **Scarica e importa una piccola distribuzione Linux, «FeedLabPalace»**, con Palace già dentro: niente account \
+Linux da creare, niente comandi da scrivere.
+3. Da lì in poi il programma parla con Linux **da solo**, passando i file attraverso la cartella delle simulazioni: \
+**non vedrai mai Linux**.
+
+La macchina Linux resta **separata** da Windows: non tocca i tuoi documenti, i tuoi programmi né altre \
+distribuzioni Linux che hai già.
+
+**Cosa serve**
+
+- **Windows 10** (versione 2004 o più recente) o **Windows 11**, aggiornato con Windows Update.
+- **Virtualizzazione attiva nel BIOS/UEFI** (Intel **VT-x** oppure AMD-V/**SVM**). Di solito lo è già; se non lo è, \
+all'accensione del PC entra nel BIOS/UEFI (tasto Canc, F2 o F10, dipende dal PC), attiva la voce e salva. Il \
+controllo qui sotto ti dice se è attiva.
+- **RAM**: 16 GB consigliati; con meno si usano maglie più leggere («Prova veloce»).
+- **Disco C**: circa 1 GB per Linux e Palace, più 1–3 GB per ogni simulazione.
+- **Connessione a Internet** per lo scaricamento.
+
+**Da sapere**
+
+- Con WSL2 attivo, le versioni **vecchie** di VirtualBox (prima della 6) o di VMware Workstation (prima della 15.5) \
+possono non avviarsi più. Le versioni recenti funzionano insieme a WSL2.
+- Ci vogliono pochi minuti, più il riavvio.
+
+**Come togliere tutto**
+
+- Solo Palace e la sua macchina Linux: in PowerShell scrivi `wsl --unregister FeedLabPalace`.
+- Anche WSL2: «Attiva o disattiva funzionalità di Windows», togli «Sottosistema Windows per Linux» e \
+«Piattaforma macchina virtuale», poi riavvia.""",
+            "en": """Palace is **optional**: the program works perfectly well without it. Design, drawings and the \
+full-wave simulation with openEMS (T-Solver) do not need it. Palace only adds a second solver, in the frequency \
+domain (F-Solver), to compare the results.
+
+**What the installation does, in plain words**
+
+Palace exists for Linux only. To use it on Windows the program relies on **WSL2**, Microsoft's "Linux inside \
+Windows": a small, light **Linux virtual machine** that starts by itself only when it is needed.
+
+1. **It enables WSL2** in Windows: Windows asks for **administrator** permission and then has to be **restarted**. \
+After the restart the program opens again by itself and carries on where it stopped.
+2. **It downloads and imports a small Linux distribution, "FeedLabPalace"**, with Palace already inside: no Linux \
+account to create, no commands to type.
+3. From then on the program talks to Linux **by itself**, passing the files through the simulations folder: \
+**you never see Linux**.
+
+The Linux machine stays **separate** from Windows: it does not touch your documents, your programs or any other \
+Linux distribution you already have.
+
+**What you need**
+
+- **Windows 10** (version 2004 or later) or **Windows 11**, up to date with Windows Update.
+- **Virtualization enabled in the BIOS/UEFI** (Intel **VT-x** or AMD-V/**SVM**). It usually is already; if not, \
+enter the BIOS/UEFI when the PC starts (Del, F2 or F10 key, depending on the PC), enable the option and save. The \
+check below tells you whether it is enabled.
+- **RAM**: 16 GB recommended; with less, lighter meshes are used ("Quick test").
+- **Drive C**: about 1 GB for Linux and Palace, plus 1–3 GB for each simulation.
+- **Internet connection** for the download.
+
+**Good to know**
+
+- With WSL2 enabled, **old** versions of VirtualBox (before 6) or VMware Workstation (before 15.5) may no longer \
+start. Recent versions work alongside WSL2.
+- It takes a few minutes, plus the restart.
+
+**How to remove everything**
+
+- Only Palace and its Linux machine: in PowerShell type `wsl --unregister FeedLabPalace`.
+- WSL2 as well: "Turn Windows features on or off", untick "Windows Subsystem for Linux" and "Virtual Machine \
+Platform", then restart."""}
+
+
+def _explain(installed: bool) -> bool:
+    """The plain-words explanation, open until the user ticks «Ho letto»; True when they agreed to install."""
+    lg = i18n.get_lang()
+    agreed = bool(_st.session_state.get("pal_agree"))
+    with _st.expander(i18n.tr("📖 Prima di installare: cosa fa, cosa serve, come togliere tutto"),
+                      expanded=not (installed or agreed)):
+        _st.markdown(_EXPLAIN["en" if lg == "en" else "it"])
+    if installed:
+        return True
+    return _st.checkbox(i18n.tr("Ho letto: voglio installare Palace (facoltativo)"), key="pal_agree")
 
 
 def _install(S) -> bool:
@@ -212,6 +305,7 @@ def _install_pc(S) -> bool:
     """Guided installation on this PC. Windows: checks of the PC, WSL enabled by the program (administrator + restart, the
     program reopens by itself), then FeedLab's own small Linux with Palace imported in WSL. Linux: one archive."""
     f = _find()
+    agreed = _explain(bool(f["ok"]))
     if f["ok"]:
         st.success(f["message"])
         return True
@@ -232,25 +326,25 @@ def _install_pc(S) -> bool:
             st.warning(i18n.tr("Prima attiva la virtualizzazione nel BIOS/UEFI (istruzioni sopra), poi ricontrolla."))
         if not wsl_ok:
             if st.button("🐧 Attiva WSL (chiede conferma a Windows, poi riavvia il PC)", key="pal_wsl",
-                         disabled=vt_bad):
+                         disabled=vt_bad or not agreed):
                 ok = palace_local.start_wsl_install()
                 st.toast(i18n.tr("Conferma la finestra di Windows, aspetta la fine e riavvia: il programma si riapre "
                                  "da solo e continua.") if ok else
                          i18n.tr("Non sono riuscito ad avviare l'installazione di WSL."))
             return False
-    if st.button("⬇️ Installa Palace", key="pal_install"):
+    if st.button("⬇️ Installa Palace", key="pal_install", disabled=not agreed):
         _install_file()
     pat = "feedlab-wsl-…tar.gz" if palace_local.IS_WIN else "palace-…-linux-x86_64.tar.gz"
     found = palace_local.find_downloaded()
     if found:
         st.markdown(i18n.tr("Archivio trovato nei Download: **{n}**").format(n=found[0].name))
-        if st.button("📦 Installa da questo archivio", key="pal_install_dl"):
+        if st.button("📦 Installa da questo archivio", key="pal_install_dl", disabled=not agreed):
             _install_file(found[0])
     else:
         st.caption(i18n.tr("Se hai già scaricato l'archivio ({p}), mettilo nella cartella Download (anche dentro lo "
                            "zip estratto) e premi «Ricontrolla», oppure scrivi qui sotto dove si trova.").format(p=pat))
     path = st.text_input(i18n.tr("Percorso dell'archivio"), key="pal_tar_path", placeholder=pat)
-    if path and st.button("Installa da questo percorso", key="pal_install_path"):
+    if path and st.button("Installa da questo percorso", key="pal_install_path", disabled=not agreed):
         q = Path(path.strip().strip('"'))
         if q.is_file():
             _install_file(q)

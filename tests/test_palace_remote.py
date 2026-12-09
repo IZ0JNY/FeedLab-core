@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Palace on another Linux machine over SSH (palace_remote). The full round trip runs only with
+FEEDLAB_TEST_SSH=user:password@host:port pointing at a test SSH server with Palace (or a stand-in) installable."""
+import os
+import time
+
+import pytest
+
+paramiko = pytest.importorskip("paramiko")
+
+
+@pytest.fixture
+def cfgdir(tmp_path, monkeypatch):
+    monkeypatch.setenv("FEEDLAB_CONFIG", str(tmp_path / "cfg"))
+    monkeypatch.setenv("FEEDLAB_HOME", str(tmp_path / "home"))
+    return tmp_path
+
+
+def test_parse_address():
+    from feedlab_core.palace_remote import parse_address
+    assert parse_address("192.168.1.50") == ("", "192.168.1.50", 22)
+    assert parse_address(" ivan@192.168.1.50:2222 ") == ("ivan", "192.168.1.50", 2222)
+    assert parse_address("ssh://root@vmi123.contaboserver.net") == ("root", "vmi123.contaboserver.net", 22)
+    assert parse_address("[fe80::1]:2200") == ("", "fe80::1", 2200)
+
+
+def test_key_made_once_and_reused(cfgdir):
+    from feedlab_core import palace_remote as pr
+    p1, pub1 = pr.ensure_key()
+    p2, pub2 = pr.ensure_key()
+    assert p1 == p2 and pub1 == pub2 and pub1.startswith("ssh-ed25519 ") and pub1.endswith(" FeedLab-Palace")
+    paramiko.Ed25519Key.from_private_key_file(str(p1))      # paramiko can use it
+
+
+def test_where_defaults_to_remote_and_dispatches(cfgdir):
+    from feedlab_core import palace_local as pl
+    assert pl.where() == "remote"
+    f = pl.find()
+    assert not f["ok"] and "Nessuna macchina" in f["message"]
+    pl.set_where("pc")
+    assert pl.where() == "pc"
+    pl.set_where("nonsense")
+    assert pl.where() == "remote"
+
+
+def test_unreachable_machine_is_reported(cfgdir):
+    from feedlab_core import palace_remote as pr
+    pr.save_config("127.0.0.1", "nobody", port=1)
+    rows = pr.checks()
+    assert rows[0]["name"] == "Collegamento SSH" and rows[0]["ok"] is False
+
+
+@pytest.mark.skipif(not os.environ.get("FEEDLAB_TEST_SSH"), reason="needs a test SSH server")
+def test_round_trip(cfgdir):
+    from feedlab_core import openems_local as oel
+    from feedlab_core import palace_remote as pr
+    cred, addr = os.environ["FEEDLAB_TEST_SSH"].rsplit("@", 1)
+    user, pw = cred.split(":", 1)
+    r = pr.first_connect(addr, user, pw)
+    assert r["ok"] and r["fingerprint"].startswith("ssh-")
+    assert pr.connect() is not None                                # the key works without the password
+    if os.environ.get("FEEDLAB_TEST_PALACE_TAR"):
+        assert pr.install(os.environ["FEEDLAB_TEST_PALACE_TAR"], log=lambda m: None)["ok"]
+    jd = oel.work_dir() / time.strftime("%Y%m%d-%H%M%S_palace_test")
+    jd.mkdir(parents=True)
+    (jd / "mesh.msh").write_text("mesh")
+    (jd / "palace.json").write_text("{}")
+    assert pr.run_palace(jd, poll=1) == 0
+    assert (jd / "postpro" / "port-S.csv").exists()

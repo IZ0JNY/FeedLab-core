@@ -269,7 +269,7 @@ def find() -> dict:
     if p["palace"]:
         return {"ok": True, "where": "remote", "version": p["palace"], "cores": p["cores"],
                 "root": posixpath.join(home.strip(), REMOTE_ROOT),
-                "message": "Palace %s su %s (%d core, %.0f GB)" % (p["palace"], name, p["cores"], p["ram_gb"])}
+                "message": "Palace %s pronto su %s (%d core, %.0f GB)" % (p["palace"], name, p["cores"], p["ram_gb"])}
     return {"ok": False, "where": "", "version": "", "root": "", "message": "%s collegato, Palace non installato" % name}
 
 
