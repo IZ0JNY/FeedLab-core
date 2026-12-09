@@ -303,6 +303,10 @@ def _install_remote(S) -> bool:
                     else:
                         st.error(i18n.tr("File non trovato: {p}").format(p=q))
         if conn_ok:
+            from . import product
+            if product.EDITION:                     # FeedLab PRO: the status page on the server (optional)
+                from . import app_openems_remote
+                app_openems_remote.render_web(S)
             return pal_ok
         st.caption(i18n.tr("Se la chiave non viene più accettata, scrivi di nuovo la password qui sotto."))
     else:
@@ -510,7 +514,8 @@ def render_new(S, geo) -> None:
         return
     try:
         with st.spinner(i18n.tr("Maglia di tetraedri (Gmsh)...")):
-            jd = palace_local.create_job(geo.kind, lambda d: palace_sim.mesh_isolated(
+            from .geometry import feed_name
+            jd = palace_local.create_job(i18n.tr(feed_name(geo.kind)), lambda d: palace_sim.mesh_isolated(
                 geo, d, div_air=da, div_metal=dm), f0, band=band, kind=geo.kind, quality=q)
         m = json.loads((jd / "job.json").read_text())["mesh"]
         if palace_local.where() == "remote":

@@ -817,10 +817,26 @@ def plate_opt_jobs(kind: str, f_ghz: float, params: dict, plate: dict) -> list[d
 
 
 def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None = None,
-                start_at: float | None = None, name: str = "", wait_others: bool = True) -> str:
+                start_at: float | None = None, name: str = "", wait_others: bool = True, _local: bool = False) -> str:
     """Run the jobs one after the other in a detached process (they survive closing FeedLab).
     start_at: epoch seconds of the start (e.g. tonight), None = now. The queue also waits for the queues
-    already at work, so that two openEMS runs never share the PC."""
+    already at work, so that two openEMS runs never share the PC.
+    FeedLab PRO with openEMS on the server (openems_remote.where() == "remote"): the openEMS jobs go to the server's
+    queue at once and only their followers run here."""
+    if not _local:
+        try:
+            from . import openems_remote
+            remote = openems_remote.where() == "remote"
+        except Exception:                                 # noqa: BLE001 - no paramiko: this PC
+            remote = False
+        if remote:
+            oems = [j for j in job_dirs if read_json(Path(j) / "job.json", tries=1).get("solver", "openems") == "openems"]
+            if oems:
+                rest = [j for j in job_dirs if j not in oems]
+                qid = openems_remote.start(oems, start_at=start_at, name=name)
+                if rest:
+                    qid = start_batch(rest, python, inst, start_at, name, wait_others, _local=True)
+                return qid
     inst = inst or find_install()
     wd = work_dir()
     runner = wd / "_queue_runner.py"
@@ -847,6 +863,12 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
     for j in jobs:
         (Path(j) / "runner.json").write_text(json.dumps({"state": "queued", "queue": qid, "start_at": q["start_at"]}))
     _spawn_detached([python, str(runner), str(qf)], cwd=str(wd), log=wd / f"queue_{qid}.log")
+    if wait_others:                                       # simulations on this PC: their state to the web page (PRO)
+        try:
+            from . import web_status
+            web_status.start_pusher()
+        except Exception:                                 # noqa: BLE001 - optional
+            pass
     return qid
 
 
@@ -1080,7 +1102,8 @@ def job_state(jd: str | Path) -> dict:
             "energy_db": -e_db if en else None, "speed_mcs": float(sp[-1]) if sp else None,
             "elapsed_s": elapsed, "eta_s": eta, "eta_rough": eta_rough, "waiting_before": stt.get("waiting_before"), "error": stt.get("error", ""), "summary": stt,
             "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:],
-            "queue": run.get("queue"), "start_at": run.get("start_at")}
+            "queue": run.get("queue"), "start_at": run.get("start_at"), "est_s": est,
+            "where": "remote" if (meta.get("where") == "remote" or (jd / "palace_remote.json").exists()) else "pc"}
 
 
 def time_calibration(jobs: list[dict] | None = None, last: int = 10) -> tuple[float, int]:

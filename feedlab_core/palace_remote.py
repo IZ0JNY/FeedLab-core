@@ -575,6 +575,17 @@ def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = No
             for f in files:
                 loc, name = (f if isinstance(f, (tuple, list)) else (jd / f, f))
                 sf.put(str(loc), posixpath.join(rj, name))
+            meta = oel.read_json(jd / "job.json", tries=3)
+            try:                                   # for the status page on the server (web_status, PRO)
+                from .geometry import feed_name
+                from . import i18n
+                title = "%s %g GHz" % (i18n.tr(feed_name(meta.get("kind", ""))), float(meta.get("f_ghz") or 0))
+            except Exception:                      # noqa: BLE001
+                title = str(meta.get("kind", ""))
+            with sf.open(posixpath.join(rj, "web.json"), "w") as fh:
+                fh.write(json.dumps({"title": title, "label": meta.get("label", ""), "quality": meta.get("quality", ""),
+                                     "cells": meta.get("cells_per_lambda"), "est_time_s": meta.get("est_time_s"),
+                                     "solver": meta.get("solver", "openems"), "submitted": time.time()}))
             with sf.open(posixpath.join(rj, "run.sh.tmp"), "w") as fh:
                 fh.write("#!/bin/sh\ncd %s || exit 1\n%s\n" % (shlex.quote(rj), run_sh))
             sf.rename(posixpath.join(rj, "run.sh.tmp"), posixpath.join(rj, "run.sh"))   # the queue sees it whole
