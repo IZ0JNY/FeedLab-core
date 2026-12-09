@@ -67,3 +67,17 @@ def test_round_trip(cfgdir):
     (jd / "palace.json").write_text("{}")
     assert pr.run_palace(jd, poll=1) == 0
     assert (jd / "postpro" / "port-S.csv").exists()
+
+
+def test_build_progress_parsed():
+    from feedlab_core.palace_remote import _parse_build
+    b = _parse_build("running\n[ 45%]\n12\nlast lines of the log")
+    assert b["state"] == "running" and b["progress"] == "45% (12 parti pronte)"
+    assert _parse_build("\n\n\n")["state"] == ""
+    assert _parse_build("error\n\n0\nERRORE: cmake")["tail"].endswith("cmake")
+
+
+def test_build_script_filled():
+    from feedlab_core import palace_remote as pr
+    s = pr.BUILD_SCRIPT.replace("@@TAG@@", pr.PALACE_TAG)
+    assert "awslabs/palace.git" in s and "mpicc.mpich" in s and "palace-x86_64.bin" in s

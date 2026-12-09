@@ -198,9 +198,11 @@ def _probe(c) -> dict:
               "(cat %s/VERSION 2>/dev/null && test -x %s/bin/palace-x86_64.bin && echo PALACE) || echo NOPALACE; "
               "(command -v curl || command -v wget || echo NODL) | tail -1; "
               ". /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\"" % (REMOTE_ROOT, REMOTE_ROOT))
+    script = BUILD_PROBE + script
     rc, out = run(c, script, timeout=60)
+    head, _, out = out.partition("@@END_BUILD@@\n")
     ln = out.strip().splitlines()
-    p = {"os": ln[0] if ln else "?", "cores": 0, "ram_gb": 0.0, "free_gb": 0.0, "palace": "", "dl": "",
+    p = {"build": _parse_build(head), "os": ln[0] if ln else "?", "cores": 0, "ram_gb": 0.0, "free_gb": 0.0, "palace": "", "dl": "",
          "distro": ln[-1] if ln else ""}
     try:
         p["cores"] = int(ln[1])
@@ -246,8 +248,16 @@ def checks(password: str | None = None) -> list[dict]:
     out.append({"name": "Spazio libero", "ok": p["free_gb"] >= 5 if p["free_gb"] else None,
                 "detail": "%.0f GB" % p["free_gb"] if p["free_gb"] else "?",
                 "fix": "Servono circa 1 GB per Palace più 1–3 GB per ogni simulazione in corso."})
-    out.append({"name": "Palace", "ok": bool(p["palace"]), "detail": ("versione " + p["palace"]) if p["palace"]
-                else "non installato", "fix": "Premi «Installa Palace su quella macchina»."})
+    b = p["build"]
+    if not p["palace"] and b["state"] == "running":
+        out.append({"name": "Palace", "ok": None, "detail": "in compilazione sulla macchina: " + b["progress"],
+                    "fix": "", "building": True})
+    elif not p["palace"] and b["state"] == "error":
+        out.append({"name": "Palace", "ok": False, "detail": "compilazione non riuscita: " + b["tail"][-300:],
+                    "fix": "Premi di nuovo «Installa Palace su quella macchina» (riprova da capo)."})
+    else:
+        out.append({"name": "Palace", "ok": bool(p["palace"]), "detail": ("versione " + p["palace"]) if p["palace"]
+                    else "non installato", "fix": "Premi «Installa Palace su quella macchina»."})
     return out
 
 
@@ -270,6 +280,9 @@ def find() -> dict:
         return {"ok": True, "where": "remote", "version": p["palace"], "cores": p["cores"],
                 "root": posixpath.join(home.strip(), REMOTE_ROOT),
                 "message": "Palace %s pronto su %s (%d core, %.0f GB)" % (p["palace"], name, p["cores"], p["ram_gb"])}
+    if p["build"]["state"] == "running":
+        return {"ok": False, "where": "", "version": "", "root": "", "building": True,
+                "message": "%s: Palace in compilazione sulla macchina (%s)" % (name, p["build"]["progress"])}
     return {"ok": False, "where": "", "version": "", "root": "", "message": "%s collegato, Palace non installato" % name}
 
 
@@ -287,7 +300,11 @@ def install(tar_path: str | Path | None = None, log=print, progress=None) -> dic
         run(c, "mkdir -p %s" % shlex.quote(dest), timeout=30)
         got = False
         if tar_path is None:
-            a = _linux_asset()
+            try:
+                a = _linux_asset()
+            except Exception:                      # noqa: BLE001 - no published archive: build it over there
+                log("Nessun archivio pronto di Palace: lo compilo sulla macchina")
+                return start_build(c, log=log)
             log("Il PC Linux scarica %s (%.0f MB) da %s" % (a["name"], a["size"] / 1e6, a["tag"]))
             dl = ("(command -v curl >/dev/null && curl -fsSL -o {t} {u}) || "
                   "(command -v wget >/dev/null && wget -q -O {t} {u})").format(t=shlex.quote(tgz),
@@ -323,6 +340,102 @@ def install(tar_path: str | Path | None = None, log=print, progress=None) -> dic
     log(f["message"])
     log("Prova: " + f["test"]["message"])
     return f
+
+
+# ------------------------------------------------------------------ building Palace over there (no archive published)
+# Palace (awslabs) with its CMake superbuild (MFEM, hypre, PETSc/SLEPc, ... downloaded and built by it) and MPICH
+# from the distribution: about 30-60 minutes on 8 cores, once. Needs root (online servers log in as root) or sudo
+# without password for the compilers; otherwise the owner of the machine installs them once (the message says how).
+PALACE_TAG = "v0.20.0"
+BUILD_DIR = "FeedLab-Palace/build"
+APT = ("build-essential gfortran cmake git pkg-config libmpich-dev mpich libopenblas-dev liblapack-dev python3 "
+       "curl ca-certificates")
+BUILD_PROBE = ('echo "$(cat ~/{b}/STATE 2>/dev/null)"; '
+               'echo "$(grep -o \'\\[ *[0-9]*%\\]\' ~/{b}/build.log 2>/dev/null | tail -1)"; '
+               'echo "$(grep -c \'Built target\\|Completed\' ~/{b}/build.log 2>/dev/null)"; '
+               'tail -c 600 ~/{b}/build.log 2>/dev/null; echo; echo @@END_BUILD@@; '.format(b=BUILD_DIR))
+BUILD_SCRIPT = r"""#!/bin/sh
+# Palace for FeedLab, built on this machine (written by FeedLab-core palace_remote)
+B="$HOME/@@BUILD@@"; P="$HOME/@@ROOT@@"
+fail() { echo "ERRORE: $*"; echo error > "$B/STATE"; exit 1; }
+echo running > "$B/STATE"
+SUDO=""
+if [ "$(id -u)" != 0 ]; then
+  if sudo -n true 2>/dev/null; then SUDO="sudo -n"; fi
+fi
+need=""
+for t in cmake git gfortran mpicc.mpich g++ make pkg-config; do command -v $t >/dev/null || need="$need $t"; done
+[ -f /usr/include/x86_64-linux-gnu/openblas-pthread/cblas.h ] || [ -f /usr/include/x86_64-linux-gnu/cblas.h ] || need="$need openblas"
+if [ -n "$need" ]; then
+  if [ "$(id -u)" = 0 ] || [ -n "$SUDO" ]; then
+    echo "Installo i compilatori: @@APT@@"
+    export DEBIAN_FRONTEND=noninteractive
+    $SUDO apt-get update -q || fail "apt-get update"
+    $SUDO apt-get install -y -q @@APT@@ || fail "apt-get install"
+  else
+    fail "mancano$need e questo utente non è amministratore: chi gestisce la macchina scriva una volta «sudo apt install @@APT@@», poi riprova"
+  fi
+fi
+cd "$B" || fail "cartella"
+rm -rf src b
+git clone -q --depth 1 --branch @@TAG@@ https://github.com/awslabs/palace.git src || fail "scaricamento di Palace da GitHub"
+N=$(nproc)
+cmake -S src -B b -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P.new"   -DMPI_C_COMPILER=mpicc.mpich -DMPI_CXX_COMPILER=mpicxx.mpich -DMPI_Fortran_COMPILER=mpif90.mpich || fail "cmake"
+cmake --build b -j "$N" || fail "compilazione"
+[ -x "$P.new/bin/palace-x86_64.bin" ] || fail "palace-x86_64.bin non trovato dopo la compilazione"
+ln -sf "$(command -v mpiexec.mpich || command -v mpiexec)" "$P.new/bin/mpiexec"
+echo "@@TAG@@" | sed 's/^v//' > "$P.new/VERSION"
+rm -rf "$P" && mv "$P.new" "$P" || fail "installazione"
+rm -rf src b
+echo ok > "$B/STATE"
+echo "PALACE_PRONTO"
+"""
+
+
+def _parse_build(head: str) -> dict:
+    ln = head.split("\n")
+    st = (ln[0].strip() if ln else "")
+    pct = ln[1].strip().strip("[]").strip() if len(ln) > 1 else ""
+    try:
+        n = int(ln[2].strip()) if len(ln) > 2 and ln[2].strip() else 0
+    except ValueError:
+        n = 0
+    tail = "\n".join(ln[3:]).strip()
+    prog = (pct + " " if pct else "") + ("(%d parti pronte)" % n if n else "appena partita")
+    return {"state": st if st in ("running", "ok", "error") else "", "progress": prog.strip(), "tail": tail}
+
+
+def start_build(c=None, log=print) -> dict:
+    """Starts building Palace on the other machine (in the background, nohup: it goes on if FeedLab is closed).
+    The checks show the progress; when it ends Palace is found like an installed one."""
+    own = c is None
+    c = c or connect()
+    try:
+        _, home = run(c, "echo $HOME", timeout=20)
+        b = posixpath.join(home.strip(), BUILD_DIR)
+        rc, out = run(c, "cat %s/STATE 2>/dev/null" % shlex.quote(b), timeout=20)
+        if out.strip() == "running":
+            rc2, _ = run(c, "pgrep -f FeedLab-Palace/build/build.sh >/dev/null", timeout=20)
+            if rc2 == 0:
+                return {"ok": False, "building": True, "message": "Palace è già in compilazione sulla macchina"}
+        run(c, "mkdir -p %s" % shlex.quote(b), timeout=30)
+        script = (BUILD_SCRIPT.replace("@@BUILD@@", BUILD_DIR).replace("@@ROOT@@", REMOTE_ROOT)
+                  .replace("@@APT@@", APT).replace("@@TAG@@", PALACE_TAG))
+        sf = c.open_sftp()
+        try:
+            with sf.open(posixpath.join(b, "build.sh"), "w") as fh:
+                fh.write(script)
+        finally:
+            sf.close()
+        run(c, "cd {d} || exit 1\necho running > STATE\nnohup setsid sh {d}/build.sh > {d}/build.log 2>&1 < /dev/null &\n"
+               "true".format(d=shlex.quote(b)), timeout=30)
+    finally:
+        if own:
+            c.close()
+    log("Compilazione di Palace avviata sulla macchina")
+    return {"ok": False, "building": True,
+            "message": "Compilazione di Palace avviata sulla macchina: ci vogliono circa 30–60 minuti, una volta sola. "
+                       "Puoi chiudere mm-FeedLab: va avanti da sola. Premi «Ricontrolla» per vedere a che punto è."}
 
 
 def _linux_asset() -> dict:

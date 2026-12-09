@@ -57,9 +57,11 @@ def _install_file(path=None):
             r = palace_local.install(path, log=lambda m: None)
             _clear()
             if r.get("ok"):
-                st.success(r["message"])
+                st.success(i18n.tr(r["message"]))
+            elif r.get("building"):
+                st.info("⏳ " + i18n.tr(r["message"]))
             else:
-                st.error(r["message"])
+                st.error(i18n.tr(r["message"]))
         except Exception as e:                     # noqa: BLE001
             st.error(i18n.tr("Installazione non riuscita: {e}").format(e=e))
 
@@ -242,6 +244,7 @@ def _install_remote(S) -> bool:
         rows = _remote_checks((cfg["host"], cfg["user"], cfg.get("port", 22)))
         conn_ok = bool(rows) and rows[0]["ok"]
         pal_ok = conn_ok and any(r["name"] == "Palace" and r["ok"] for r in rows)
+        building = conn_ok and any(r.get("building") for r in rows)
         title = i18n.tr("Macchina collegata: **{u}@{h}**").format(u=cfg["user"], h=cfg["host"])
         if pal_ok:
             st.success(i18n.tr(_find()["message"]))
@@ -257,7 +260,10 @@ def _install_remote(S) -> bool:
             palace_remote.forget()
             _clear()
             st.rerun()
-        if conn_ok and not pal_ok:
+        if building:
+            st.info("⏳ " + i18n.tr("Palace è in compilazione sulla macchina (circa 30–60 minuti, una volta sola). Va "
+                                   "avanti anche se chiudi mm-FeedLab: premi «Ricontrolla» per vedere a che punto è."))
+        elif conn_ok and not pal_ok:
             if st.button("⬇️ Installa Palace su quella macchina", key="pal_r_install", type="primary"):
                 _install_file()
             with st.expander(i18n.tr("Quella macchina non ha internet? Installa da un archivio")):
