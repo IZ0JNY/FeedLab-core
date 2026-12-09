@@ -187,3 +187,77 @@ def edge_trace(v, f, color: str = "#3d4247", width: float = 1.5, deg: float = ED
         return None
     return go.Scatter3d(x=e[:, 0], y=e[:, 1], z=e[:, 2], mode="lines", hoverinfo="skip", showlegend=False, name="",
                         line=dict(color=color, width=width))
+
+
+# ------------------------------------------------------------------------------------- 3D controls in the apps
+_3D_TYPES = ("mesh3d", "surface", "scatter3d", "cone", "isosurface", "volume", "streamtube")
+
+
+def controls(fig, config: dict | None = None) -> dict:
+    """The same mouse behaviour on every 3D view of mm-FeedLab and cm-FeedLab (Ivan, 9/12/2026):
+    - free rotation in every direction (plotly «orbit»): with «turntable» the view stopped at the poles;
+    - the mouse wheel never zooms: it scrolls the page. Zoom, pan and rotation from the buttons of the 3D bar.
+    Sets the figure's scenes and returns the plotly config to pass to st.plotly_chart (figures without 3D: config
+    unchanged)."""
+    cfg = dict(config or {})
+    try:
+        if not any(getattr(t, "type", "") in _3D_TYPES for t in fig.data):
+            return cfg
+        fig.update_layout(scene_dragmode="orbit")      # update_scenes skips a scene the figure never set
+    except Exception:
+        return cfg
+    cfg["scrollZoom"] = False
+    cfg.setdefault("displayModeBar", True)
+    return cfg
+
+
+def patch_streamlit() -> None:
+    """Applies controls() to every st.plotly_chart of the app (columns, tabs and containers too): call once at the
+    start of the app."""
+    from streamlit.elements.plotly_chart import PlotlyMixin
+    if getattr(PlotlyMixin.plotly_chart, "_fl_3d", False):
+        return
+    orig = PlotlyMixin.plotly_chart
+
+    def plotly_chart(self, figure_or_data=None, *a, **k):
+        if hasattr(figure_or_data, "data") and hasattr(figure_or_data, "update_layout"):
+            k["config"] = controls(figure_or_data, k.get("config"))
+        return orig(self, figure_or_data, *a, **k)
+    plotly_chart._fl_3d = True
+    PlotlyMixin.plotly_chart = plotly_chart
+    # st.plotly_chart is the main area's method bound when streamlit was imported: patching the class alone left
+    # every top-level chart with plotly's defaults (turntable, wheel zoom), only charts in columns/tabs changed
+    import streamlit
+    from streamlit.delta_generator_singletons import get_dg_singleton_instance
+    streamlit.plotly_chart = get_dg_singleton_instance().main_dg.plotly_chart
+
+
+# the wheel over a 3D view: plotly's 3D scenes take the wheel event even with scrollZoom off, so the page did not
+# scroll. One listener on the page, before plotly sees the event: the page scrolls, the view never zooms.
+WHEEL_FLAG = "__flWheel3"
+WHEEL_JS = r"""  D.addEventListener('wheel', e => {
+    const gd = e.target && e.target.closest && e.target.closest('.js-plotly-plot');
+    const fl = gd && gd._fullLayout, ids = fl && fl._subplots && fl._subplots.gl3d;
+    if (!ids || !ids.length) return;
+    if (gd._context && gd._context._scrollZoom) gd._context._scrollZoom.gl3d = false;
+    for (const id of ids) { const sc = fl[id] && fl[id]._scene; if (sc && sc.camera) sc.camera.enableWheel = false; }
+    e.stopImmediatePropagation();            // plotly never sees it: the page scrolls
+  }, {capture: true, passive: true});
+"""
+
+
+def wheel_html() -> str:
+    """HTML for a 0-height st.components.v1.html: copies WHEEL_JS into the page itself once (a listener left in the
+    component's iframe died whenever Streamlit replaced the iframe)."""
+    import json
+    code = "(function () { const P = window, D = document; " + WHEEL_JS + "\n})();"
+    return ("<script>(function () { const P = window.parent; if (P[" + json.dumps(WHEEL_FLAG) + "]) return; "
+            "P[" + json.dumps(WHEEL_FLAG) + "] = true; const s = P.document.createElement('script'); "
+            "s.textContent = " + json.dumps(code).replace("</", "<\\/") + "; "
+            "P.document.head.appendChild(s); })();</script>")
+
+
+HINT = {"it": "Rotella: scorre la pagina · trascina: ruota in ogni direzione · zoom e spostamento coi pulsanti della "
+              "barra del grafico · 🏠: torna al pezzo intero",
+        "en": "Wheel: scrolls the page · drag: rotates in every direction · zoom and pan with the buttons of the "
+              "chart's bar · 🏠: back to the whole part"}
