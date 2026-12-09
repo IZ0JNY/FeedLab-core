@@ -3266,4 +3266,12 @@ ENTRIES = [
      'Press «Install Palace» again (it starts over).'),
     ('Sono supportati Ubuntu 22.04 / 24.04 / 26.04 e Debian 12 / 13, su processori Intel/AMD a 64 bit.',
      'Supported: Ubuntu 22.04 / 24.04 / 26.04 and Debian 12 / 13, on 64-bit Intel/AMD processors.'),
+    ('openEMS e Palace a confronto',
+     'openEMS and Palace compared'),
+    ('Simulazioni full-wave: openEMS e Palace',
+     'Full-wave simulations: openEMS and Palace'),
+    ('Lobo del feed ({s})',
+     'Feed pattern ({s})'),
+    ('Lobo del feed a {f:g} GHz',
+     'Feed pattern at {f:g} GHz'),
 ]

@@ -211,7 +211,7 @@ def openems_runs(kind: str, f: float, dish=None, sc: dict | None = None) -> list
             if not (j.get("kind") == kind and j.get("f_ghz") and abs(float(j["f_ghz"]) - f) < 0.5 and j.get("has_results")):
                 continue
             row = {"label": j.get("label"), "dir": j.get("dir"), "cells_per_lambda": j.get("cells_per_lambda"),
-                   "params": j.get("params")}
+                   "params": j.get("params"), "solver": j.get("solver") or "openems", "quality": j.get("quality") or ""}
             if dish is not None:
                 try:
                     sc = sc or default_scenario(f)

@@ -53,7 +53,8 @@ def _table(ax, rows, col_w=(0.55, 0.45), fs=8):
     ax.axis("off")
     if not rows:
         return
-    t = ax.table(cellText=[[_tr(str(a)), b] for a, b in rows], colWidths=list(col_w), loc="upper left", cellLoc="left")
+    t = ax.table(cellText=[[_tr(str(r[0]))] + list(r[1:]) for r in rows], colWidths=list(col_w), loc="upper left",
+                 cellLoc="left")
     t.auto_set_font_size(False)
     t.set_fontsize(fs)
     t.scale(1, 1.25)
@@ -184,8 +185,8 @@ def data_rows(proj):
     rows += [("— " + _tr("Risultati (simulatore veloce)") + " —", "")] + _rows_flat(
         {k: v for k, v in (proj.get("results") or {}).items() if k != "pattern"})
     for n, o in enumerate(proj.get("openems") or []):
-        rows += [("— openEMS " + str(o.get("label") or n + 1) + " —", "")] + _rows_flat(
-            {k: v for k, v in o.items() if k not in ("dir", "label")})
+        rows += [("— " + _SOLVER_NAME.get(o.get("solver") or "openems", "openEMS") + " " + str(o.get("label") or n + 1)
+                  + " —", "")] + _rows_flat({k: v for k, v in o.items() if k not in ("dir", "label")})
     return rows
 
 
@@ -199,6 +200,17 @@ def _data_pages(pdf, proj):
         pdf.savefig(fig)
 
 
+_SOLVER_NAME = {"openems": "openEMS", "palace": "Palace"}
+_SOLVER_LONG = {"openems": "T-Solver · openEMS (nel tempo)", "palace": "F-Solver · Palace (in frequenza)"}
+
+
+def _fw_title(runs) -> str:
+    """«Simulazioni openEMS» (the free programs, and PRO without Palace runs) or «Simulazioni full-wave: openEMS e
+    Palace» (FeedLab PRO 0.9: Palace in the project report, Ivan 9/12/2026)."""
+    return ("Simulazioni full-wave: openEMS e Palace" if any((o.get("solver") or "openems") == "palace" for o in runs)
+            else "Simulazioni openEMS")
+
+
 def _openems_pages(pdf, proj):
     from . import deep_analysis
     runs = proj.get("openems") or []
@@ -208,15 +220,22 @@ def _openems_pages(pdf, proj):
         fig.text(0.06, 0.85, _tr("Nessuna simulazione openEMS completata per questo feed e questa banda."), fontsize=10)
         pdf.savefig(fig)
         return
+    title = _fw_title(runs)
     for o in runs:
+        sol = o.get("solver") or "openems"
         fig = _fig()
-        _header(fig, proj, "Simulazioni openEMS")
+        _header(fig, proj, title)
         fig.text(0.06, 0.915, str(o.get("label") or ""), fontsize=10, weight="bold")
+        if title != "Simulazioni openEMS":
+            fig.text(0.94, 0.915, _tr(_SOLVER_LONG[sol]), fontsize=8.5, ha="right",
+                     color="#ff7f0e" if sol == "palace" else "#1f77b4")
         rows = [("Guadagno della parabola (dBi)", _fmt(o.get("gain_dbi"), 2)), ("G/T (dB/K)", _fmt(o.get("g_over_t"), 2)),
                 ("Efficienza totale (%)", _fmt(100 * o["eta"], 1) if o.get("eta") is not None else "—"),
                 ("Centro di fase (mm, + davanti all'apertura)", _fmt(o.get("phase_center_mm"), 2)),
                 ("Fascio a −3 dB (°)", _fmt(o.get("hpbw_deg"), 3)), ("Tsys (K)", _fmt(o.get("t_sys"), 1)),
-                ("Celle per λ", _fmt(o.get("cells_per_lambda"))), ("S11", _fmt(o.get("s11"), 2))]
+                (("Maglia", _tr(o.get("quality") or "—")) if sol == "palace" else
+                 ("Celle per λ", _fmt(o.get("cells_per_lambda")))), ("S11 a f0 (dB)", _fmt((o.get("s11") or {}).get("s11_f0_db") if isinstance(o.get("s11"), dict)
+                                         else o.get("s11"), 2))]
         _table(fig.add_axes([0.06, 0.58, 0.88, 0.32]), rows, (0.45, 0.55))
         try:
             r = deep_analysis.load(Path(o["dir"]) / "results.json")
@@ -228,10 +247,59 @@ def _openems_pages(pdf, proj):
             for arr, lab, ls in ((ff.E, _tr("piano E"), "-"), (ff.H, _tr("piano H"), "--")):
                 ax.plot(ff.theta_deg, 20 * np.log10(np.abs(arr) / np.max(np.abs(arr)) + 1e-12), ls=ls, label=lab)
             ax.set_xlim(0, 120); ax.set_ylim(-40, 1); ax.grid(alpha=0.3); ax.legend(fontsize=7)
-            ax.set_title(_tr("Lobo del feed (openEMS)"), fontsize=9)
+            ax.set_title(_tr("Lobo del feed ({s})").format(s=_SOLVER_NAME[sol]), fontsize=9)
         except Exception:
             pass
         pdf.savefig(fig)
+    _solver_compare_page(pdf, proj, runs)
+
+
+def _solver_compare_page(pdf, proj, runs) -> None:
+    """openEMS and Palace on the same feed (the newest run of each): the dish figures side by side with the
+    difference, S11 and the E/H-plane patterns overlaid. Only when both solvers have a finished run."""
+    from . import deep_analysis
+    oe = [o for o in runs if (o.get("solver") or "openems") == "openems" and not o.get("error")]
+    pa = [o for o in runs if o.get("solver") == "palace" and not o.get("error")]
+    if not oe or not pa:
+        return
+    a, b = oe[0], pa[0]
+    fig = _fig()
+    _header(fig, proj, "openEMS e Palace a confronto")
+    fig.text(0.06, 0.915, "openEMS: %s   ·   Palace: %s" % (a.get("label") or "", b.get("label") or ""), fontsize=8.5)
+
+    def d(k, sc=1.0, nd=2):
+        x, y = a.get(k), b.get(k)
+        if x is None or y is None:
+            return (_fmt(x, nd), _fmt(y, nd), "—")
+        return (_fmt(sc * x, nd), _fmt(sc * y, nd), "%+.*f" % (nd, sc * (y - x)))
+    items = [("Guadagno della parabola (dBi)", "gain_dbi", 1.0, 2), ("G/T (dB/K)", "g_over_t", 1.0, 2),
+             ("Efficienza totale (%)", "eta", 100.0, 1), ("Centro di fase (mm, + davanti all'apertura)", "phase_center_mm", 1.0, 2),
+             ("Fascio a −3 dB (°)", "hpbw_deg", 1.0, 2), ("Tsys (K)", "t_sys", 1.0, 1)]
+    rows = [(_tr("Grandezza"), "openEMS", "Palace", _tr("Differenza"))]
+    rows += [(n,) + d(k, sc, nd) for n, k, sc, nd in items]
+    s11 = [(o.get("s11") or {}).get("s11_f0_db") if isinstance(o.get("s11"), dict) else o.get("s11") for o in (a, b)]
+    if None not in s11:
+        rows.append(("S11 a f0 (dB)", _fmt(s11[0], 2), _fmt(s11[1], 2), "%+.2f" % (s11[1] - s11[0])))
+    _table(fig.add_axes([0.06, 0.60, 0.88, 0.30]), rows, (0.43, 0.19, 0.19, 0.19))
+    try:
+        ra = deep_analysis.load(Path(a["dir"]) / "results.json")
+        rb = deep_analysis.load(Path(b["dir"]) / "results.json")
+        ax = fig.add_axes([0.10, 0.10, 0.38, 0.40])
+        ax.plot(ra.freq_ghz, ra.s11_db, label="openEMS", color="#1f77b4")
+        ax.plot(rb.freq_ghz, rb.s11_db, "o--" if len(rb.freq_ghz) < 15 else "--", label="Palace", color="#ff7f0e", ms=3)
+        ax.set_xlabel("GHz"); ax.set_ylabel("S11 (dB)"); ax.grid(alpha=0.3); ax.legend(fontsize=7)
+        ax.set_title(_tr("Adattamento S11"), fontsize=9)
+        ax = fig.add_axes([0.58, 0.10, 0.38, 0.40])
+        for r, lab, col in ((ra, "openEMS", "#1f77b4"), (rb, "Palace", "#ff7f0e")):
+            ff = r.ff_at(rb.f0).pattern()
+            for arr, pl, ls in ((ff.E, _tr("piano E"), "-"), (ff.H, _tr("piano H"), "--")):
+                ax.plot(ff.theta_deg, 20 * np.log10(np.abs(arr) / np.max(np.abs(arr)) + 1e-12), ls=ls, color=col,
+                        label="%s %s" % (lab, pl))
+        ax.set_xlim(0, 120); ax.set_ylim(-40, 1); ax.grid(alpha=0.3); ax.legend(fontsize=6.5)
+        ax.set_title(_tr("Lobo del feed a {f:g} GHz").format(f=float(rb.f0)), fontsize=9)
+    except Exception:
+        pass
+    pdf.savefig(fig)
 
 
 def _round_flange(wg) -> bool:
