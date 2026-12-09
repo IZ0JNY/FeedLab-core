@@ -111,10 +111,10 @@ def _parse(out: str) -> dict:
             "progress": prog, "tail": tail.strip()}
 
 
-def state(c=None) -> dict:
+def state(c=None, cfg: dict | None = None) -> dict:
     """{'version' (installed, '' if not), 'state' of the build (running/ok/error/''), 'progress', 'tail'}"""
     own = c is None
-    c = c or pr.connect(timeout=10)
+    c = c or pr.connect(cfg, timeout=10)
     try:
         _, out = pr.run(c, PROBE, timeout=40)
     finally:
@@ -123,10 +123,10 @@ def state(c=None) -> dict:
     return _parse(out)
 
 
-def checks() -> list[dict]:
+def checks(cfg: dict | None = None) -> list[dict]:
     """The openEMS row(s) for the machine's checks (like palace_remote.checks)."""
     try:
-        s = state()
+        s = state(cfg=cfg)
     except Exception as e:                         # noqa: BLE001
         return [{"name": "openEMS sul server", "ok": False, "detail": str(e), "fix": ""}]
     if s["state"] == "running":
@@ -145,10 +145,10 @@ def build_script() -> str:
             .replace("@@APT@@", APT).replace("@@TAG@@", OPENEMS_TAG))
 
 
-def start_build(c=None) -> dict:
+def start_build(c=None, cfg: dict | None = None) -> dict:
     """Starts building openEMS over there, in the background (it goes on if FeedLab is closed)."""
     own = c is None
-    c = c or pr.connect()
+    c = c or pr.connect(cfg)
     try:
         _, home = pr.run(c, "echo $HOME", timeout=20)
         b = posixpath.join(home.strip(), BUILD_DIR)
@@ -172,8 +172,8 @@ def start_build(c=None) -> dict:
                        "anche se chiudi FeedLab PRO: premi «Ricontrolla» per vedere a che punto è."}
 
 
-def build_log(tail_bytes: int = 12000) -> str:
-    c = pr.connect(timeout=10)
+def build_log(tail_bytes: int = 12000, cfg: dict | None = None) -> str:
+    c = pr.connect(cfg, timeout=10)
     try:
         _, out = pr.run(c, "tail -c %d ~/%s/build.log 2>/dev/null" % (tail_bytes, BUILD_DIR), timeout=60)
     finally:
@@ -212,21 +212,24 @@ sys.exit(run_job(os.path.dirname(os.path.abspath(__file__))))
 '''
 
 
-def submit(jd: str | Path, c=None) -> str:
-    """Copy the job to the server and put it in the queue there (FeedLab may then be closed, the PC switched off)."""
+def submit(jd: str | Path, c=None, cfg: dict | None = None) -> str:
+    """Copy the job to the server and put it in the queue there (FeedLab may then be closed, the PC switched off).
+    Without cfg: the first free server with openEMS (servers.pick)."""
+    from . import servers
     jd = Path(jd)
     prepare(jd)
     meta = json.loads((jd / "job.json").read_text())
+    cfg = cfg or servers.pick("openems")
     own = c is None
-    c = c or pr.connect()
+    c = c or pr.connect(cfg)
     try:
         _, home = pr.run(c, "echo $HOME", timeout=20)
         root = posixpath.join(home.strip(), REMOTE_ROOT)
         if pr.run(c, "test -x %s/venv/bin/python && test -x %s/bin/openEMS" % (shlex.quote(root), shlex.quote(root)),
                   timeout=20)[0] != 0:
-            raise pr.RemoteError("openEMS non è installato sul server %s" % pr.config().get("host"))
+            raise pr.RemoteError("openEMS non è installato su %s (%s)" % (servers.name(cfg), cfg.get("host")))
         files = [f.name for f in jd.iterdir() if f.is_file() and f.name not in SKIP_UP and not f.name.endswith(".tmp")]
-        return pr.submit_job(jd, files, run_sh(root, meta["remote_script"]), {"solver": "openems"}, c=c)
+        return pr.submit_job(jd, files, run_sh(root, meta["remote_script"]), {"solver": "openems"}, c=c, cfg=cfg)
     finally:
         if own:
             c.close()
@@ -253,15 +256,17 @@ def _get_outputs(sf, rdir: str, ldir: Path) -> None:
 
 def run_job(jd: str | Path, poll: float = 10.0, give_up_h: float = 48.0) -> int:
     """The follower (the job's script here): in the queue over there if not yet, follow, bring the outputs back."""
+    from . import servers
     jd = Path(jd)
-    cfg = pr.config()
     info = oel.read_json(jd / "palace_remote.json")
-    if not (info.get("dir") and info.get("host") == cfg.get("host")):
-        print("openEMS: invio la simulazione al server %s" % cfg.get("host"), flush=True)
+    if not info.get("dir"):
         submit(jd)
         info = oel.read_json(jd / "palace_remote.json")
+        cfg = servers.for_job(info)
+        print("openEMS: simulazione inviata a %s (%s)" % (servers.name(cfg), cfg.get("host")), flush=True)
     else:
-        print("openEMS: seguo la simulazione già inviata a %s" % cfg.get("host"), flush=True)
+        cfg = servers.for_job(info)
+        print("openEMS: seguo la simulazione già inviata a %s (%s)" % (servers.name(cfg), cfg.get("host")), flush=True)
     seen = {"started": None}
 
     def on_poll(started, pos, out):
@@ -303,19 +308,17 @@ def run_job(jd: str | Path, poll: float = 10.0, give_up_h: float = 48.0) -> int:
 def start(job_dirs: list, start_at: float | None = None, name: str = "") -> str:
     """All the jobs go to the server's queue now (the PC may then be switched off); here only the followers, which
     do not wait for this PC's own openEMS runs. A job that cannot be sent now is sent by its follower."""
-    c = None
-    try:
-        c = pr.connect(timeout=15)
-    except Exception:                              # noqa: BLE001 - the followers will try again
-        c = None
+    from . import servers
+    sent: dict = {}                                # jobs given to each server in this round: the next goes elsewhere
     for jd in job_dirs:
         prepare(jd)
-        if c is not None and not (Path(jd) / "palace_remote.json").exists():
-            try:
-                submit(jd, c=c)
-            except Exception as e:                 # noqa: BLE001
-                print("openEMS remote submit:", e, file=sys.stderr)
-    if c is not None:
-        c.close()
+        if (Path(jd) / "palace_remote.json").exists():
+            continue
+        try:
+            cfg = servers.pick("openems", extra_load=sent)
+            submit(jd, cfg=cfg)
+            sent[cfg.get("id", "")] = sent.get(cfg.get("id", ""), 0) + 1
+        except Exception as e:                     # noqa: BLE001 - its follower tries again
+            print("openEMS remote submit:", e, file=sys.stderr)
     py = oel.own_python() or sys.executable
     return oel.start_batch(job_dirs, py, oel.OpenEMSInstall(), name=name, wait_others=False, _local=True)

@@ -46,19 +46,23 @@ class RemoteError(RuntimeError):
 
 # ------------------------------------------------------------------ settings and key
 def config() -> dict:
-    c = oel.load_settings().get(SETTING) or {}
-    return c if c.get("host") and c.get("user") else {}
+    """Server 1 (the first enabled server of the list, FeedLab PRO 0.9: servers.py); {} if none."""
+    from . import servers
+    return servers.first()
 
 
 def save_config(host: str, user: str, port: int = 22, kind: str = "home", label: str = "") -> dict:
-    c = {"host": host.strip(), "user": user.strip(), "port": int(port or 22), "kind": kind, "label": label.strip()}
-    oel.save_settings(**{SETTING: c})
-    return c
+    """Add the machine to the list of servers (or update it). Returns it."""
+    from . import servers
+    return servers.add(host, user, port, kind, label)
 
 
-def forget() -> None:
-    """Forget the machine (the key stays: it can be reused for another one)."""
-    oel.save_settings(**{SETTING: {}})
+def forget(cfg: dict | None = None) -> None:
+    """Forget a server (default: Server 1). The key stays: it can be reused for another one."""
+    from . import servers
+    cfg = cfg or config()
+    if cfg.get("id"):
+        servers.remove(cfg["id"])
 
 
 def key_path() -> Path:
@@ -189,8 +193,9 @@ def first_connect(address: str, user: str, password: str, kind: str = "home", la
         fp = fingerprint(c)
     finally:
         c.close()
-    save_config(host, user, port, kind, label)
-    return {"ok": True, "fingerprint": fp, "message": "Collegato a %s@%s (chiave di FeedLab copiata)" % (user, host)}
+    srv = save_config(host, user, port, kind, label)
+    return {"ok": True, "fingerprint": fp, "server": srv,
+            "message": "Collegato a %s@%s (chiave di FeedLab copiata)" % (user, host)}
 
 
 # ------------------------------------------------------------------ checks and detection
@@ -218,9 +223,9 @@ def _probe(c) -> dict:
     return p
 
 
-def checks(password: str | None = None) -> list[dict]:
+def checks(password: str | None = None, cfg: dict | None = None) -> list[dict]:
     """What the other machine has, each with ok / detail / how to fix (like palace_local.checks)."""
-    cfg = config()
+    cfg = cfg or config()
     if not cfg:
         return [{"name": "Macchina Linux", "ok": False, "detail": "non impostata",
                  "fix": "Scrivi indirizzo, utente e password e premi «Collega»."}]
@@ -271,9 +276,18 @@ def checks(password: str | None = None) -> list[dict]:
     return out
 
 
-def find() -> dict:
-    """Like palace_local.find(): {'ok', 'where': 'remote', 'version', 'root', 'message', 'cores'}"""
-    cfg = config()
+def find(cfg: dict | None = None) -> dict:
+    """Like palace_local.find(): {'ok', 'where': 'remote', 'version', 'root', 'message', 'cores'}. Without cfg: the
+    first server of the list with Palace ready (FeedLab PRO 0.9: more servers)."""
+    if cfg is None:
+        from . import servers
+        lst = [s for s in servers.all_servers() if s["enabled"]]
+        res = None
+        for s in lst:
+            res = find(s)
+            if res["ok"]:
+                return res
+        return res or find({})
     if not cfg:
         return {"ok": False, "where": "", "version": "", "root": "", "message": "Nessuna macchina Linux collegata"}
     name = "%s@%s" % (cfg["user"], cfg["host"])
@@ -297,11 +311,12 @@ def find() -> dict:
 
 
 # ------------------------------------------------------------------ installation over there
-def install(tar_path: str | Path | None = None, log=print, progress=None) -> dict:
+def install(tar_path: str | Path | None = None, log=print, progress=None, cfg: dict | None = None) -> dict:
     """Puts Palace on the other machine. Without a local archive: the other machine downloads it from GitHub;
     if it cannot (no internet, no curl/wget), FeedLab downloads it here and uploads it."""
     from . import palace_local
-    c = connect()
+    cfg = cfg or config()
+    c = connect(cfg)
     try:
         _, home = run(c, "echo $HOME", timeout=20)
         home = home.strip()
@@ -345,7 +360,7 @@ def install(tar_path: str | Path | None = None, log=print, progress=None) -> dic
         ok = "palace" in out.lower() or "usage" in out.lower()
     finally:
         c.close()
-    f = find()
+    f = find(cfg)
     f["test"] = {"ok": ok, "message": "Palace parte" if ok else out[-400:]}
     log(f["message"])
     log("Prova: " + f["test"]["message"])
@@ -432,11 +447,16 @@ def _parse_build(head: str) -> dict:
     return {"state": st if st in ("running", "ok", "error") else "", "progress": prog.strip(), "tail": tail}
 
 
-def start_build(c=None, log=print) -> dict:
+def build_script() -> str:
+    return (BUILD_SCRIPT.replace("@@BUILD@@", BUILD_DIR).replace("@@ROOT@@", REMOTE_ROOT)
+            .replace("@@APT@@", APT).replace("@@TAG@@", PALACE_TAG).replace("@@MPIENV@@", MPI_ENV))
+
+
+def start_build(c=None, log=print, cfg: dict | None = None) -> dict:
     """Starts building Palace on the other machine (in the background, nohup: it goes on if FeedLab is closed).
     The checks show the progress; when it ends Palace is found like an installed one."""
     own = c is None
-    c = c or connect()
+    c = c or connect(cfg)
     try:
         _, home = run(c, "echo $HOME", timeout=20)
         b = posixpath.join(home.strip(), BUILD_DIR)
@@ -446,8 +466,7 @@ def start_build(c=None, log=print) -> dict:
             if rc2 == 0:
                 return {"ok": False, "building": True, "message": "Palace è già in compilazione sulla macchina"}
         run(c, "mkdir -p %s" % shlex.quote(b), timeout=30)
-        script = (BUILD_SCRIPT.replace("@@BUILD@@", BUILD_DIR).replace("@@ROOT@@", REMOTE_ROOT)
-                  .replace("@@APT@@", APT).replace("@@TAG@@", PALACE_TAG).replace("@@MPIENV@@", MPI_ENV))
+        script = build_script()
         sf = c.open_sftp()
         try:
             with sf.open(posixpath.join(b, "build.sh"), "w") as fh:
@@ -465,19 +484,19 @@ def start_build(c=None, log=print) -> dict:
                        "Puoi chiudere mm-FeedLab: va avanti da sola. Premi «Ricontrolla» per vedere a che punto è."}
 
 
-def remote_log(which: str = "build", tail_bytes: int = 12000) -> str:
+def remote_log(which: str = "build", tail_bytes: int = 12000, cfg: dict | None = None) -> str:
     """What the other machine's terminal shows: the build of Palace ("build") or the last analysis ("job"), the
     last tail_bytes (0 = the whole file). For the «terminal» window of the tab and for debugging."""
-    c = connect(timeout=10)
+    c = connect(cfg, timeout=10)
     try:
-        if which == "build":
-            f = "~/%s/build.log" % BUILD_DIR
+        if which in ("build", "openems"):
+            f = "~/%s/build.log" % (BUILD_DIR if which == "build" else BUILD_DIR + "-openems")
             pre = ""
         else:                                      # the job running in the queue now, else the newest one
             pre = ('d=""; for x in $(ls -1d ~/{j}/*/ 2>/dev/null | sort -r); do '
                    'if [ -f "$x/started" ] && [ ! -f "$x/rc" ]; then d=$x; break; fi; done; '
                    '[ -n "$d" ] || d=$(ls -td ~/{j}/*/ 2>/dev/null | head -1); '
-                   'f="${{d}}palace.log"; [ -f "$f" ] || f="${{d}}run.log"; ').format(j=REMOTE_JOBS)
+                   'f="${{d}}palace.log"; [ -f "$f" ] || f="${{d}}run.log"; echo "== $(basename "$d")"; ').format(j=REMOTE_JOBS)
             f = '"$f"'
         cmd = pre + (("tail -c %d %s 2>/dev/null" % (tail_bytes, f)) if tail_bytes else ("cat %s 2>/dev/null" % f))
         _, out = run(c, cmd, timeout=60)
@@ -560,12 +579,13 @@ def kick(c, home: str) -> None:
            "< /dev/null &\ntrue".format(b=shlex.quote(base)), timeout=30)
 
 
-def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = None, c=None) -> str:
+def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = None, c=None,
+               cfg: dict | None = None) -> str:
     """Copy a job folder's files to the other machine and put it in the queue there. files: names in jd (or
     (local path, remote name)); run_sh: the shell commands, run in the job's folder over there. Returns the folder
     over there; palace_remote.json here says where it is (stop, resume)."""
     jd = Path(jd)
-    cfg = config()
+    cfg = cfg or config()
     own = c is None
     c = c or connect(cfg)
     try:
@@ -594,8 +614,9 @@ def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = No
             sf.rename(posixpath.join(rj, "run.sh.tmp"), posixpath.join(rj, "run.sh"))   # the queue sees it whole
         finally:
             sf.close()
-        (jd / "palace_remote.json").write_text(json.dumps({"host": cfg["host"], "user": cfg["user"], "dir": rj,
-                                                           "submitted": time.time(), **(extra or {})}))
+        (jd / "palace_remote.json").write_text(json.dumps({"host": cfg["host"], "user": cfg["user"],
+                                                           "port": int(cfg.get("port") or 22), "sid": cfg.get("id", ""),
+                                                           "dir": rj, "submitted": time.time(), **(extra or {})}))
         kick(c, home)
     finally:
         if own:
@@ -609,7 +630,8 @@ def watch(jd: str | Path, extra_cmd: str, on_poll, poll: float = 10.0, give_up_h
     A dropped connection is retried for up to give_up_h hours: the job goes on over there."""
     jd = Path(jd)
     info = oel.read_json(jd / "palace_remote.json")
-    rj, cfg = info["dir"], config()
+    from . import servers
+    rj, cfg = info["dir"], servers.for_job(info)
     jobs, me = posixpath.dirname(rj), posixpath.basename(rj)
     q = shlex.quote
     probe = ("cd {d} 2>/dev/null || {{ echo '@@RC 255'; exit 0; }}; "
@@ -694,10 +716,13 @@ def layout(cores: int, mpi: str, np_: int = 0, threads: int = 0) -> tuple[int, i
     return 1, (threads or max(1, cores))
 
 
-def submit_palace(jd: str | Path, np_: int = 0, threads: int = 0, c=None) -> str:
-    """Put a Palace job in the queue over there (FeedLab may then be closed and the PC switched off)."""
+def submit_palace(jd: str | Path, np_: int = 0, threads: int = 0, c=None, cfg: dict | None = None) -> str:
+    """Put a Palace job in the queue over there (FeedLab may then be closed and the PC switched off). Without cfg:
+    the first free server with Palace (servers.pick)."""
     jd = Path(jd)
-    cfg = config()
+    if cfg is None:
+        from . import servers
+        cfg = servers.pick("palace")
     own = c is None
     c = c or connect(cfg)
     try:
@@ -710,7 +735,8 @@ def submit_palace(jd: str | Path, np_: int = 0, threads: int = 0, c=None) -> str
         w = out.split()
         cores = int(w[0])
         n, t = layout(cores, w[1] if len(w) > 1 else "", np_, threads)
-        return submit_job(jd, list(INPUTS), palace_run_sh(root, n, t), {"np": n, "threads": t, "cores": cores}, c=c)
+        return submit_job(jd, list(INPUTS), palace_run_sh(root, n, t), {"np": n, "threads": t, "cores": cores}, c=c,
+                          cfg=cfg)
     finally:
         if own:
             c.close()
@@ -721,13 +747,16 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.
     there (if not already), follow, bring back postpro/ and palace.log. Also follows again a job whose follower
     here died (FeedLab or the PC were closed): Palace went on over there."""
     jd = Path(jd)
-    cfg = config()
+    from . import servers
     info = oel.read_json(jd / "palace_remote.json")
-    if not (info.get("dir") and info.get("host") == cfg.get("host")):
+    if not info.get("dir"):
         submit_palace(jd, np_, threads)
         info = oel.read_json(jd / "palace_remote.json")
+        cfg = servers.for_job(info)
+        print("Palace: analisi inviata a %s (%s)" % (servers.name(cfg), cfg["host"]), flush=True)
     else:
-        print("Palace: seguo l'analisi già inviata a %s" % cfg["host"], flush=True)
+        cfg = servers.for_job(info)
+        print("Palace: seguo l'analisi già inviata a %s (%s)" % (servers.name(cfg), cfg["host"]), flush=True)
     rj, n, t, cores = info["dir"], info.get("np"), info.get("threads"), info.get("cores")
     from . import palace_sim
     seen = {"started": None}
@@ -767,6 +796,7 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.
         pass
     (jd / "palace_stats.json").write_text(json.dumps({"palace_s": time.time() - t0, "np": n, "threads": t,
                                                       "peak_memory": peak, "where": "remote", "host": cfg["host"],
+                                                      "server": servers.name(cfg),
                                                       "cores": cores}))
     return code
 
@@ -784,7 +814,8 @@ def _kill(c, rj: str) -> None:
 def stop_remote(jd: str | Path) -> None:
     """The stop button for a Palace job on the other machine: its run there is stopped and its folder deleted."""
     info = json.loads((Path(jd) / "palace_remote.json").read_text())
-    c = connect(timeout=10)
+    from . import servers
+    c = connect(servers.for_job(info), timeout=10)
     try:
         _kill(c, info["dir"])
         run(c, "rm -rf %s" % shlex.quote(info["dir"]), timeout=60)
@@ -794,10 +825,13 @@ def stop_remote(jd: str | Path) -> None:
 
 def reap() -> int:
     """Stops runs left over there by jobs stopped here (the stop button kills FeedLab's runner before it can tell
-    the other machine). Called when a new run starts and when the tab opens. Returns how many were stopped."""
-    cfg = config()
-    if not cfg:
-        return 0
+    the other machine). Called when a new run starts and when the tab opens. Returns how many were stopped.
+    Every server of the list (FeedLab PRO 0.9)."""
+    from . import servers
+    return sum(_reap_one(s) for s in servers.all_servers())
+
+
+def _reap_one(cfg: dict) -> int:
     n = 0
     try:
         c = connect(cfg, timeout=8)
@@ -806,7 +840,7 @@ def reap() -> int:
     try:
         _, home = run(c, "echo $HOME", timeout=20)
         jobs = posixpath.join(home.strip(), REMOTE_JOBS)
-        rc, out = run(c, "cd %s 2>/dev/null && for d in */; do test -f \"$d/palace.rc\" || test -f \"$d/rc\" || echo \"${d%%/}\"; done"
+        rc, out = run(c, "cd %s 2>/dev/null && for d in */; do [ -d \"$d\" ] || continue; test -f \"$d/palace.rc\" || test -f \"$d/rc\" || echo \"${d%%/}\"; done"
                       % shlex.quote(jobs), timeout=30)
         wd = oel.work_dir()
         for name in out.split():

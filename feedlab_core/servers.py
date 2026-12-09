@@ -1,0 +1,373 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
+"""FeedLab PRO: more than one Linux server for Palace and openEMS (Ivan 9/12/2026: «Server 1, Server 2… nella rete
+di casa o fuori»).
+
+  * the list of servers lives in the settings («servers»); the single machine of the builds before 0.9
+    (setting «palace_remote») becomes «Server 1» the first time;
+  * a server is named by its place in the list (Server 1, Server 2…), with an optional note of the user;
+  * probe(): one SSH round trip that tells system (Ubuntu / Debian and version), cores, RAM, disk, CPU use, the
+    installed Palace / openEMS / OpenMPI versions and the queue over there (running and waiting jobs);
+  * pick(): the first free server that has the solver installed (otherwise the one with the shortest queue);
+  * for_job(): the server a job was sent to (palace_remote.json), to follow, stop or resume it there;
+  * install_script(): the shell script that installs what a server is missing, for its distribution, to run by hand
+    when FeedLab cannot (no sudo without password).
+"""
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import time
+
+from . import openems_local as oel
+
+SETTING = "servers"
+OLD_SETTING = "palace_remote"                       # one machine, builds before 0.9
+# tested for real: Ubuntu 24.04 (online server, 9/12/2026) and Debian 13 (server lent by a friend, 9/12/2026)
+SUPPORTED = {"ubuntu": ("22.04", "24.04", "26.04"), "debian": ("12", "13")}
+TESTED = {("ubuntu", "24.04"), ("debian", "13")}
+_CACHE: dict = {}
+
+
+# ------------------------------------------------------------------ the list
+def _norm(s: dict) -> dict:
+    return {"id": str(s.get("id") or ""), "host": str(s.get("host", "")).strip(), "user": str(s.get("user", "")).strip(),
+            "port": int(s.get("port") or 22), "kind": s.get("kind") or "home", "label": str(s.get("label") or "").strip(),
+            "enabled": s.get("enabled", True) is not False}
+
+
+def all_servers() -> list[dict]:
+    """The servers in their order (Server 1 first). The machine of older builds becomes Server 1."""
+    st = oel.load_settings()
+    lst = st.get(SETTING)
+    if lst is None:
+        old = st.get(OLD_SETTING) or {}
+        lst = [dict(old, id="s1")] if old.get("host") and old.get("user") else []
+        if lst:
+            oel.save_settings(**{SETTING: lst})
+    return [_norm(s) for s in lst if s.get("host") and s.get("user")]
+
+
+def name(cfg: dict) -> str:
+    """«Server 2» (its place in the list), with the user's note: «Server 2 · casa»."""
+    for i, s in enumerate(all_servers(), 1):
+        if same(s, cfg):
+            return "Server %d" % i + (" · " + s["label"] if s["label"] else "")
+    return "%s@%s" % (cfg.get("user", "?"), cfg.get("host", "?"))
+
+
+def same(a: dict, b: dict) -> bool:
+    if a.get("id") and b.get("id"):
+        return a["id"] == b["id"]
+    return (a.get("host"), a.get("user"), int(a.get("port") or 22)) == (b.get("host"), b.get("user"),
+                                                                       int(b.get("port") or 22))
+
+
+def get(sid: str) -> dict:
+    return next((s for s in all_servers() if s["id"] == sid), {})
+
+
+def _save(lst: list[dict]) -> None:
+    oel.save_settings(**{SETTING: lst})
+    # older code paths (and the 0.8 web page pusher) read the single machine: keep it as Server 1
+    first = next((s for s in lst if s.get("enabled", True)), None)
+    oel.save_settings(**{OLD_SETTING: ({k: first[k] for k in ("host", "user", "port", "kind", "label")}
+                                       if first else {})})
+    _CACHE.clear()
+
+
+def add(host: str, user: str, port: int = 22, kind: str = "home", label: str = "") -> dict:
+    """Add a server (or update the one with the same address and user). Returns it."""
+    lst = all_servers()
+    new = _norm({"host": host, "user": user, "port": port, "kind": kind, "label": label})
+    for s in lst:
+        if same(s, new):
+            s.update(kind=kind, label=label.strip() or s["label"])
+            _save(lst)
+            return s
+    ids = {s["id"] for s in lst}
+    n = 1
+    while "s%d" % n in ids:
+        n += 1
+    new["id"] = "s%d" % n
+    lst.append(new)
+    _save(lst)
+    return new
+
+
+def update(sid: str, **kw) -> None:
+    lst = all_servers()
+    for s in lst:
+        if s["id"] == sid:
+            s.update({k: v for k, v in kw.items() if k in ("label", "kind", "enabled")})
+    _save(lst)
+
+
+def remove(sid: str) -> None:
+    _save([s for s in all_servers() if s["id"] != sid])
+
+
+def move(sid: str, up: bool) -> None:
+    lst = all_servers()
+    i = next((k for k, s in enumerate(lst) if s["id"] == sid), None)
+    j = (i - 1) if up else (i + 1) if i is not None else None
+    if i is not None and 0 <= j < len(lst):
+        lst[i], lst[j] = lst[j], lst[i]
+        _save(lst)
+
+
+def first() -> dict:
+    return next((s for s in all_servers() if s["enabled"]), {})
+
+
+def for_job(info: dict) -> dict:
+    """The server a job was sent to (palace_remote.json: id, host, user, port); {} if it is no longer in the list."""
+    if not info.get("host"):
+        return {}
+    for s in all_servers():
+        if (info.get("sid") and s["id"] == info["sid"] and s["host"] == info["host"]) or \
+                (s["host"] == info["host"] and s["user"] == info.get("user", s["user"]) and
+                 s["port"] == int(info.get("port") or s["port"])):
+            return s
+    # removed from the list meanwhile: still reachable with what the job remembers (the key and the fingerprint stay)
+    return _norm({"id": "", "host": info["host"], "user": info.get("user", ""), "port": info.get("port") or 22})
+
+
+# ------------------------------------------------------------------ what a server has (one SSH round trip)
+def _probe_script() -> str:
+    from . import openems_remote as orr
+    from . import palace_remote as pr
+    p, o, j = pr.REMOTE_ROOT, orr.REMOTE_ROOT, pr.REMOTE_JOBS
+    return (
+        '. /etc/os-release 2>/dev/null; echo "@@OS $PRETTY_NAME"; echo "@@ID $ID"; echo "@@VER $VERSION_ID"\n'
+        'echo "@@KERNEL $(uname -r)"; echo "@@ARCH $(uname -sm)"; echo "@@CORES $(nproc)"\n'
+        'echo "@@MODEL $(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2)"\n'
+        "awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{print \"@@MEM\",t,a}' /proc/meminfo\n"
+        "df -Pk ~ | awk 'NR==2{print \"@@DISK\",$2,$4}'\n"
+        "a=$(head -1 /proc/stat); sleep 0.4; b=$(head -1 /proc/stat)\n"
+        "echo \"$a\" \"$b\" | awk '{t1=0;for(i=2;i<=9;i++)t1+=$i;i1=$5+$6;t2=0;for(i=13;i<=20;i++)t2+=$i;i2=$16+$17;"
+        "d=t2-t1; printf \"@@CPU %.0f\\n\", d>0?100*(1-(i2-i1)/d):0}'\n"
+        'echo "@@UP $(cut -d. -f1 /proc/uptime)"\n'
+        'echo "@@PALACE $(test -x ~/{p}/bin/palace-x86_64.bin && (cat ~/{p}/VERSION 2>/dev/null || echo "?"))"\n'
+        'echo "@@PMPI $(cat ~/{p}/MPI 2>/dev/null)"\n'
+        'echo "@@OPENEMS $(test -x ~/{o}/bin/openEMS && test -x ~/{o}/venv/bin/python && (cat ~/{o}/VERSION 2>/dev/null || echo "?"))"\n'
+        'echo "@@OMPI $( (mpirun.openmpi --version || mpirun --version) 2>/dev/null | head -1)"\n'
+        'echo "@@PBUILD $(cat ~/FeedLab-Palace/build/STATE 2>/dev/null)"\n'
+        'echo "@@OBUILD $(cat ~/FeedLab-Palace/build-openems/STATE 2>/dev/null)"\n'
+        'if [ "$(id -u)" = 0 ]; then echo "@@SUDO root"; elif sudo -n true 2>/dev/null; then echo "@@SUDO yes"; '
+        'else echo "@@SUDO no"; fi\n'
+        'for d in $(ls -1 ~/{j} 2>/dev/null | sort); do x=~/{j}/$d; [ -f $x/run.sh ] || continue; '
+        '[ -f $x/rc ] && continue; [ -f $x/STOP ] && continue; '
+        'if [ -f $x/started ]; then echo "@@RUN $d $(cat $x/started) $(tr -d \'\\n\' < $x/web.json 2>/dev/null)"; '
+        'else echo "@@WAIT $d $(tr -d \'\\n\' < $x/web.json 2>/dev/null)"; fi; done\n'
+    ).replace("{p}", p).replace("{o}", o).replace("{j}", j)
+
+
+def parse_probe(out: str) -> dict:
+    v: dict = {}
+    run, wait = [], []
+    for ln in out.splitlines():
+        m = re.match(r"^@@(\w+) ?(.*)$", ln)
+        if not m:
+            continue
+        k, val = m.group(1), m.group(2).strip()
+        if k == "RUN":
+            w = val.split(" ", 2)
+            run.append({"job": w[0], "started": float(w[1]) if len(w) > 1 and re.fullmatch(r"\d+", w[1]) else 0,
+                        **_web(w[2] if len(w) > 2 else "")})
+        elif k == "WAIT":
+            w = val.split(" ", 1)
+            wait.append({"job": w[0], **_web(w[1] if len(w) > 1 else "")})
+        else:
+            v[k] = val
+
+    def num(k, i=0, f=float):
+        try:
+            return f(v.get(k, "").split()[i])
+        except (ValueError, IndexError):
+            return 0
+    om = re.search(r"(\d+\.\d+(\.\d+)?)", v.get("OMPI", ""))
+    did, ver = v.get("ID", "").lower(), v.get("VER", "")
+    return {"ok": True, "os": v.get("OS", "") or "?", "distro": did, "version": ver, "kernel": v.get("KERNEL", ""),
+            "arch": v.get("ARCH", ""), "cores": num("CORES", f=int), "cpu_model": " ".join(v.get("MODEL", "").split()),
+            "ram_gb": num("MEM") / 2 ** 20, "ram_free_gb": num("MEM", 1) / 2 ** 20,
+            "disk_gb": num("DISK") / 2 ** 20, "free_gb": num("DISK", 1) / 2 ** 20, "cpu_pct": num("CPU", f=int),
+            "uptime_s": num("UP", f=int), "palace": v.get("PALACE", ""), "palace_mpi": v.get("PMPI", ""),
+            "openems": v.get("OPENEMS", ""), "openmpi": om.group(1) if om and "Open MPI" in v.get("OMPI", "") else "",
+            "palace_build": v.get("PBUILD", ""), "openems_build": v.get("OBUILD", ""), "sudo": v.get("SUDO", ""),
+            "supported": ver in SUPPORTED.get(did, ()), "tested": (did, ver) in TESTED,
+            "running": run, "waiting": wait, "time": time.time()}
+
+
+def _web(s: str) -> dict:
+    try:
+        d = json.loads(s) if s.strip() else {}
+    except ValueError:
+        d = {}
+    return {"title": d.get("title", ""), "solver": d.get("solver", "openems"), "est_time_s": d.get("est_time_s")}
+
+
+def probe(cfg: dict, timeout: float = 10, c=None) -> dict:
+    """What the server has and is doing now; {'ok': False, 'error'} when it does not answer."""
+    from . import palace_remote as pr
+    own = c is None
+    try:
+        c = c or pr.connect(cfg, timeout=timeout)
+    except Exception as e:                          # noqa: BLE001
+        return {"ok": False, "error": str(e), "time": time.time()}
+    try:
+        _, out = pr.run(c, _probe_script(), timeout=60)
+    except Exception as e:                          # noqa: BLE001
+        return {"ok": False, "error": str(e), "time": time.time()}
+    finally:
+        if own:
+            c.close()
+    p = parse_probe(out)
+    _CACHE[_key(cfg)] = p
+    return p
+
+
+def _key(cfg: dict) -> tuple:
+    return cfg.get("host"), cfg.get("user"), int(cfg.get("port") or 22)
+
+
+def cached(cfg: dict, max_age: float = 30) -> dict:
+    p = _CACHE.get(_key(cfg))
+    if p and time.time() - p.get("time", 0) < max_age:
+        return p
+    return probe(cfg)
+
+
+def checks(p: dict) -> list[dict]:
+    """«Controlla server»: the rows (ok True/False/None, detail, fix) from a probe."""
+    if not p.get("ok"):
+        return [{"name": "Collegamento SSH", "ok": False, "detail": p.get("error", "?"),
+                 "fix": "Controlla che il server sia acceso e raggiungibile, che SSH sia attivo e che l'indirizzo "
+                        "sia giusto. Se la chiave di FeedLab non è più accettata, collegalo di nuovo con la password."}]
+    rows = [{"name": "Collegamento SSH", "ok": True, "detail": "chiave di FeedLab accettata", "fix": ""}]
+    dname = {"ubuntu": "Ubuntu", "debian": "Debian"}.get(p["distro"], p["distro"] or "?")
+    rows.append({"name": "Sistema", "ok": p["supported"] if p["distro"] in SUPPORTED else False,
+                 "detail": "%s · kernel %s" % (p["os"], p["kernel"]) +
+                           ("" if p["tested"] or not p["supported"] else " (supportato, non ancora provato)"),
+                 "fix": "Sono supportati Ubuntu %s e Debian %s, su processori Intel/AMD a 64 bit."
+                        % (" / ".join(SUPPORTED["ubuntu"]), " / ".join(SUPPORTED["debian"]))
+                        if dname else ""})
+    rows.append({"name": "Processori", "ok": p["cores"] >= 4 if p["cores"] else None,
+                 "detail": "%d core%s" % (p["cores"], " · " + p["cpu_model"] if p["cpu_model"] else ""),
+                 "fix": "Con meno di 4 core le simulazioni diventano lente."})
+    rows.append({"name": "Memoria RAM", "ok": p["ram_gb"] >= 15 if p["ram_gb"] else None,
+                 "detail": "%.0f GB (%.0f liberi)" % (p["ram_gb"], p["ram_free_gb"]),
+                 "fix": "Con meno di 16 GB si usa la maglia «Prova veloce»; per la parabola intera servono 32 GB."})
+    need = 5 if (p["palace"] and p["openems"]) else 25
+    rows.append({"name": "Spazio libero", "ok": p["free_gb"] >= need if p["disk_gb"] else None,
+                 "detail": "%.0f GB liberi su %.0f GB" % (p["free_gb"], p["disk_gb"]),
+                 "fix": "Per compilare Palace e openEMS servono circa 25 GB liberi nella cartella dell'utente; poi "
+                        "1–3 GB per ogni simulazione in corso."})
+    rows.append({"name": "Amministratore", "ok": p["sudo"] in ("root", "yes"),
+                 "detail": {"root": "utente root", "yes": "sudo senza password", "no": "no"}.get(p["sudo"], "?"),
+                 "fix": "Per installare i pacchetti FeedLab usa sudo senza password. Altrimenti scarica lo script "
+                        "di installazione qui sotto e fallo eseguire una volta a chi gestisce il server."})
+    rows.append(_solver_row("Palace", p["palace"], p["palace_build"], "30–60 minuti"))
+    if p["palace"] and p["palace_mpi"] != "openmpi":
+        rows.append({"name": "Calcolo in parallelo", "ok": None, "detail": "no: Palace compilato con MPICH",
+                     "fix": "Ricompila Palace: con OpenMPI usa tutti i core.", "rebuild": "palace"})
+    rows.append({"name": "OpenMPI", "ok": bool(p["openmpi"]) if p["palace"] or p["openmpi"] else None,
+                 "detail": ("versione " + p["openmpi"]) if p["openmpi"] else "non installato",
+                 "fix": "Si installa insieme a Palace."})
+    rows.append(_solver_row("openEMS", p["openems"], p["openems_build"], "10–20 minuti"))
+    return rows
+
+
+def _solver_row(n: str, ver: str, build: str, how_long: str) -> dict:
+    if build == "running":
+        return {"name": n, "ok": None, "detail": "in compilazione sul server", "fix": "", "building": n.lower()}
+    if not ver and build == "error":
+        return {"name": n, "ok": False, "detail": "compilazione non riuscita (vedi il terminale)",
+                "fix": "Premi di nuovo «Installa %s» (riprova da capo)." % n, "install": n.lower()}
+    return {"name": n, "ok": bool(ver), "detail": ("versione " + ver) if ver else "non installato",
+            "fix": "" if ver else "Premi «Installa %s» (%s, una volta sola)." % (n, how_long),
+            **({} if ver else {"install": n.lower()})}
+
+
+# ------------------------------------------------------------------ where the next simulation goes
+def ready_for(p: dict, solver: str) -> bool:
+    return bool(p.get("ok") and (p.get("palace") if solver == "palace" else p.get("openems")))
+
+
+def pick(solver: str, extra_load: dict | None = None, max_age: float = 20) -> dict:
+    """The server for a new simulation: the first one (in the list order) with the solver installed and nothing
+    running or waiting; if all are busy, the one with the shortest queue. extra_load: {server id: jobs already sent
+    in this round}. Raises palace_remote.RemoteError when no server can take it."""
+    from . import palace_remote as pr
+    best, best_n = None, None
+    seen = []
+    for s in all_servers():
+        if not s["enabled"]:
+            continue
+        p = cached(s, max_age)
+        seen.append("%s: %s" % (name(s), p.get("error") or ("pronto" if ready_for(p, solver) else
+                                                             "%s non installato" % solver)))
+        if not ready_for(p, solver):
+            continue
+        n = len(p["running"]) + len(p["waiting"]) + (extra_load or {}).get(s["id"], 0)
+        if n == 0:
+            return s
+        if best_n is None or n < best_n:
+            best, best_n = s, n
+    if best:
+        return best
+    raise pr.RemoteError("nessun server pronto per %s (%s)" % ({"palace": "Palace"}.get(solver, "openEMS"),
+                                                               "; ".join(seen) or "nessun server impostato"))
+
+
+# ------------------------------------------------------------------ install script for what is missing
+def install_script(p: dict, what: list[str] | None = None) -> str:
+    """A shell script that installs, on this server's distribution, what it is missing (Palace with OpenMPI,
+    openEMS): to run once by the server's owner, `sudo sh feedlab-install.sh` or as the user FeedLab logs in with
+    (then it asks sudo for the packages). FeedLab sees the result as if it had installed them itself."""
+    from . import openems_remote as orr
+    from . import palace_remote as pr
+    what = what or [w for w in ("palace", "openems") if not p.get(w)]
+    did, ver = p.get("distro", ""), p.get("version", "")
+    lines = ["#!/bin/sh",
+             "# FeedLab PRO: installs %s on %s %s (generated %s)" % (" + ".join(what) or "nothing",
+                                                                    did or "linux", ver, time.strftime("%Y-%m-%d")),
+             "# Run it as the user FeedLab logs in with (it uses sudo for the packages), or as root.",
+             "set -e"]
+    pk = []
+    if "palace" in what:
+        pk += pr.APT.split()
+    if "openems" in what:
+        pk += orr.APT.split()
+    if did == "debian":                              # minimal Debian: no sudo, no curl by default
+        pk += ["sudo", "curl", "ca-certificates", "git"]
+    pk = list(dict.fromkeys(pk))
+    lines += ['S=""; [ "$(id -u)" = 0 ] || S=sudo',
+              "export DEBIAN_FRONTEND=noninteractive",
+              "$S apt-get update",
+              "$S apt-get install -y --no-install-recommends " + " ".join(pk) if pk else "true"]
+    for w in what:
+        if w == "palace":
+            d, script = pr.BUILD_DIR, pr.build_script()
+        else:
+            d, script = orr.BUILD_DIR, orr.build_script()
+        lines += ['mkdir -p "$HOME/%s"' % d,
+                  "cat > \"$HOME/%s/build.sh\" <<'FEEDLAB_EOF'" % d, script.rstrip("\n"), "FEEDLAB_EOF",
+                  'echo "=== %s ==="' % w,
+                  'sh "$HOME/{d}/build.sh" 2>&1 | tee "$HOME/{d}/build.log"'.format(d=d)]
+    lines += ['echo "FeedLab: fatto. In FeedLab PRO premi «Controlla server»."', ""]
+    return "\n".join(lines)
+
+
+def disk_hint(p: dict) -> str:
+    """When the home is small but the disk is bigger: say how to give FeedLab the space (no change made)."""
+    if p.get("ok") and p.get("disk_gb", 0) and p["free_gb"] < 25:
+        return ("Nella cartella dell'utente ci sono solo %.0f GB liberi. Se il disco del server ha spazio non usato, "
+                "chi lo gestisce può montarlo e collegarci le cartelle ~/FeedLab-Palace e ~/.local/share."
+                % p["free_gb"])
+    return ""
+
+
+def quote(s: str) -> str:
+    return shlex.quote(s)

@@ -417,10 +417,13 @@ def start(job_dirs: list[Path]) -> str:
     if where() == "remote":
         # every job goes to the queue over there now: the PC may be switched off, the server goes on with all of
         # them; here only followers that bring the results back (Ivan 9/12/2026)
-        from . import palace_remote
+        from . import palace_remote, servers
+        sent: dict = {}                            # first free server; the next job of the round goes to another
         for jd in job_dirs:
             if not (Path(jd) / "palace_remote.json").exists():
-                palace_remote.submit_palace(jd)
+                cfg = servers.pick("palace", extra_load=sent)
+                palace_remote.submit_palace(jd, cfg=cfg)
+                sent[cfg.get("id", "")] = sent.get(cfg.get("id", ""), 0) + 1
         return oel.start_batch(job_dirs, py, oel.OpenEMSInstall(), wait_others=False)
     return oel.start_batch(job_dirs, py, oel.OpenEMSInstall())
 
