@@ -159,7 +159,7 @@ def _probe_script() -> str:
         'else echo "@@SUDO no"; fi\n'
         'for d in $(ls -1 ~/{j} 2>/dev/null | sort); do x=~/{j}/$d; [ -f $x/run.sh ] || continue; '
         '[ -f $x/rc ] && continue; [ -f $x/STOP ] && continue; '
-        'if [ -f $x/started ]; then echo "@@RUN $d $(cat $x/started) $(tr -d \'\\n\' < $x/web.json 2>/dev/null)"; '
+        'if [ -f $x/started ]; then g=$(cat $x/pid 2>/dev/null); u=$( [ -n "$g" ] && ps -o rss=,pcpu= -g "$g" 2>/dev/null | awk \'{r+=$1;c+=$2}END{printf "%d %d", r, c}\'); echo "@@RUN $d $(cat $x/started) ${u:-0 0} $(tr -d \'\\n\' < $x/web.json 2>/dev/null)"; '
         'else echo "@@WAIT $d $(tr -d \'\\n\' < $x/web.json 2>/dev/null)"; fi; done\n'
     ).replace("{p}", p).replace("{o}", o).replace("{j}", j)
 
@@ -173,9 +173,10 @@ def parse_probe(out: str) -> dict:
             continue
         k, val = m.group(1), m.group(2).strip()
         if k == "RUN":
-            w = val.split(" ", 2)
-            run.append({"job": w[0], "started": float(w[1]) if len(w) > 1 and re.fullmatch(r"\d+", w[1]) else 0,
-                        **_web(w[2] if len(w) > 2 else "")})
+            w = val.split(" ", 4)
+            nums = [int(x) if re.fullmatch(r"\d+", x) else 0 for x in (w + ["", "", ""])[1:4]]
+            run.append({"job": w[0], "started": float(nums[0]), "rss_gb": nums[1] / 2 ** 20,
+                        "cores_used": nums[2] / 100.0, **_web(w[4] if len(w) > 4 else "")})
         elif k == "WAIT":
             w = val.split(" ", 1)
             wait.append({"job": w[0], **_web(w[1] if len(w) > 1 else "")})

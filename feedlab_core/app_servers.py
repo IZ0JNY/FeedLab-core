@@ -43,6 +43,53 @@ def _state_line(p: dict) -> str:
     return line
 
 
+SOLVER_COLOR = {"openems": "#1f77b4", "palace": "#ff7f0e"}     # the same colours as in ④ Risultati
+SOLVER_NAME = {"openems": "openEMS", "palace": "Palace"}
+
+
+@_st.cache_resource(show_spinner=False)
+def _logo(solver: str) -> str:
+    if solver == "palace":
+        from .palace_logo import data_uri
+    else:
+        from .openems_logo import data_uri
+    return data_uri()
+
+
+def _pill(solver: str, text: str, big: bool = False) -> str:
+    """A badge in the solver's colour with its logo (Ivan 9/12/2026: «capire a colpo d'occhio se gira Palace o
+    openEMS»)."""
+    col = SOLVER_COLOR.get(solver, "#888")
+    h = 30 if big else 18
+    return (f"<span style='display:inline-flex;align-items:center;gap:8px;border:2px solid {col};"
+            f"background:{col}1f;border-radius:999px;padding:{4 if big else 1}px {12 if big else 8}px;"
+            f"margin:2px 6px 2px 0;font-size:{'1rem' if big else '.85rem'}'>"
+            f"<img src='{_logo(solver)}' style='height:{h}px;max-width:{int(h * 3.2)}px;object-fit:contain'>"
+            f"<b style='color:{col}'>{SOLVER_NAME.get(solver, solver)}</b><span>{text}</span></span>")
+
+
+def _state_html(p: dict) -> str:
+    """What the server does now: the running simulation as a big badge, the queue as small ones."""
+    if p["running"]:
+        r = p["running"][0]
+        sol = r["solver"] if r["solver"] in SOLVER_COLOR else "openems"
+        took = _fmt_dur(time.time() - r["started"]) if r["started"] else "?"
+        use = (" · " + i18n.tr("{c:.0f} core · {r:.1f} GB RAM").format(c=max(1, round(r["cores_used"])), r=r["rss_gb"])
+               if r.get("rss_gb") else "")
+        out = ("<div style='margin:4px 0'>🔵 <b>" + i18n.tr("In calcolo") + "</b> " +
+               _pill(sol, "%s · %s%s" % (r["title"] or r["job"], i18n.tr("da {t}").format(t=took), use), big=True)
+               + "</div>")
+    else:
+        out = ("<div style='margin:4px 0'><span style='display:inline-block;border:2px solid #2e9d4f;background:#2e9d4f1f;"
+               "border-radius:999px;padding:4px 14px;color:#2e9d4f;font-weight:700'>🟢 " + i18n.tr("Libero") +
+               "</span></div>")
+    if p["waiting"]:
+        out += ("<div style='margin:2px 0 4px 0;font-size:.85rem'>" + i18n.tr("In coda ({n}):").format(n=len(p["waiting"]))
+                + " " + "".join(_pill(w["solver"] if w["solver"] in SOLVER_COLOR else "openems",
+                                      w["title"] or w["job"]) for w in p["waiting"]) + "</div>")
+    return out
+
+
 def _bar(label: str, frac: float, text: str) -> None:
     frac = max(0.0, min(1.0, frac))
     col = "#2e9d4f" if frac < 0.7 else ("#e0a800" if frac < 0.9 else "#d64545")
@@ -75,10 +122,11 @@ def _resources(p: dict) -> None:
         return
     c = _st.columns(3)
     with c[0]:
-        _bar("CPU", p["cpu_pct"] / 100, "%d%% · %d core" % (p["cpu_pct"], p["cores"]))
+        busy = p["cpu_pct"] * p["cores"] / 100.0
+        _bar("Core", p["cpu_pct"] / 100, i18n.tr("{b:.1f} / {n} in uso ({p}%)").format(b=busy, n=p["cores"], p=p["cpu_pct"]))
     with c[1]:
         used = p["ram_gb"] - p["ram_free_gb"]
-        _bar("RAM", used / p["ram_gb"] if p["ram_gb"] else 0, "%.0f / %.0f GB" % (used, p["ram_gb"]))
+        _bar("RAM", used / p["ram_gb"] if p["ram_gb"] else 0, i18n.tr("{u:.1f} / {t:.0f} GB in uso").format(u=used, t=p["ram_gb"]))
     with c[2]:
         used = p["disk_gb"] - p["free_gb"]
         _bar("Disco", used / p["disk_gb"] if p["disk_gb"] else 0,
@@ -134,8 +182,10 @@ def _card(S, s: dict, i: int, n: int) -> None:
         _st.markdown(f"**{title}** · `{s['user']}@{s['host']}" + (f":{s['port']}" if s["port"] != 22 else "") +
                      f"` · {i18n.tr(KINDS.get(s['kind'], ''))}" + (" · ⏸️ " + i18n.tr("disattivato") if not s["enabled"]
                                                                   else ""))
-        _st.markdown(_state_line(p) if p.get("ok") else
-                     "🔴 " + i18n.tr("non risponde") + ": " + i18n.tr(p.get("error", "")))
+        if p.get("ok"):
+            _st.markdown(_state_html(p), unsafe_allow_html=True)
+        else:
+            _st.markdown("🔴 " + i18n.tr("non risponde") + ": " + i18n.tr(p.get("error", "")))
         _versions(p)
         _resources(p)
     with _st.container(border=True):

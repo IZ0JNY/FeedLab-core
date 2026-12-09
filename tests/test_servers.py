@@ -61,7 +61,7 @@ PROBE_OUT = """@@OS Debian GNU/Linux 13 (trixie)
 @@PBUILD ok
 @@OBUILD running
 @@SUDO yes
-@@RUN 20261209-200000_palace_x 1765300000 {"title": "Dual-Flare 24 GHz", "solver": "palace", "est_time_s": 900}
+@@RUN 20261209-200000_palace_x 1765300000 12582912 790 {"title": "Dual-Flare 24 GHz", "solver": "palace", "est_time_s": 900}
 @@WAIT 20261209-200100_openems_y {"title": "Conico 47 GHz", "solver": "openems"}
 """
 
@@ -71,7 +71,8 @@ def test_probe_parsed_and_checks():
     p = servers.parse_probe(PROBE_OUT)
     assert p["distro"] == "debian" and p["version"] == "13" and p["supported"] and p["tested"]
     assert p["cores"] == 16 and 60 < p["ram_gb"] < 63 and p["cpu_pct"] == 37 and p["openmpi"] == "5.0.7"
-    assert p["running"][0]["title"] == "Dual-Flare 24 GHz" and p["waiting"][0]["solver"] == "openems"
+    assert p["running"][0]["title"] == "Dual-Flare 24 GHz" and p["running"][0]["rss_gb"] == 12.0
+    assert p["running"][0]["cores_used"] == 7.9 and p["waiting"][0]["solver"] == "openems"
     rows = {r["name"]: r for r in servers.checks(p)}
     assert rows["Sistema"]["ok"] and rows["Palace"]["ok"] and rows["openEMS"]["ok"] is None
     assert rows["Spazio libero"]["ok"] is False                     # 12 GB free, openEMS still to build
