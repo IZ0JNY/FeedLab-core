@@ -151,7 +151,7 @@ def mesh_from_geometry(geo, out: str | Path, f0_ghz: float | None = None, div_ai
     block = occ.addCylinder(0, 0, z0 - w, 0, 0, L + w + ovl, R_IN + w)    # guide wall, back plate, inside
     guide = occ.addCylinder(0, 0, z0, 0, 0, L + ovl, R_IN)               # the air inside the port guide
     if ellipticity > 0:
-        occ.dilate([(3, guide)], 0, 0, 0, 1.0 - ellipticity, 1.0, 1.0)
+        occ.dilate([(3, guide)], 0, 0, 0, 1.0 - ellipticity, 1.0 + ellipticity, 1.0)
     occ.synchronize()
     solid = occ.fuse([(3, block)], metal)[0]
     air, _ = occ.cut([(3, sph)], solid)

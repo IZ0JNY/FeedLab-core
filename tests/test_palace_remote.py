@@ -80,7 +80,7 @@ def test_build_progress_parsed():
 def test_build_script_filled():
     from feedlab_core import palace_remote as pr
     s = pr.BUILD_SCRIPT.replace("@@TAG@@", pr.PALACE_TAG)
-    assert "awslabs/palace.git" in s and "mpicc.mpich" in s and "palace-x86_64.bin" in s
+    assert "awslabs/palace.git" in s and "mpicc.openmpi" in s and "palace-x86_64.bin" in s and "patchelf" in s
 
 
 def test_background_job_reads_the_programs_settings(tmp_path, monkeypatch):

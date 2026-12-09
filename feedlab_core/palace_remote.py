@@ -233,6 +233,7 @@ def checks(password: str | None = None) -> list[dict]:
                         "(sudo apt install openssh-server) e che l'indirizzo sia giusto."}]
     try:
         p = _probe(c)
+        p["mpi"] = run(c, "cat %s/MPI 2>/dev/null" % REMOTE_ROOT, timeout=20)[1].strip()
     finally:
         c.close()
     out.append({"name": "Collegamento SSH", "ok": True, "detail": "%s@%s" % (cfg["user"], cfg["host"]), "fix": ""})
@@ -259,6 +260,14 @@ def checks(password: str | None = None) -> list[dict]:
     else:
         out.append({"name": "Palace", "ok": bool(p["palace"]), "detail": ("versione " + p["palace"]) if p["palace"]
                     else "non installato", "fix": "Premi «Installa Palace su quella macchina»."})
+    if p["palace"] and b["state"] == "running":
+        out.append({"name": "Nuova compilazione", "ok": None, "detail": "in corso sulla macchina: " + b["progress"],
+                    "fix": "", "building": True})
+    elif p["palace"] and p.get("mpi") != "openmpi":
+        out.append({"name": "Calcolo in parallelo", "ok": None,
+                    "detail": "no: un processo solo (MPICH di Ubuntu 24.04 non va in parallelo)",
+                    "fix": "Premi «Ricompila Palace con OpenMPI»: usa tutti i core, 30–60 minuti una volta sola.",
+                    "rebuild": True})
     return out
 
 
@@ -349,8 +358,13 @@ def install(tar_path: str | Path | None = None, log=print, progress=None) -> dic
 # without password for the compilers; otherwise the owner of the machine installs them once (the message says how).
 PALACE_TAG = "v0.20.0"
 BUILD_DIR = "FeedLab-Palace/build"
-APT = ("build-essential gfortran cmake git pkg-config libmpich-dev mpich libopenblas-dev liblapack-dev python3 "
-       "curl ca-certificates")
+# OpenMPI, not MPICH: Ubuntu 24.04's libmpich talks PMIx while its mpiexec.hydra gives PMI-1, so every process ran
+# alone («Running with 1 MPI process» ×4, four whole copies of the run until the memory was full: Ivan's Contabo,
+# 9/12/2026). patchelf: the binaries are built in palace.new and then moved, their RUNPATH is set to $ORIGIN.
+APT = ("build-essential gfortran cmake git pkg-config libopenmpi-dev openmpi-bin libopenblas-dev liblapack-dev "
+       "python3 curl ca-certificates patchelf")
+MPI_ENV = ("OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,vader "
+           "OMPI_MCA_btl_vader_single_copy_mechanism=none UCX_TLS=self,sm")
 BUILD_PROBE = ('echo "$(cat ~/{b}/STATE 2>/dev/null)"; '
                'echo "$(grep -o \'\\[ *[0-9]*%\\]\' ~/{b}/build.log 2>/dev/null | tail -1)"; '
                'echo "$(grep -c \'Built target\\|Completed\' ~/{b}/build.log 2>/dev/null)"; '
@@ -362,13 +376,15 @@ fail() { echo "ERRORE: $*"; echo error > "$B/STATE"; exit 1; }
 # MPI on one machine: shared memory only (MPICH's UCX network layer failed to start on some virtual servers,
 # «ucx_init init_worker Input/output error», which broke PETSc's configure test)
 export UCX_TLS=self,sm
+# OpenMPI on one machine, also as root (PETSc's configure runs MPI programs)
+export @@MPIENV@@
 echo running > "$B/STATE"
 SUDO=""
 if [ "$(id -u)" != 0 ]; then
   if sudo -n true 2>/dev/null; then SUDO="sudo -n"; fi
 fi
 need=""
-for t in cmake git gfortran mpicc.mpich g++ make pkg-config; do command -v $t >/dev/null || need="$need $t"; done
+for t in cmake git gfortran mpicc.openmpi mpirun.openmpi g++ make pkg-config patchelf; do command -v $t >/dev/null || need="$need $t"; done
 [ -f /usr/include/x86_64-linux-gnu/openblas-pthread/cblas.h ] || [ -f /usr/include/x86_64-linux-gnu/cblas.h ] || need="$need openblas"
 if [ -n "$need" ]; then
   if [ "$(id -u)" = 0 ] || [ -n "$SUDO" ]; then
@@ -384,11 +400,14 @@ cd "$B" || fail "cartella"
 rm -rf src b
 git clone -q --depth 1 --branch @@TAG@@ https://github.com/awslabs/palace.git src || fail "scaricamento di Palace da GitHub"
 N=$(nproc)
-cmake -S src -B b -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P.new"   -DMPI_C_COMPILER=mpicc.mpich -DMPI_CXX_COMPILER=mpicxx.mpich -DMPI_Fortran_COMPILER=mpif90.mpich || fail "cmake"
+cmake -S src -B b -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P.new"   -DMPI_C_COMPILER=mpicc.openmpi -DMPI_CXX_COMPILER=mpicxx.openmpi -DMPI_Fortran_COMPILER=mpif90.openmpi || fail "cmake"
 cmake --build b -j "$N" || fail "compilazione"
 [ -x "$P.new/bin/palace-x86_64.bin" ] || fail "palace-x86_64.bin non trovato dopo la compilazione"
-ln -sf "$(command -v mpiexec.mpich || command -v mpiexec)" "$P.new/bin/mpiexec"
-H="$(dirname "$(readlink -f "$P.new/bin/mpiexec")")/hydra_pmi_proxy"; [ -x "$H" ] && ln -sf "$H" "$P.new/bin/hydra_pmi_proxy"
+ln -sf "$(command -v mpirun.openmpi)" "$P.new/bin/mpiexec"
+for f in "$P.new"/bin/* "$P.new"/lib*/*.so*; do
+  [ -f "$f" ] && [ ! -L "$f" ] && patchelf --set-rpath '$ORIGIN/../lib:$ORIGIN/../lib64:$ORIGIN' "$f" 2>/dev/null
+done
+echo openmpi > "$P.new/MPI"
 echo "@@TAG@@" | sed 's/^v//' > "$P.new/VERSION"
 rm -rf "$P" && mv "$P.new" "$P" || fail "installazione"
 rm -rf src b
@@ -425,7 +444,7 @@ def start_build(c=None, log=print) -> dict:
                 return {"ok": False, "building": True, "message": "Palace è già in compilazione sulla macchina"}
         run(c, "mkdir -p %s" % shlex.quote(b), timeout=30)
         script = (BUILD_SCRIPT.replace("@@BUILD@@", BUILD_DIR).replace("@@ROOT@@", REMOTE_ROOT)
-                  .replace("@@APT@@", APT).replace("@@TAG@@", PALACE_TAG))
+                  .replace("@@APT@@", APT).replace("@@TAG@@", PALACE_TAG).replace("@@MPIENV@@", MPI_ENV))
         sf = c.open_sftp()
         try:
             with sf.open(posixpath.join(b, "build.sh"), "w") as fh:
@@ -645,9 +664,20 @@ def palace_run_sh(root: str, n: int, t: int) -> str:
     # mpiexec through its real path: MPICH's mpiexec.hydra looks for hydra_pmi_proxy next to the name it was started
     # with, and bin/mpiexec is a link to the system one («execvp error on file …/bin/hydra_pmi_proxy», then it hangs:
     # Ivan's first run on the Contabo, 9/12/2026)
-    return ("export OMP_NUM_THREADS={t} UCX_TLS=self,sm\nM=$(readlink -f {r}/bin/mpiexec)\n"
+    # LD_LIBRARY_PATH: installs built before 0.7.5 have a RUNPATH pointing to palace.new (libceed.so not found)
+    return ("export OMP_NUM_THREADS={t} {e}\nexport LD_LIBRARY_PATH={r}/lib:{r}/lib64:$LD_LIBRARY_PATH\n"
+            "M=$(readlink -f {r}/bin/mpiexec)\n"
             "\"$M\" -n {n} {r}/bin/palace-x86_64.bin palace.json "
-            "> palace.log 2>&1\nrc=$?\necho $rc > palace.rc\nexit $rc").format(t=t, n=n, r=shlex.quote(root))
+            "> palace.log 2>&1\nrc=$?\necho $rc > palace.rc\nexit $rc").format(t=t, n=n, r=shlex.quote(root),
+                                                                              e=MPI_ENV)
+
+
+def layout(cores: int, mpi: str, np_: int = 0, threads: int = 0) -> tuple[int, int]:
+    """(MPI processes, threads each). Palace built with OpenMPI: processes on half the cores (memory). Built with
+    Ubuntu's MPICH (before 0.7.5): it cannot run in parallel, so one process with all the cores as threads."""
+    if mpi.strip() == "openmpi":
+        return (np_ or max(1, min(16, cores // 2 if cores >= 8 else cores))), (threads or 1)
+    return 1, (threads or max(1, cores))
 
 
 def submit_palace(jd: str | Path, np_: int = 0, threads: int = 0, c=None) -> str:
@@ -659,12 +689,13 @@ def submit_palace(jd: str | Path, np_: int = 0, threads: int = 0, c=None) -> str
     try:
         _, home = run(c, "echo $HOME", timeout=20)
         root = posixpath.join(home.strip(), REMOTE_ROOT)
-        rc, out = run(c, "nproc && test -x %s/bin/palace-x86_64.bin" % shlex.quote(root), timeout=30)
+        rc, out = run(c, "test -x {r}/bin/palace-x86_64.bin && nproc && (cat {r}/MPI 2>/dev/null || echo mpich)"
+                      .format(r=shlex.quote(root)), timeout=30)
         if rc != 0:
             raise RemoteError("Palace non è installato su %s" % cfg["host"])
-        cores = int(out.split()[0])
-        n = np_ or max(1, min(16, cores // 2 if cores >= 8 else cores))
-        t = threads or 1
+        w = out.split()
+        cores = int(w[0])
+        n, t = layout(cores, w[1] if len(w) > 1 else "", np_, threads)
         return submit_job(jd, list(INPUTS), palace_run_sh(root, n, t), {"np": n, "threads": t, "cores": cores}, c=c)
     finally:
         if own:

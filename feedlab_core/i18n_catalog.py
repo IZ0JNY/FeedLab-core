@@ -3025,4 +3025,16 @@ ENTRIES = [
      'Mesh: {n} tetrahedra, about {u:.1f} million unknowns, estimated memory {r} GB'),
     ("Palace: ricollegato all'analisi in corso sul server ({n})",
      'Palace: reconnected to the analysis running on the server ({n})'),
+    ("Palace su questa macchina calcola con un processo solo: l'MPICH di Ubuntu 24.04 non va in parallelo. "
+     "Ricompilato con OpenMPI usa tutti i core.",
+     "Palace on this machine computes with a single process: Ubuntu 24.04's MPICH does not run in parallel. "
+     "Rebuilt with OpenMPI it uses all the cores."),
+    ('🔧 Ricompila Palace con OpenMPI (30–60 minuti, una volta sola)',
+     '🔧 Rebuild Palace with OpenMPI (30–60 minutes, once)'),
+    ('Nuova compilazione', 'New build'),
+    ('Calcolo in parallelo', 'Parallel computing'),
+    ('no: un processo solo (MPICH di Ubuntu 24.04 non va in parallelo)',
+     'no: a single process (Ubuntu 24.04 MPICH does not run in parallel)'),
+    ('Premi «Ricompila Palace con OpenMPI»: usa tutti i core, 30–60 minuti una volta sola.',
+     'Press «Rebuild Palace with OpenMPI»: it uses all the cores, 30–60 minutes once.'),
 ]

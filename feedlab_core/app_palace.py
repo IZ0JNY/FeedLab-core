@@ -275,6 +275,16 @@ def _install_remote(S) -> bool:
         if conn_ok:
             _terminal(building, any(r["name"] == "Palace" and r["ok"] is False and "compilazione" in r["detail"]
                                     for r in rows))
+        if conn_ok and not building and any(r.get("rebuild") for r in rows):
+            st.warning(i18n.tr("Palace su questa macchina calcola con un processo solo: l'MPICH di Ubuntu 24.04 non va "
+                               "in parallelo. Ricompilato con OpenMPI usa tutti i core."))
+            if st.button(i18n.tr("🔧 Ricompila Palace con OpenMPI (30–60 minuti, una volta sola)"), key="pal_r_rebuild"):
+                try:
+                    r = palace_remote.start_build()
+                    _clear()
+                    st.info("⏳ " + i18n.tr(r["message"]))
+                except Exception as e:             # noqa: BLE001
+                    st.error(i18n.tr("Installazione non riuscita: {e}").format(e=i18n.tr(str(e))))
         if building:
             st.info("⏳ " + i18n.tr("Palace è in compilazione sulla macchina (circa 30–60 minuti, una volta sola). Va "
                                    "avanti anche se chiudi mm-FeedLab: premi «Ricontrolla» per vedere a che punto è."))
