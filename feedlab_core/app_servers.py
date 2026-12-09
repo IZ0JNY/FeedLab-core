@@ -309,7 +309,7 @@ def _add_form(S) -> None:
                                         help="Solo se la chiave è protetta da una frase (passphrase)")
                 kfile = st.file_uploader(i18n.tr("File della chiave privata (OpenSSH, es. id_ed25519 o id_rsa)"),
                                          key="srv_new_key")
-            label = st.text_input("Nota (facoltativa)", placeholder="es. casa, ufficio", max_chars=30)
+            label = st.text_input("Nota (facoltativa)", placeholder=i18n.tr("es. casa, ufficio"), max_chars=30)
             go = st.form_submit_button(i18n.tr("🔗 Collega"), type="primary")
         if go:
             try:

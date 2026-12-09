@@ -58,8 +58,12 @@ def dish_efficiency(p: Pattern, fD: float, block_diam_ratio: float = 0.0) -> Eff
     t, A, B = _normalise(p)
     psi0 = half_angle_from_fD(fD) * DEG
     th_b = 2 * math.atan(block_diam_ratio / (4 * fD)) if block_diam_ratio > 0 else 0.0
-    m = t <= psi0 + 1e-12
-    tt, AA, BB = t[m], A[m], B[m]
+    # the rim falls between two samples of the pattern: end the integrals exactly at psi0 (interpolated last
+    # sample), otherwise the efficiency jumps by a sample's worth as f/D changes (saw-tooth curve, Ivan 9/12)
+    m = t < psi0 - 1e-12
+    tt = np.append(t[m], psi0)
+    AA = np.append(A[m], np.interp(psi0, t, A.real) + 1j * np.interp(psi0, t, A.imag))
+    BB = np.append(B[m], np.interp(psi0, t, B.real) + 1j * np.interp(psi0, t, B.imag))
     co = AA + BB                                  # pi*(A+B) = phi-integral of co-pol
     w = np.tan(tt / 2)
     num_full = math.pi * _trap(co * w, tt)
