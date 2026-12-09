@@ -1291,3 +1291,56 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def queue_times(jobs: list[dict], now: float | None = None) -> None:
+    """Adds "start_in_s" / "end_in_s" (seconds from now, "times_rough" when guessed) to the jobs still waiting:
+    after the ones ahead of them on the same server (its queue runs one at a time; waiting_before counts the
+    running one too) or on this PC (the queue of variants). A job ahead sent by another PC is not known here:
+    it counts as long as the median of the known ones, and the time is marked rough (Ivan 9/12/2026: «quando
+    metti due processi in coda vedi il tempo stimato?»)."""
+    now = time.time() if now is None else now
+
+    def left(j):
+        if j.get("eta_s"):
+            return float(j["eta_s"])
+        if j.get("est_s"):
+            return max(60.0, float(j["est_s"]) - float(j.get("elapsed_s") or 0))
+        return None
+
+    groups: dict[str, list[dict]] = {}
+    for j in jobs:
+        if j.get("state") not in ("running", "queued"):
+            continue
+        key = ("srv:" + (j.get("server") or "?")) if j.get("where") == "remote" else "pc"
+        groups.setdefault(key, []).append(j)
+    for key, g in groups.items():
+        run_ = [j for j in g if j["state"] == "running" and j.get("stage") != "server_queue"]
+        if key == "pc":
+            wait = sorted((j for j in g if j["state"] == "queued"), key=lambda j: (j.get("created") or 0, j["name"]))
+        else:
+            wait = sorted((j for j in g if j.get("stage") == "server_queue"),
+                          key=lambda j: (int(j.get("waiting_before") or 0), j["name"]))
+        ests = sorted(float(j["est_s"]) for j in g if j.get("est_s"))
+        typical = ests[len(ests) // 2] if ests else None
+        t, rough = 0.0, False
+        for j in run_:
+            r = left(j)
+            if r is None:
+                rough = True
+                r = typical or 0.0
+            t = max(t, r) if key == "pc" else t + r
+        for i, j in enumerate(wait):
+            if key != "pc":
+                unknown = int(j.get("waiting_before") or 0) - len(run_) - i
+                if unknown > 0:
+                    if typical is None:
+                        break
+                    t, rough = t + unknown * typical, True
+            elif (j.get("start_at") or 0) > now:
+                t = max(t, float(j["start_at"]) - now)
+            if not j.get("est_s"):
+                break
+            j["start_in_s"], j["times_rough"] = t, rough or bool(j.get("eta_rough"))
+            t += float(j["est_s"])
+            j["end_in_s"] = t

@@ -164,3 +164,25 @@ def test_home_network_or_internet():
     assert servers.address({"host": "100.101.102.103"})[1] == "lan"           # VPN (Tailscale) addresses
     assert servers.address({"host": "203.0.113.10"})[1] == "internet" or True  # documentation range: private in 3.13
     assert servers.address({"host": "8.8.8.8"}) == ("8.8.8.8", "internet")
+
+
+def test_queue_times_after_the_jobs_ahead():
+    from feedlab_core.openems_local import queue_times
+    now = 1000.0
+
+    def J(**k):
+        return dict(dict(name=k.pop("name"), state="running", where="remote", server="Server 1", stage="fdtd"), **k)
+    jobs = [J(name="a", eta_s=600, est_s=900, elapsed_s=300),
+            J(name="b", stage="server_queue", waiting_before=1, est_s=1200),
+            J(name="c", stage="server_queue", waiting_before=3, est_s=300),     # one ahead sent by another PC
+            J(name="d", server="Server 2", stage="server_queue", waiting_before=0, est_s=500),
+            dict(name="e", state="running", where="pc", stage="fdtd", eta_s=100),
+            dict(name="f", state="queued", where="pc", created=2, est_s=400),
+            dict(name="g", state="queued", where="pc", created=3, est_s=50, start_at=now + 5000)]
+    queue_times(jobs, now)
+    t = {j["name"]: (j.get("start_in_s"), j.get("end_in_s"), j.get("times_rough")) for j in jobs}
+    assert t["b"] == (600, 1800, False)
+    assert t["c"] == (2700, 3000, True)
+    assert t["d"] == (0, 500, False)
+    assert t["f"] == (100, 500, False) and t["g"] == (5000, 5050, False)
+    assert t["a"][0] is None

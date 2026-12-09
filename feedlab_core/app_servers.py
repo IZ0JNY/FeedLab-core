@@ -66,12 +66,30 @@ def _pill(solver: str, text: str, big: bool = False) -> str:
             f"<b style='color:{col}'>{SOLVER_NAME.get(solver, solver)}</b> {text}</span>")
 
 
-def _state_html(p: dict) -> str:
+def _state_html(p: dict, only: str = "") -> str:
     """What the server does now: «In calcolo» and «In coda» on two rows of the same size, labels in one column and
-    the simulations aligned after them (Ivan 9/12/2026)."""
+    the simulations aligned after them (Ivan 9/12/2026). With only="palace" (the Palace page) the other solver's
+    jobs are not listed: one grey line says the server is busy with them (Ivan: «perché vedi openEMS se il tab è
+    dove gira Palace?»)."""
+    other = SOLVER_NAME.get("openems" if only == "palace" else "palace", "")
     def row(label, body):
         return (f"<div style='display:grid;grid-template-columns:8.5rem 1fr;align-items:center;margin:1px 0'>"
                 f"<span>{label}</span><span>{body}</span></div>")
+    if only:
+        mine = [w for w in p["waiting"] if (w["solver"] if w["solver"] in SOLVER_COLOR else "openems") == only]
+        busy = len(p["waiting"]) - len(mine) + sum(1 for r in p["running"]
+                                                   if (r["solver"] if r["solver"] in SOLVER_COLOR else "openems") != only)
+        p = dict(p, waiting=mine, running=[r for r in p["running"]
+                                           if (r["solver"] if r["solver"] in SOLVER_COLOR else "openems") == only])
+        if busy and not p["running"]:
+            out = row("🔵 " + i18n.tr("Occupato"), "<span style='color:#888;font-size:.9em'>" + (i18n.tr(
+                "da una simulazione {o}: {s} parte dopo") if busy == 1 else i18n.tr(
+                "da {n} simulazioni {o}: {s} parte dopo")).format(n=busy, o=other, s=SOLVER_NAME.get(only, only))
+                      + "</span>")
+            if p["waiting"]:
+                out += row("⏳ " + i18n.tr("In coda ({n})").format(n=len(p["waiting"])),
+                           "".join(_pill(only, "· " + (w["title"] or w["job"])) for w in p["waiting"]))
+            return "<div style='margin:4px 0 6px 0'>" + out + "</div>"
     if p["running"]:
         r = p["running"][0]
         sol = r["solver"] if r["solver"] in SOLVER_COLOR else "openems"
@@ -312,6 +330,9 @@ def render(S) -> None:
     for i, s in enumerate(lst):
         _card(S, s, i, len(lst))
     _add_form(S)
+    if lst:                                        # the status page on the server: here, not in Full-wave (Ivan 9/12)
+        from . import app_openems_remote
+        app_openems_remote.render_web(S)
 
 
 @_st.cache_data(show_spinner=False, ttl=30)
@@ -321,52 +342,19 @@ def _probe_cached(key: tuple) -> dict:
 
 
 def summary(S, solver: str) -> bool:
-    """In the full-wave page (① Installazione): which servers can run this solver, in one line each; the servers
-    are set up in the «🗄️ Server» tab. True when at least one can."""
-    lst = [s for s in servers.all_servers() if s["enabled"]]
-    if not lst:
-        st.info(i18n.tr("Nessun server ancora: aggiungine uno qui sotto o nella scheda «🗄️ Server»."))
-        _add_form(S)
-        return False
-    ok = False
-    nm = "Palace" if solver == "palace" else "openEMS"
-    for s in lst:
-        p = _probe_cached((s["id"], s["host"], s["user"], s["port"]))
-        if not p.get("ok"):
-            st.markdown("🔴 **%s** — %s" % (servers.name(s), i18n.tr("non risponde")))
-            continue
-        ver = p.get(solver)
-        ok = ok or bool(ver)
-        st.markdown("%s **%s** — %s %s" % ("✅" if ver else "⚪", servers.name(s), nm,
-                                           ver if ver else i18n.tr("non installato")) + _state_html(p),
-                    unsafe_allow_html=True)
-    c = st.columns([1, 4])
-    if c[0].button("🔄 Ricontrolla", key="srv_sum_re_" + solver):
-        _probe_cached.clear()
-        _st.rerun()
-    c[1].caption(i18n.tr("Server, installazioni e terminali: scheda «🗄️ Server». Le nuove simulazioni vanno al primo "
-                         "server libero."))
+    """In the full-wave page (① Installazione): one line, no server details (Ivan 9/12/2026: «in full wave non
+    voglio vedere info server», «più semplice»); servers, queues, terminals and the web page are in the «🗄️ Server»
+    tab. True when at least one enabled server can run this solver."""
+    nm = SOLVER_NAME.get(solver, solver)
+    ok = any(servers.ready_for(_probe_cached((s["id"], s["host"], s["user"], s["port"])), solver)
+             for s in servers.all_servers() if s["enabled"])
+    if ok:
+        st.success(i18n.tr("✅ {s} pronto sui server: ogni simulazione va al primo server libero.").format(s=nm))
+    else:
+        st.warning(i18n.tr("Nessun server pronto per {s}: aggiungilo o installalo nella scheda «🗄️ Server».").format(s=nm))
     return ok
 
 
 def target_line(solver: str) -> None:
-    """Above the launch buttons: which server the next simulation goes to (the first free one with the solver)."""
-    best, best_n = None, None
-    for s in servers.all_servers():
-        if not s["enabled"]:
-            continue
-        p = _probe_cached((s["id"], s["host"], s["user"], s["port"]))
-        if not servers.ready_for(p, solver):
-            continue
-        n = len(p["running"]) + len(p["waiting"])
-        if best_n is None or n < best_n:
-            best, best_n = s, n
-        if n == 0:
-            break
-    if best is None:
-        st.caption("🗄️ " + i18n.tr("Nessun server pronto per {s}: vedi la scheda «🗄️ Server».").format(
-            s=SOLVER_NAME.get(solver, solver)))
-        return
-    how = i18n.tr("libero, parte subito") if best_n == 0 else i18n.tr("{n} prima in coda").format(n=best_n)
-    st.markdown("🗄️ " + i18n.tr("Andrà su **{s}** ({h}). Puoi chiudere FeedLab e spegnere il PC: i risultati "
-                                "arrivano quando lo riapri.").format(s=servers.name(best), h=how))
+    """Kept for the callers: the full-wave page no longer names servers (Ivan 9/12/2026)."""
+    return None

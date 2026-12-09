@@ -253,11 +253,7 @@ def _install_remote(S) -> bool:
     from . import product
     if product.EDITION:
         from . import app_servers
-        ok = app_servers.summary(S, "palace")
-        if ok:
-            from . import app_openems_remote
-            app_openems_remote.render_web(S)
-        return ok
+        return app_servers.summary(S, "palace")
     cfg = palace_remote.config()
     lg = i18n.get_lang()
     if cfg:

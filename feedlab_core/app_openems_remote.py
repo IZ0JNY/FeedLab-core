@@ -57,7 +57,6 @@ def render_where(S) -> str:
         return "pc"
     from . import app_servers
     app_servers.summary(S, "openems")
-    render_web(S)
     return "remote"
 
 
