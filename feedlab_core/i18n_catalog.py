@@ -2943,4 +2943,8 @@ ENTRIES = [
      'is no longer the same as before (fingerprint changed). If you reinstalled it, press «Forget the machine» and connect it again.'),
     ('pronto su',
      'ready on'),
+    ('🔄 Ricontrolla',
+     '🔄 Check again'),
+    ('Memoria RAM',
+     'RAM'),
 ]

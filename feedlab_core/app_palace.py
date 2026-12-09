@@ -287,7 +287,7 @@ def _install_remote(S) -> bool:
         user = c[1].text_input("Utente", value=cfg.get("user", "") if cfg else "",
                                placeholder="root" if kind == "cloud" else "ivan")
         pw = c[2].text_input("Password", type="password", help="Serve solo la prima volta: non viene salvata")
-        go = st.form_submit_button("🔗 Collega", type="primary")
+        go = st.form_submit_button(i18n.tr("🔗 Collega"), type="primary")
     if go:
         try:
             with st.spinner(i18n.tr("Collego...")):
