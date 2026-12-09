@@ -21,6 +21,7 @@ and a user. Needs the paramiko package (in the PRO builds).
 from __future__ import annotations
 
 import json
+import os
 import posixpath
 import re
 import shlex
@@ -448,9 +449,14 @@ def remote_log(which: str = "build", tail_bytes: int = 12000) -> str:
     try:
         if which == "build":
             f = "~/%s/build.log" % BUILD_DIR
-        else:
-            f = "$(ls -td ~/%s/*/ 2>/dev/null | head -1)palace.log" % REMOTE_JOBS
-        cmd = ("tail -c %d %s 2>/dev/null" % (tail_bytes, f)) if tail_bytes else ("cat %s 2>/dev/null" % f)
+            pre = ""
+        else:                                      # the job running in the queue now, else the newest one
+            pre = ('d=""; for x in $(ls -1d ~/{j}/*/ 2>/dev/null | sort -r); do '
+                   'if [ -f "$x/started" ] && [ ! -f "$x/rc" ]; then d=$x; break; fi; done; '
+                   '[ -n "$d" ] || d=$(ls -td ~/{j}/*/ 2>/dev/null | head -1); '
+                   'f="${{d}}palace.log"; [ -f "$f" ] || f="${{d}}run.log"; ').format(j=REMOTE_JOBS)
+            f = '"$f"'
+        cmd = pre + (("tail -c %d %s 2>/dev/null" % (tail_bytes, f)) if tail_bytes else ("cat %s 2>/dev/null" % f))
         _, out = run(c, cmd, timeout=60)
     finally:
         c.close()
@@ -486,75 +492,124 @@ def _get_tree(sf, rdir: str, ldir: Path) -> None:
             sf.get(r, str(ldir / a.filename))
 
 
-def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.0, give_up_h: float = 48.0) -> int:
-    """Runs Palace for the job folder on the other machine (blocking, like palace_local.run_palace): upload, nohup
-    start, follow, bring back postpro/ and palace.log. A dropped connection is retried (the run goes on over
-    there) for up to give_up_h hours."""
+# ------------------------------------------------------------------ the queue over there (PRO, Ivan 9/12/2026)
+# «lanciamo la sera e la mattina troviamo le simulazioni»: every job (Palace or openEMS) is copied to the other machine
+# at once, with its run.sh, and a queue there runs them one after the other in the order they arrived, also with the
+# PC that sent them switched off. One queue at a time (flock); a new job only wakes it.
+QUEUE_SCRIPT = r"""#!/bin/sh
+# FeedLab's queue on this machine (written by FeedLab-core palace_remote): runs the jobs of ~/@@JOBS@@ one after
+# the other, in the order they arrived (folder names start with date and time)
+J="$HOME/@@JOBS@@"
+while :; do
+  next=""
+  for d in $(ls -1 "$J" 2>/dev/null | sort); do
+    [ -f "$J/$d/run.sh" ] || continue
+    if [ -f "$J/$d/rc" ] || [ -f "$J/$d/STOP" ]; then continue; fi
+    next="$J/$d"; break
+  done
+  [ -n "$next" ] || exit 0
+  if ! cd "$next"; then continue; fi
+  date +%s > started
+  setsid sh ./run.sh > /dev/null 2>&1 < /dev/null &
+  echo $! > pid
+  wait $!
+  echo $? > rc
+done
+"""
+
+
+def _jobs_dir(home: str) -> str:
+    return posixpath.join(home, REMOTE_JOBS)
+
+
+def kick(c, home: str) -> None:
+    """Make sure the queue over there is running (it ends by itself when no job is left)."""
+    base = posixpath.dirname(_jobs_dir(home))
+    sf = c.open_sftp()
+    try:
+        with sf.open(posixpath.join(base, "queue.sh"), "w") as fh:
+            fh.write(QUEUE_SCRIPT.replace("@@JOBS@@", REMOTE_JOBS))
+    finally:
+        sf.close()
+    # -w 30: a queue just ending lets this one start; a queue busy with a long job keeps the lock and finds the new
+    # job by itself when the current one ends
+    run(c, "cd {b} || exit 1\nnohup setsid flock -w 30 {b}/queue.lock sh {b}/queue.sh >> {b}/queue.log 2>&1 "
+           "< /dev/null &\ntrue".format(b=shlex.quote(base)), timeout=30)
+
+
+def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = None, c=None) -> str:
+    """Copy a job folder's files to the other machine and put it in the queue there. files: names in jd (or
+    (local path, remote name)); run_sh: the shell commands, run in the job's folder over there. Returns the folder
+    over there; palace_remote.json here says where it is (stop, resume)."""
     jd = Path(jd)
     cfg = config()
-    c = connect(cfg)
-    _, home = run(c, "echo $HOME", timeout=20)
-    home = home.strip()
-    root = posixpath.join(home, REMOTE_ROOT)
-    rj = _remote_job(home, jd)
-    rc, out = run(c, "nproc && test -x %s/bin/palace-x86_64.bin" % shlex.quote(root), timeout=30)
-    if rc != 0:
-        c.close()
-        raise RemoteError("Palace non è installato su %s" % cfg["host"])
-    cores = int(out.split()[0])
-    n = np_ or max(1, min(16, cores // 2 if cores >= 8 else cores))
-    t = threads or 1
-    # already started over there (FeedLab or the PC was closed, the runner died): Palace went on by itself, so this
-    # run follows it again and brings back its results instead of starting from scratch (Ivan 9/12/2026)
-    prev = oel.read_json(jd / "palace_remote.json")
-    if prev.get("dir") == rj and prev.get("host") == cfg["host"]:
-        rc_, _ = run(c, "test -f {d}/palace.pid || test -f {d}/palace.rc".format(d=shlex.quote(rj)), timeout=30)
-        if rc_ == 0:
-            print("Palace: riprendo l'analisi già avviata su %s" % cfg["host"], flush=True)
-            return _follow(c, cfg, jd, rj, float(prev.get("start") or time.time()), int(prev.get("np") or n),
-                           int(prev.get("threads") or t), cores, poll, give_up_h)
-    run(c, "rm -rf {d} && mkdir -p {d}".format(d=shlex.quote(rj)), timeout=60)
-    sf = c.open_sftp()
-    for f in INPUTS:
-        sf.put(str(jd / f), posixpath.join(rj, f))
-    sf.close()
-    inner = ("export OMP_NUM_THREADS={t} UCX_TLS=self,sm; {r}/bin/mpiexec -n {n} {r}/bin/palace-x86_64.bin palace.json "
-             "> palace.log 2>&1; echo $? > palace.rc").format(t=t, n=n, r=shlex.quote(root))
-    # "cd || exit" on its own line: with «cd && nohup … &» the whole list would go in the background holding the
-    # SSH channel open until Palace ends
-    start = ("cd {d} || exit 1\nnohup setsid sh -c {i} > /dev/null 2>&1 < /dev/null &\necho $! > {d}/palace.pid"
-             .format(d=shlex.quote(rj), i=shlex.quote(inner)))
-    run(c, start, timeout=60)
-    t0 = time.time()
-    (jd / "palace_remote.json").write_text(json.dumps({"host": cfg["host"], "user": cfg["user"], "dir": rj,
-                                                       "start": t0, "np": n, "threads": t}))
-    return _follow(c, cfg, jd, rj, t0, n, t, cores, poll, give_up_h)
+    own = c is None
+    c = c or connect(cfg)
+    try:
+        _, home = run(c, "echo $HOME", timeout=20)
+        home = home.strip()
+        rj = _remote_job(home, jd)
+        run(c, "rm -rf {d} && mkdir -p {d}".format(d=shlex.quote(rj)), timeout=60)
+        sf = c.open_sftp()
+        try:
+            for f in files:
+                loc, name = (f if isinstance(f, (tuple, list)) else (jd / f, f))
+                sf.put(str(loc), posixpath.join(rj, name))
+            with sf.open(posixpath.join(rj, "run.sh.tmp"), "w") as fh:
+                fh.write("#!/bin/sh\ncd %s || exit 1\n%s\n" % (shlex.quote(rj), run_sh))
+            sf.rename(posixpath.join(rj, "run.sh.tmp"), posixpath.join(rj, "run.sh"))   # the queue sees it whole
+        finally:
+            sf.close()
+        (jd / "palace_remote.json").write_text(json.dumps({"host": cfg["host"], "user": cfg["user"], "dir": rj,
+                                                           "submitted": time.time(), **(extra or {})}))
+        kick(c, home)
+    finally:
+        if own:
+            c.close()
+    return rj
 
 
-def _follow(c, cfg: dict, jd: Path, rj: str, t0: float, n: int, t: int, cores: int, poll: float,
-            give_up_h: float) -> int:
-    """Follow Palace running over there until it ends, then bring back postpro/ and palace.log."""
-    code = None
-    fails = 0
+def watch(jd: str | Path, extra_cmd: str, on_poll, poll: float = 10.0, give_up_h: float = 48.0, c=None) -> int:
+    """Follow a job over there until it ends: on_poll(started, waiting_before, extra_output) at every poll (started:
+    epoch seconds of its start there, 0 while it waits in the queue). Returns its exit code (143 = stopped here).
+    A dropped connection is retried for up to give_up_h hours: the job goes on over there."""
+    jd = Path(jd)
+    info = oel.read_json(jd / "palace_remote.json")
+    rj, cfg = info["dir"], config()
+    jobs, me = posixpath.dirname(rj), posixpath.basename(rj)
+    q = shlex.quote
+    probe = ("cd {d} 2>/dev/null || {{ echo '@@RC 255'; exit 0; }}; "
+             "echo \"@@RC $(cat rc 2>/dev/null || cat palace.rc 2>/dev/null)\"; "
+             "echo \"@@STARTED $(cat started 2>/dev/null || (test -f palace.pid && echo 1))\"; "
+             "n=0; for x in $(ls -1 {j} | sort); do [ \"$x\" = {m} ] && break; "
+             "if [ -f {j}/$x/run.sh ] && [ ! -f {j}/$x/rc ] && [ ! -f {j}/$x/STOP ]; then n=$((n+1)); fi; done; "
+             "echo \"@@POS $n\"; echo @@OUT; ").format(d=q(rj), j=q(jobs), m=q(me))
+    t0, fails, code = time.time(), 0, None
     while code is None:
-        time.sleep(poll)
         if (jd / "STOP").exists():
-            _kill(c, rj)
+            try:
+                c = c or connect(cfg)
+                _kill(c, rj)
+            except Exception:                      # noqa: BLE001 - stop_remote does it too
+                pass
             code = 143
             break
         try:
-            if c is None:
-                c = connect(cfg)
-            r, out = run(c, "cat {d}/palace.rc 2>/dev/null; tail -c 20000 {d}/palace.log 2>/dev/null"
-                         .format(d=shlex.quote(rj)), timeout=60)
-            first, _, logtail = out.partition("\n")
-            if re.fullmatch(r"-?\d+", first.strip()):
-                code = int(first.strip())
-            else:
-                logtail = out
-            (jd / "palace.log").write_text(logtail)        # progress here while it runs
+            c = c or connect(cfg)
+            _, out = run(c, probe + extra_cmd, timeout=90)
+            head, _, rest = out.partition("@@OUT\n")
+            vals = dict(re.findall(r"^@@(\w+) ?(.*)$", head, re.M))
+            rc = vals.get("RC", "").strip()
+            st = vals.get("STARTED", "").strip()
+            started = float(st) if re.fullmatch(r"\d+(\.\d+)?", st) else 0.0
+            if started == 1.0:                     # an older run started without the queue: start unknown
+                started = float(info.get("start") or info.get("submitted") or time.time())
+            on_poll(started, int(vals.get("POS") or 0), rest)
+            if re.fullmatch(r"-?\d+", rc):
+                code = int(rc)
+                break
             fails = 0
-        except Exception:                          # noqa: BLE001 - network: try again, Palace goes on over there
+        except Exception:                          # noqa: BLE001 - network: try again, the job goes on over there
             fails += 1
             try:
                 c.close()
@@ -564,8 +619,82 @@ def _follow(c, cfg: dict, jd: Path, rj: str, t0: float, n: int, t: int, cores: i
             if time.time() - t0 > give_up_h * 3600:
                 raise RemoteError("collegamento con %s perso da troppo tempo" % cfg["host"])
             time.sleep(min(300, 10 * fails))
-    if c is None:
-        c = connect(cfg)
+            continue
+        time.sleep(poll)
+    if c is not None:
+        c.close()
+    return code
+
+
+def mark_started(jd: Path, started: float) -> None:
+    """The job began over there: elapsed time and the estimate of the time left count from then."""
+    p = Path(jd) / "runner.json"
+    d = oel.read_json(p)
+    if started and abs(float(d.get("start") or 0) - started) > 1:
+        d["start"] = started
+        try:
+            tmp = p.with_suffix(".json.tmp2")
+            tmp.write_text(json.dumps(d))
+            os.replace(tmp, p)
+        except OSError:
+            pass
+
+
+def palace_run_sh(root: str, n: int, t: int) -> str:
+    return ("export OMP_NUM_THREADS={t} UCX_TLS=self,sm\n{r}/bin/mpiexec -n {n} {r}/bin/palace-x86_64.bin palace.json "
+            "> palace.log 2>&1\nrc=$?\necho $rc > palace.rc\nexit $rc").format(t=t, n=n, r=shlex.quote(root))
+
+
+def submit_palace(jd: str | Path, np_: int = 0, threads: int = 0, c=None) -> str:
+    """Put a Palace job in the queue over there (FeedLab may then be closed and the PC switched off)."""
+    jd = Path(jd)
+    cfg = config()
+    own = c is None
+    c = c or connect(cfg)
+    try:
+        _, home = run(c, "echo $HOME", timeout=20)
+        root = posixpath.join(home.strip(), REMOTE_ROOT)
+        rc, out = run(c, "nproc && test -x %s/bin/palace-x86_64.bin" % shlex.quote(root), timeout=30)
+        if rc != 0:
+            raise RemoteError("Palace non è installato su %s" % cfg["host"])
+        cores = int(out.split()[0])
+        n = np_ or max(1, min(16, cores // 2 if cores >= 8 else cores))
+        t = threads or 1
+        return submit_job(jd, list(INPUTS), palace_run_sh(root, n, t), {"np": n, "threads": t, "cores": cores}, c=c)
+    finally:
+        if own:
+            c.close()
+
+
+def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.0, give_up_h: float = 48.0) -> int:
+    """Runs Palace for the job folder on the other machine (blocking, like palace_local.run_palace): in the queue
+    there (if not already), follow, bring back postpro/ and palace.log. Also follows again a job whose follower
+    here died (FeedLab or the PC were closed): Palace went on over there."""
+    jd = Path(jd)
+    cfg = config()
+    info = oel.read_json(jd / "palace_remote.json")
+    if not (info.get("dir") and info.get("host") == cfg.get("host")):
+        submit_palace(jd, np_, threads)
+        info = oel.read_json(jd / "palace_remote.json")
+    else:
+        print("Palace: seguo l'analisi già inviata a %s" % cfg["host"], flush=True)
+    rj, n, t, cores = info["dir"], info.get("np"), info.get("threads"), info.get("cores")
+    from . import palace_sim
+    seen = {"started": None}
+
+    def on_poll(started, pos, out):
+        if not started:
+            palace_sim.status(jd, "server_queue", waiting_before=pos)
+        elif seen["started"] is None:
+            mark_started(jd, started)
+            palace_sim.status(jd, "fdtd", note="Palace")
+        seen["started"] = started or None
+        if out.strip():
+            (jd / "palace.log").write_text(out)        # progress here while it runs
+
+    code = watch(jd, "tail -c 20000 palace.log 2>/dev/null", on_poll, poll=poll, give_up_h=give_up_h)
+    t0 = float(seen["started"] or info.get("start") or info.get("submitted") or time.time())
+    c = connect(cfg)
     try:
         sf = c.open_sftp()
         try:
@@ -594,8 +723,10 @@ def _follow(c, cfg: dict, jd: Path, rj: str, t0: float, n: int, t: int, cores: i
 
 def _kill(c, rj: str) -> None:
     try:
-        run(c, "p=$(cat {d}/palace.pid 2>/dev/null) && kill -TERM -- -$p 2>/dev/null; kill $p 2>/dev/null; "
-               "pkill -f {q} 2>/dev/null; true".format(d=shlex.quote(rj), q=shlex.quote(rj)), timeout=30)
+        # STOP first: a job still waiting in the queue over there never starts
+        run(c, "touch {d}/STOP 2>/dev/null; p=$(cat {d}/pid 2>/dev/null || cat {d}/palace.pid 2>/dev/null) && "
+               "kill -TERM -- -$p 2>/dev/null; kill $p 2>/dev/null; pkill -f {q} 2>/dev/null; true"
+            .format(d=shlex.quote(rj), q=shlex.quote(rj)), timeout=30)
     except Exception:                              # noqa: BLE001
         pass
 
@@ -625,7 +756,7 @@ def reap() -> int:
     try:
         _, home = run(c, "echo $HOME", timeout=20)
         jobs = posixpath.join(home.strip(), REMOTE_JOBS)
-        rc, out = run(c, "cd %s 2>/dev/null && for d in */; do test -f \"$d/palace.rc\" || echo \"${d%%/}\"; done"
+        rc, out = run(c, "cd %s 2>/dev/null && for d in */; do test -f \"$d/palace.rc\" || test -f \"$d/rc\" || echo \"${d%%/}\"; done"
                       % shlex.quote(jobs), timeout=30)
         wd = oel.work_dir()
         for name in out.split():

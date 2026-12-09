@@ -128,6 +128,91 @@ def test_palace_job_eta_and_resume(cfgdir, monkeypatch):
     monkeypatch.setattr(oel, "recently_active", lambda d: False)
     (jd / "palace_remote.json").write_text(json.dumps({"host": "h", "dir": "/root/x", "start": _t.time() - 300}))
     started = []
-    monkeypatch.setattr(palace_local, "start", lambda dirs: started.extend(dirs))
+    monkeypatch.setattr(oel, "start_batch", lambda dirs, *a, **k: started.extend(dirs))
     assert palace_local.resume_interrupted() == [jd.name] and started == [jd]
     assert palace_local.resume_interrupted() == []          # not again within 10 minutes
+
+
+FAKE_MPIEXEC = r"""#!/bin/sh
+# stand-in for mpiexec + Palace: a few seconds of work, then postpro/port-S.csv; order of the runs in ~/order.log
+echo "start $(basename $(pwd)) $(date +%s.%N)" >> "$HOME/order.log"
+echo "Palace stand-in"; sleep 3
+mkdir -p postpro && echo "f,S11" > postpro/port-S.csv
+echo "end $(basename $(pwd)) $(date +%s.%N)" >> "$HOME/order.log"
+echo "Total 1 2 1.0G"
+"""
+
+
+@pytest.mark.skipif(not os.environ.get("FEEDLAB_TEST_SSH"), reason="needs a test SSH server")
+def test_server_queue_runs_jobs_one_after_the_other(cfgdir):
+    """Jobs sent together run one at a time over there, in order, without anyone following them; followers started
+    later (FeedLab reopened the next morning) bring the results back."""
+    import json
+    from feedlab_core import openems_local as oel
+    from feedlab_core import palace_remote as pr
+    cred, addr = os.environ["FEEDLAB_TEST_SSH"].rsplit("@", 1)
+    user, pw = cred.split(":", 1)
+    pr.first_connect(addr, user, pw)
+    c = pr.connect()
+    _, home = pr.run(c, "echo $HOME")
+    root = home.strip() + "/" + pr.REMOTE_ROOT
+    pr.run(c, f"rm -rf ~/order.log ~/{pr.REMOTE_JOBS}; mkdir -p {root}/bin")
+    sf = c.open_sftp()
+    with sf.open(root + "/bin/mpiexec", "w") as fh:
+        fh.write(FAKE_MPIEXEC)
+    with sf.open(root + "/bin/palace-x86_64.bin", "w") as fh:
+        fh.write("#!/bin/sh\n")
+    sf.close()
+    pr.run(c, f"chmod +x {root}/bin/*")
+    c.close()
+    jds = []
+    for i in range(3):
+        jd = oel.work_dir() / f"20261209-2200{i:02d}_palace_test"
+        jd.mkdir(parents=True)
+        (jd / "mesh.msh").write_text("mesh")
+        (jd / "palace.json").write_text("{}")
+        pr.submit_palace(jd)
+        jds.append(jd)
+    # nobody follows: the queue alone runs all three, one after the other
+    t0 = time.time()
+    while time.time() - t0 < 60:
+        c = pr.connect()
+        _, log = pr.run(c, "cat ~/order.log 2>/dev/null")
+        c.close()
+        if log.count("end ") == 3:
+            break
+        time.sleep(1)
+    ev = [ln.split() for ln in log.split("\n") if ln.strip()]
+    assert [e[0] for e in ev] == ["start", "end"] * 3, log           # never two at the same time
+    assert [e[1] for e in ev[::2]] == [j.name for j in jds]          # in the order they were sent
+    for jd in jds:                                                    # the next morning: results come back
+        assert pr.run_palace(jd, poll=0.5) == 0
+        assert (jd / "postpro" / "port-S.csv").exists()
+        assert json.loads((jd / "palace_stats.json").read_text())["where"] == "remote"
+
+
+@pytest.mark.skipif(not os.environ.get("FEEDLAB_TEST_SSH"), reason="needs a test SSH server")
+def test_stop_a_job_waiting_in_the_server_queue(cfgdir):
+    from feedlab_core import openems_local as oel
+    from feedlab_core import palace_remote as pr
+    cred, addr = os.environ["FEEDLAB_TEST_SSH"].rsplit("@", 1)
+    user, pw = cred.split(":", 1)
+    pr.first_connect(addr, user, pw)
+    c = pr.connect()
+    pr.run(c, f"rm -rf ~/order.log ~/{pr.REMOTE_JOBS}")
+    c.close()
+    jds = []
+    for i in range(2):
+        jd = oel.work_dir() / f"20261209-2300{i:02d}_palace_test"
+        jd.mkdir(parents=True)
+        (jd / "mesh.msh").write_text("mesh")
+        (jd / "palace.json").write_text("{}")
+        jds.append(jd)
+    for jd in jds:
+        pr.submit_palace(jd)
+    pr.stop_remote(jds[1])                 # stopped while the first one runs: it never starts
+    time.sleep(6)
+    c = pr.connect()
+    _, log = pr.run(c, "cat ~/order.log")
+    c.close()
+    assert jds[0].name in log and jds[1].name not in log

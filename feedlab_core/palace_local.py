@@ -399,14 +399,13 @@ def resume_interrupted() -> list[str]:
     out = []
     for j in oel.list_jobs():
         jd = Path(j["dir"])
-        if j.get("solver") != "palace" or j["state"] != "interrotto" or not (jd / "palace_remote.json").exists() \
-                or (jd / "STOP").exists():
+        if j["state"] != "interrotto" or not (jd / "palace_remote.json").exists() or (jd / "STOP").exists():
             continue
         mark = jd / "resumed.json"
         if time.time() - float(oel.read_json(mark).get("at") or 0) < 600:    # one try every 10 minutes
             continue
         mark.write_text(json.dumps({"at": time.time()}))
-        start([jd])
+        oel.start_batch([jd], oel.own_python() or sys.executable, oel.OpenEMSInstall(), wait_others=False)
         out.append(jd.name)
     return out
 
@@ -414,6 +413,14 @@ def resume_interrupted() -> list[str]:
 def start(job_dirs: list[Path]) -> str:
     """Queue the jobs in the same background runner as openEMS (they survive closing FeedLab)."""
     py = oel.own_python() or sys.executable
+    if where() == "remote":
+        # every job goes to the queue over there now: the PC may be switched off, the server goes on with all of
+        # them; here only followers that bring the results back (Ivan 9/12/2026)
+        from . import palace_remote
+        for jd in job_dirs:
+            if not (Path(jd) / "palace_remote.json").exists():
+                palace_remote.submit_palace(jd)
+        return oel.start_batch(job_dirs, py, oel.OpenEMSInstall(), wait_others=False)
     return oel.start_batch(job_dirs, py, oel.OpenEMSInstall())
 
 

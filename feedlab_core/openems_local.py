@@ -817,7 +817,7 @@ def plate_opt_jobs(kind: str, f_ghz: float, params: dict, plate: dict) -> list[d
 
 
 def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None = None,
-                start_at: float | None = None, name: str = "") -> str:
+                start_at: float | None = None, name: str = "", wait_others: bool = True) -> str:
     """Run the jobs one after the other in a detached process (they survive closing FeedLab).
     start_at: epoch seconds of the start (e.g. tonight), None = now. The queue also waits for the queues
     already at work, so that two openEMS runs never share the PC."""
@@ -838,7 +838,8 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
            "FEEDLAB_HOME": os.environ.get("FEEDLAB_HOME") or str(Path.home() / "Documents" / product.DIRNAME)}
     if inst.root:
         env["PATH"] = inst.root + os.pathsep + os.environ.get("PATH", "")
-    after = [x["id"] for x in queues() if x["active"]]
+    # wait_others=False: jobs that run on another machine (only followed from here) do not wait for this PC's
+    after = [x["id"] for x in queues() if x["active"]] if wait_others else []
     q = {"id": qid, "python": python, "jobs": jobs, "scripts": scripts, "env": env, "created": time.time(),
          "start_at": float(start_at) if start_at else None, "after": after, "name": name}
     qf = wd / f"queue_{qid}.json"
@@ -1060,10 +1061,12 @@ def job_state(jd: str | Path) -> dict:
     elapsed = (run.get("end") or time.time()) - start if start else stt.get("elapsed", 0)
     eta = elapsed * (1 - prog) / prog if 0.06 < prog < 1 and state == "running" else None
     eta_rough = False
+    if stage == "server_queue":                    # waiting in the queue of the other machine: not started yet
+        eta, prog = None, 0.0
     est = meta.get("est_time_s")
     if meta.get("solver") == "palace" and not est and (meta.get("mesh") or {}).get("unknowns_est"):
         est = palace_time_s(meta["mesh"]["unknowns_est"])
-    if state == "running" and est and (meta.get("solver") == "palace" or eta is None):
+    if state == "running" and est and stage != "server_queue" and (meta.get("solver") == "palace" or eta is None):
         # no progress to measure yet (openEMS' first minutes) or never (Palace): the estimate made at the start,
         # shown as «circa» (Ivan 9/12/2026: «mettiamo tempo stimato alla fine»)
         eta, eta_rough = max(60.0, float(est) - elapsed), True
@@ -1075,7 +1078,7 @@ def job_state(jd: str | Path) -> dict:
             "solver": meta.get("solver", "openems"), "quality": meta.get("quality", ""), "mesh": meta.get("mesh") or {},
             "state": state, "stage": stage, "progress": prog, "timestep": ts[-1] if ts else None,
             "energy_db": -e_db if en else None, "speed_mcs": float(sp[-1]) if sp else None,
-            "elapsed_s": elapsed, "eta_s": eta, "eta_rough": eta_rough, "error": stt.get("error", ""), "summary": stt,
+            "elapsed_s": elapsed, "eta_s": eta, "eta_rough": eta_rough, "waiting_before": stt.get("waiting_before"), "error": stt.get("error", ""), "summary": stt,
             "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:],
             "queue": run.get("queue"), "start_at": run.get("start_at")}
 
