@@ -193,6 +193,18 @@ def edge_trace(v, f, color: str = "#3d4247", width: float = 1.5, deg: float = ED
 _3D_TYPES = ("mesh3d", "surface", "scatter3d", "cone", "isosurface", "volume", "streamtube")
 
 
+def _title_below_bar(fig) -> None:
+    """The title of a 3D view goes under the chart's bar: a long title ran under the buttons (🔍+ / 🔍− and the
+    others) and was hidden by them (Ivan 9/12/2026)."""
+    t = fig.layout.title.text if fig.layout.title else None
+    if not t:
+        return
+    lines = t.count("<br>") + 1
+    top = fig.layout.margin.t if fig.layout.margin and fig.layout.margin.t is not None else 100
+    fig.update_layout(title=dict(yref="container", y=1, yanchor="top", pad=dict(t=34)),
+                      margin=dict(t=max(top, 34 + 20 * lines + 8)))
+
+
 def controls(fig, config: dict | None = None) -> dict:
     """The same mouse behaviour on every 3D view of mm-FeedLab and cm-FeedLab (Ivan, 9/12/2026):
     - free rotation in every direction (plotly «orbit»): with «turntable» the view stopped at the poles;
@@ -204,6 +216,7 @@ def controls(fig, config: dict | None = None) -> dict:
         if not any(getattr(t, "type", "") in _3D_TYPES for t in fig.data):
             return cfg
         fig.update_layout(scene_dragmode="orbit")      # update_scenes skips a scene the figure never set
+        _title_below_bar(fig)
     except Exception:
         return cfg
     cfg["scrollZoom"] = False
