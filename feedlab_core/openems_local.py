@@ -830,7 +830,12 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
         qid = str(int(qid) + 1)
     jobs = [str(Path(j).resolve()) for j in job_dirs]
     scripts = {j: json.loads((Path(j) / "job.json").read_text())["script"] for j in jobs}
-    env = {"OPENEMS_INSTALL_PATH": inst.root or "", "PYTHONIOENCODING": "utf-8"}
+    env = {"OPENEMS_INSTALL_PATH": inst.root or "", "PYTHONIOENCODING": "utf-8",
+           # the jobs run outside the program, where product.configure() was never called: they must read the
+           # program's own settings (Palace's remote machine and SSH key) and folders, not those of the default
+           # name «FeedLab» (Palace job: «nessuna macchina Linux impostata», Ivan 9/12/2026)
+           "FEEDLAB_CONFIG": str(config_dir()),
+           "FEEDLAB_HOME": os.environ.get("FEEDLAB_HOME") or str(Path.home() / "Documents" / product.DIRNAME)}
     if inst.root:
         env["PATH"] = inst.root + os.pathsep + os.environ.get("PATH", "")
     after = [x["id"] for x in queues() if x["active"]]

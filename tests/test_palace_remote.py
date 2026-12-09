@@ -81,3 +81,30 @@ def test_build_script_filled():
     from feedlab_core import palace_remote as pr
     s = pr.BUILD_SCRIPT.replace("@@TAG@@", pr.PALACE_TAG)
     assert "awslabs/palace.git" in s and "mpicc.mpich" in s and "palace-x86_64.bin" in s
+
+
+def test_background_job_reads_the_programs_settings(tmp_path, monkeypatch):
+    """The queue runner and its jobs run without product.configure(): they must still find the remote machine
+    saved by mm-FeedLab (settings folder «mm-FeedLab», not «FeedLab»; Ivan 9/12/2026)."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    from feedlab_core import openems_local as oel, palace_remote as pr, product
+    monkeypatch.delenv("FEEDLAB_CONFIG", raising=False)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "appdata"))
+    monkeypatch.setenv("FEEDLAB_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(product, "DIRNAME", "mm-FeedLab")
+    monkeypatch.setattr(oel, "_spawn_detached", lambda *a, **k: None)
+    pr.save_config("77.0.0.1", "root", kind="server")
+    jd = oel.work_dir() / "job1"
+    jd.mkdir(parents=True)
+    (jd / "job.json").write_text(json.dumps({"script": "run_palace.py"}))
+    qid = oel.start_batch([jd], sys.executable, oel.OpenEMSInstall())
+    env = json.loads((oel.work_dir() / f"queue_{qid}.json").read_text())["env"]
+    assert env["FEEDLAB_CONFIG"] == str(oel.config_dir())
+    child = {**os.environ, **env}
+    out = subprocess.run([sys.executable, "-c", "from feedlab_core import palace_remote as p; print(p.config()['host'])"],
+                         env=child, capture_output=True, text=True, cwd=str(Path(__file__).resolve().parent.parent))
+    assert out.stdout.strip() == "77.0.0.1", out.stderr

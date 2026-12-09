@@ -446,7 +446,12 @@ def _job_box(S) -> None:
             _st.success(msg + " — " + i18n.tr("i risultati sono in ④ Risultati"))
         else:
             err = j.get("error", "")
-            _st.error(msg + (" — " + str(err) if err else ""))
+            _st.error(msg + (" — " + i18n.tr(str(err)) if err else ""))
+        # the run just ended: the whole page again, so the sidebar stops saying «simulazione in corso»
+        was = _st.session_state.get("_pal_box_state")
+        _st.session_state["_pal_box_state"] = stt
+        if was in ("running", "queued") and stt not in ("running", "queued"):
+            _st.rerun(scope="app")
         log = ""
         for f in ("palace.log", "run.log"):
             try:
