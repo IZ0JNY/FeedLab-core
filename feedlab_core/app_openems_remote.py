@@ -12,7 +12,7 @@ from . import i18n, openems_remote, palace_remote
 
 st = i18n.wrap(_st)
 
-WHERE = {"pc": "💻 Questo PC", "remote": "☁️ Server online"}
+WHERE = {"pc": "💻 Questo PC", "remote": "🗄️ Sui server"}
 
 
 @_st.cache_data(show_spinner=False, ttl=60)
@@ -29,8 +29,12 @@ def _key() -> tuple:
 
 
 def ready() -> bool:
-    """openEMS will run on the server and it is installed there."""
-    return openems_remote.where() == "remote" and bool(_state(_key()).get("version"))
+    """openEMS will run on the servers and at least one has it installed (FeedLab PRO 0.9: more servers)."""
+    if openems_remote.where() != "remote":
+        return False
+    from . import app_servers, servers
+    return any(app_servers._probe_cached((s["id"], s["host"], s["user"], s["port"])).get("openems")
+               for s in servers.all_servers() if s["enabled"])
 
 
 def render_where(S) -> str:
@@ -42,8 +46,7 @@ def render_where(S) -> str:
         return "pc"
     cur = openems_remote.where()
     w = st.radio(i18n.tr("Dove calcola openEMS"), list(WHERE), index=list(WHERE).index(cur), horizontal=True,
-                 key="oems_where", format_func=lambda k: i18n.tr(WHERE[k]) + (
-                     " (%s)" % cfg["host"] if k == "remote" else ""),
+                 key="oems_where", format_func=lambda k: i18n.tr(WHERE[k]),
                  help=i18n.tr("Server online: le simulazioni vanno nella coda del server appena le avvii e girano "
                               "una dopo l'altra anche con il PC spento; i risultati arrivano quando riapri FeedLab "
                               "PRO. Opzionale: il PC resta libero."))
@@ -52,6 +55,14 @@ def render_where(S) -> str:
         cur = w
     if cur != "remote":
         return "pc"
+    from . import app_servers
+    app_servers.summary(S, "openems")
+    render_web(S)
+    return "remote"
+
+
+def _render_one_server(S, cfg) -> str:
+    """Before 0.9: openEMS on the one server (kept for reference; the «🗄️ Server» tab does it for every server)."""
     s = _state(_key())
     building = s.get("state") == "running"
     if s.get("error"):

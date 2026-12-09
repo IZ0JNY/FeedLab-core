@@ -256,3 +256,37 @@ def render(S) -> None:
     for i, s in enumerate(lst):
         _card(S, s, i, len(lst))
     _add_form(S)
+
+
+@_st.cache_data(show_spinner=False, ttl=30)
+def _probe_cached(_key: tuple) -> dict:
+    return servers.probe(servers.get(_key[0]) or {"host": _key[1], "user": _key[2], "port": _key[3]})
+
+
+def summary(S, solver: str) -> bool:
+    """In the full-wave page (① Installazione): which servers can run this solver, in one line each; the servers
+    are set up in the «🗄️ Server» tab. True when at least one can."""
+    lst = [s for s in servers.all_servers() if s["enabled"]]
+    if not lst:
+        st.info(i18n.tr("Nessun server ancora: aggiungine uno qui sotto o nella scheda «🗄️ Server»."))
+        _add_form(S)
+        return False
+    ok = False
+    nm = "Palace" if solver == "palace" else "openEMS"
+    for s in lst:
+        p = _probe_cached((s["id"], s["host"], s["user"], s["port"]))
+        if not p.get("ok"):
+            st.markdown("🔴 **%s** — %s" % (servers.name(s), i18n.tr("non risponde")))
+            continue
+        ver = p.get(solver)
+        ok = ok or bool(ver)
+        busy = _state_line(p)
+        st.markdown("%s **%s** — %s %s · %s" % ("✅" if ver else "⚪", servers.name(s), nm,
+                                                ver if ver else i18n.tr("non installato"), busy))
+    c = st.columns([1, 4])
+    if c[0].button("🔄 Ricontrolla", key="srv_sum_re_" + solver):
+        _probe_cached.clear()
+        _st.rerun()
+    c[1].caption(i18n.tr("Server, installazioni e terminali: scheda «🗄️ Server». Le nuove simulazioni vanno al primo "
+                         "server libero."))
+    return ok

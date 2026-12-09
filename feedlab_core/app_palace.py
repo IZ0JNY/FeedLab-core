@@ -78,7 +78,7 @@ def _install_file(path=None):
             st.error(i18n.tr("Installazione non riuscita: {e}").format(e=e))
 
 
-_WHERE_LABEL = {"remote": "🏠☁️ Su un PC Linux in rete o su un server online (consigliato)",
+_WHERE_LABEL = {"remote": "🗄️ Sui server: PC Linux in rete o server online (consigliato)",
                "pc": "🖥️ Su questo PC (WSL, avanzato)" if palace_local.IS_WIN else "🖥️ Su questo PC"}
 
 _REMOTE_HOW = {
@@ -248,7 +248,16 @@ def _check_rows(rows: list) -> None:
 
 
 def _install_remote(S) -> bool:
-    """Another Linux machine over SSH: connect once (address, user, password), checks, Palace installed there."""
+    """Another Linux machine over SSH. FeedLab PRO 0.9: the servers (one or more) are set up in the «🗄️ Server» tab;
+    here one line for each."""
+    from . import product
+    if product.EDITION:
+        from . import app_servers
+        ok = app_servers.summary(S, "palace")
+        if ok:
+            from . import app_openems_remote
+            app_openems_remote.render_web(S)
+        return ok
     cfg = palace_remote.config()
     lg = i18n.get_lang()
     if cfg:
