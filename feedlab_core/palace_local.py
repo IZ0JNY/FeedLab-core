@@ -341,6 +341,20 @@ def cpu_layout(np_: int = 0, threads: int = 0) -> tuple[int, int]:
     return (np_ or max(1, min(16, n // 2 if n >= 8 else n)), threads or 1)
 
 
+def peak_memory(log: str) -> str | None:
+    """Peak memory from palace.log ('18.3G'): the 'Estimated peak … Total' line, else the 'Total' row of the
+    'Peak Memory' table (the first 'Total' row is the time report)."""
+    m = re.findall(r"peak per-rank memory usage is:.*?Total\s+([\d.]+[KMGT])", log)
+    if m:
+        return m[-1]
+    i = log.rfind("Peak Memory")
+    if i >= 0:
+        m2 = re.search(r"^\s*Total\s+.*?([\d.]+[KMGT])\s*$", log[i:], re.M)
+        if m2:
+            return m2.group(1)
+    return None
+
+
 def run_palace(jd: str | Path, np_: int = 0, threads: int = 0) -> int:
     """Runs Palace in the job folder (blocking): log in palace.log, time and peak memory in palace_stats.json."""
     jd = Path(jd)
@@ -364,8 +378,7 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0) -> int:
     rc = p.wait()
     peak = None
     try:
-        m = re.search(r"^Total\s+\S+\s+\S+\s+(\S+)\s*$", (jd / "palace.log").read_text(errors="ignore"), re.M)
-        peak = m.group(1) if m else None
+        peak = peak_memory((jd / "palace.log").read_text(encoding="utf-8", errors="ignore"))
     except Exception:                              # noqa: BLE001
         pass
     (jd / "palace_stats.json").write_text(json.dumps({"palace_s": time.time() - t0, "np": n, "threads": t,

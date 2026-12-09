@@ -216,3 +216,28 @@ def test_stop_a_job_waiting_in_the_server_queue(cfgdir):
     _, log = pr.run(c, "cat ~/order.log")
     c.close()
     assert jds[0].name in log and jds[1].name not in log
+
+
+def test_watch_survives_local_write_error(tmp_path, monkeypatch):
+    """A local slip in on_poll (e.g. cp1252 cannot write 'ω') must not be taken for a lost network."""
+    import json
+    from feedlab_core import palace_remote as pr
+    (tmp_path / "palace_remote.json").write_text(json.dumps({"dir": "/root/FeedLab-Palace/jobs/x"}))
+    monkeypatch.setattr(pr, "config", lambda: {"host": "h", "user": "u"})
+
+    class C:
+        def close(self):
+            pass
+    monkeypatch.setattr(pr, "connect", lambda cfg: C())
+    monkeypatch.setattr(pr, "run", lambda c, cmd, timeout=0: (0, "@@RC 0\n@@STARTED 5\n@@POS 0\n@@OUT\nω ⁻¹"))
+
+    def bad(*a):
+        raise UnicodeEncodeError("charmap", "ω", 0, 1, "x")
+    assert pr.watch(tmp_path, "true", bad, poll=0) == 0
+
+
+def test_peak_memory_skips_time_report():
+    from feedlab_core.palace_local import peak_memory
+    log = ("Elapsed Time Report (s)   Min.   Max.  Avg.\nTotal     8064.615  8064.627   8064.622\n\n"
+           "Peak Memory Per-Node  Total Total HWM\nTotal     18.3G  18.3G  18.3G\n")
+    assert peak_memory(log) == "18.3G"
