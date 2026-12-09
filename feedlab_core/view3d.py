@@ -299,7 +299,14 @@ ZOOM_JS = r"""  // 🔍+ / 🔍− in the bar of every 3D view (Ivan 9/12/2026: 
       const fl = gd._fullLayout;
       if (!fl || !fl._subplots || !fl._subplots.gl3d || !fl._subplots.gl3d.length) continue;
       const bar = gd.querySelector('.modebar');
-      if (!bar || bar.querySelector('.fl-zoom')) continue;
+      if (!bar) continue;
+      const old = bar.querySelector('.fl-zoom');
+      if (old) {                               // the language may have changed: tooltips follow it
+        const bs = old.querySelectorAll('a'), en = P.__flZoomLang === 'en';
+        if (bs.length === 2) { bs[0].setAttribute('data-title', en ? 'Zoom in' : 'Ingrandisci');
+                               bs[1].setAttribute('data-title', en ? 'Zoom out' : 'Rimpicciolisci'); }
+        continue;
+      }
       const g = D.createElement('div');
       g.className = 'modebar-group fl-zoom';
       g.style.display = 'inline-flex';
@@ -307,7 +314,7 @@ ZOOM_JS = r"""  // 🔍+ / 🔍− in the bar of every 3D view (Ivan 9/12/2026: 
         const b = D.createElement('a');
         b.className = 'modebar-btn';
         b.setAttribute('rel', 'tooltip');
-        b.setAttribute('data-title', (D.documentElement.lang || '').startsWith('en') ? en : it);
+        b.setAttribute('data-title', P.__flZoomLang === 'en' ? en : it);   // language from Python
         b.innerHTML = ICON(plus);
         b.style.color = 'rgba(68,68,68,.75)';
         b.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); zoom(gd, k); });
@@ -351,11 +358,13 @@ ZOOM_JS = r"""  // 🔍+ / 🔍− in the bar of every 3D view (Ivan 9/12/2026: 
 """
 
 
-def zoom_html() -> str:
-    """HTML for a 0-height st.components.v1.html: copies ZOOM_JS into the page itself once."""
+def zoom_html(lang: str = "it") -> str:
+    """HTML for a 0-height st.components.v1.html: copies ZOOM_JS into the page itself once. `lang` (it / en) is the
+    language of the buttons' tooltips: Streamlit leaves the page's own lang attribute at «en» (Ivan 9/12/2026)."""
     import json
     code = "(function () { const P = window, D = document; " + ZOOM_JS + "\n})();"
-    return ("<script>(function () { const P = window.parent; if (P[" + json.dumps(ZOOM_FLAG) + "]) return; "
+    return ("<script>(function () { const P = window.parent; P.__flZoomLang = " + json.dumps(lang) + "; "
+            "if (P[" + json.dumps(ZOOM_FLAG) + "]) return; "
             "P[" + json.dumps(ZOOM_FLAG) + "] = true; const s = P.document.createElement('script'); "
             "s.textContent = " + json.dumps(code).replace("</", "<\\/") + "; "
             "P.document.head.appendChild(s); })();</script>")
