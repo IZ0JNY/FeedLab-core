@@ -1,0 +1,258 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
+"""FeedLab PRO, tab «🗄️ Server» (0.9): the Linux servers where Palace and openEMS run.
+
+Ivan 9/12/2026: «Server 1, Server 2… nella rete di casa o fuori», «coi terminali dei server così uno vede cosa fanno»,
+«possibilità configurare Ubuntu e Debian con relative versioni visualizzate». For each server: what it is doing now
+(simulation running, queue), its resources (CPU, RAM, disk), the system and the installed versions (Palace, openEMS,
+OpenMPI), «Controlla server», the installation of what is missing (or a script to run by hand) and its terminal live.
+New simulations go to the first free server of the list (servers.pick). Programs call render(S).
+"""
+from __future__ import annotations
+
+import time
+
+import streamlit as _st
+
+from . import i18n, openems_remote, palace_remote, servers
+
+st = i18n.wrap(_st)
+
+KINDS = {"home": "🏠 Nella rete di casa", "cloud": "🌍 Fuori casa (internet)"}
+DISTRO = {"ubuntu": "Ubuntu", "debian": "Debian"}
+
+
+def _fmt_dur(s: float) -> str:
+    m = int(max(0, s) // 60)
+    return "%d min" % m if m < 60 else "%d h %02d min" % (m // 60, m % 60)
+
+
+def _state_line(p: dict) -> str:
+    if not p.get("ok"):
+        return "🔴 " + i18n.tr("non risponde")
+    if p["running"]:
+        r = p["running"][0]
+        what = r["title"] or r["job"]
+        sol = "Palace" if r["solver"] == "palace" else "openEMS"
+        line = "🔵 " + i18n.tr("in calcolo: {w} ({s}, da {t})").format(
+            w=what, s=sol, t=_fmt_dur(time.time() - r["started"]) if r["started"] else "?")
+    else:
+        line = "🟢 " + i18n.tr("libero")
+    if p["waiting"]:
+        line += " · " + i18n.tr("{n} in coda").format(n=len(p["waiting"]))
+    return line
+
+
+def _bar(label: str, frac: float, text: str) -> None:
+    frac = max(0.0, min(1.0, frac))
+    col = "#2e9d4f" if frac < 0.7 else ("#e0a800" if frac < 0.9 else "#d64545")
+    _st.markdown(f"""<div style="font-size:.85rem;margin:2px 0 1px 0">{i18n.tr(label)} <b>{text}</b></div>
+<div style="background:rgba(128,128,128,.22);border-radius:4px;height:9px;margin-bottom:6px">
+<div style="width:{frac * 100:.0f}%;background:{col};height:9px;border-radius:4px"></div></div>""",
+                 unsafe_allow_html=True)
+
+
+def _versions(p: dict) -> None:
+    if not p.get("ok"):
+        return
+    distro = DISTRO.get(p["distro"], p["distro"] or "?")
+    sysv = "%s %s" % (distro, p["version"]) if p["distro"] else p["os"]
+    ok_sys = "✅" if p["supported"] else "⚠️"
+    rows = [("Sistema", "%s %s" % (ok_sys, sysv)),
+            ("Palace", ("✅ " + p["palace"] + ("" if p["palace_mpi"] == "openmpi" else " (MPICH)")) if p["palace"]
+             else ("⏳ " + i18n.tr("in compilazione") if p["palace_build"] == "running" else "— " + i18n.tr("non installato"))),
+            ("openEMS", ("✅ " + p["openems"]) if p["openems"]
+             else ("⏳ " + i18n.tr("in compilazione") if p["openems_build"] == "running" else "— " + i18n.tr("non installato"))),
+            ("OpenMPI", ("✅ " + p["openmpi"]) if p["openmpi"] else "— " + i18n.tr("non installato"))]
+    c = _st.columns(4)
+    for col, (k, v) in zip(c, rows):
+        col.markdown(f"<div style='font-size:.78rem;opacity:.7'>{i18n.tr(k)}</div>"
+                     f"<div style='font-size:.95rem;font-weight:600'>{v}</div>", unsafe_allow_html=True)
+
+
+def _resources(p: dict) -> None:
+    if not p.get("ok"):
+        return
+    c = _st.columns(3)
+    with c[0]:
+        _bar("CPU", p["cpu_pct"] / 100, "%d%% · %d core" % (p["cpu_pct"], p["cores"]))
+    with c[1]:
+        used = p["ram_gb"] - p["ram_free_gb"]
+        _bar("RAM", used / p["ram_gb"] if p["ram_gb"] else 0, "%.0f / %.0f GB" % (used, p["ram_gb"]))
+    with c[2]:
+        used = p["disk_gb"] - p["free_gb"]
+        _bar("Disco", used / p["disk_gb"] if p["disk_gb"] else 0,
+             i18n.tr("{f:.0f} GB liberi su {t:.0f}").format(f=p["free_gb"], t=p["disk_gb"]))
+
+
+def _check_rows(rows: list) -> None:
+    for c in rows:
+        icon = "✅" if c["ok"] else ("⚪" if c["ok"] is None else "❌")
+        st.markdown(f"{icon} **{i18n.tr(c['name'])}** — {i18n.tr(c['detail'])}")
+        if c["ok"] is False and c.get("fix"):
+            st.caption("➜ " + i18n.tr(c["fix"]))
+
+
+def _terminal(s: dict, p: dict, sid: str) -> None:
+    building = p.get("palace_build") == "running" or p.get("openems_build") == "running"
+    opts = ["job", "build", "openems"]
+    which = st.radio("Cosa mostrare", opts, horizontal=True, key="srv_logw_" + sid,
+                     index=(1 if p.get("palace_build") == "running" else 2 if p.get("openems_build") == "running" else 0),
+                     format_func=lambda k: i18n.tr({"job": "Simulazione in corso o ultima",
+                                                    "build": "Installazione di Palace",
+                                                    "openems": "Installazione di openEMS"}[k]))
+    live = building or bool(p.get("running"))
+
+    @_st.fragment(run_every=5 if live else None)
+    def _show():
+        try:
+            txt = palace_remote.remote_log(which, cfg=s)
+        except Exception as e:                     # noqa: BLE001
+            txt = str(e)
+        _st.code("\n".join(txt.splitlines()[-15:]) or i18n.tr("(vuoto)"), language=None)
+        _st.caption(i18n.tr("Aggiornato alle {t}").format(t=time.strftime("%H:%M:%S")) +
+                    (" · " + i18n.tr("si aggiorna da solo ogni 5 secondi") if live else ""))
+    _show()
+    if st.button("💾 Prepara il log completo da salvare", key="srv_logfull_" + sid):
+        try:
+            full = palace_remote.remote_log(which, tail_bytes=0, cfg=s)
+            _st.download_button(i18n.tr("Salva il log"), full.encode("utf-8"),
+                                file_name="server%s_%s_log.txt" % (sid.lstrip("s"), which), mime="text/plain",
+                                key="srv_logdl_" + sid)
+        except Exception as e:                     # noqa: BLE001
+            st.error(str(e))
+
+
+def _card(S, s: dict, i: int, n: int) -> None:
+    sid = s["id"]
+    title = servers.name(s)
+
+    @_st.fragment(run_every=15)
+    def _live():
+        p = servers.probe(s)
+        S["srv_probe_" + sid] = p
+        _st.markdown(f"**{title}** · `{s['user']}@{s['host']}" + (f":{s['port']}" if s["port"] != 22 else "") +
+                     f"` · {i18n.tr(KINDS.get(s['kind'], ''))}" + (" · ⏸️ " + i18n.tr("disattivato") if not s["enabled"]
+                                                                  else ""))
+        _st.markdown(_state_line(p) if p.get("ok") else
+                     "🔴 " + i18n.tr("non risponde") + ": " + i18n.tr(p.get("error", "")))
+        _versions(p)
+        _resources(p)
+    with _st.container(border=True):
+        _live()
+        p = S.get("srv_probe_" + sid) or {}
+        b = st.columns([1.3, 1.1, 1.1, 1, 0.5, 0.5, 0.9])
+        show = S.get("srv_open") == sid
+        if b[0].button("🔍 Controlla server", key="srv_chk_" + sid):
+            S["srv_open"] = None if show else sid
+            st.rerun()
+        if b[1].button("🖥️ Terminale", key="srv_term_" + sid):
+            S["srv_term"] = None if S.get("srv_term") == sid else sid
+            st.rerun()
+        if b[2].button("⏸️ Disattiva" if s["enabled"] else "▶️ Attiva", key="srv_en_" + sid,
+                       help="Un server disattivato resta nell'elenco ma non riceve nuove simulazioni"):
+            servers.update(sid, enabled=not s["enabled"])
+            st.rerun()
+        if b[4].button("⬆️", key="srv_up_" + sid, disabled=i == 0, help="Più in alto: riceve le simulazioni prima"):
+            servers.move(sid, up=True)
+            st.rerun()
+        if b[5].button("⬇️", key="srv_dn_" + sid, disabled=i == n - 1):
+            servers.move(sid, up=False)
+            st.rerun()
+        if b[6].button("🗑️ Rimuovi", key="srv_rm_" + sid):
+            S["srv_rm"] = sid
+        if S.get("srv_rm") == sid:
+            st.warning(i18n.tr("Rimuovo {n} dall'elenco? Sul server non si cancella niente.").format(n=title))
+            c = st.columns(4)
+            if c[0].button("Sì, rimuovi", key="srv_rmy_" + sid, type="primary"):
+                servers.remove(sid)
+                S["srv_rm"] = None
+                st.rerun()
+            if c[1].button("Annulla", key="srv_rmn_" + sid):
+                S["srv_rm"] = None
+                st.rerun()
+        if show:
+            rows = servers.checks(p)
+            _check_rows(rows)
+            hint = servers.disk_hint(p)
+            if hint:
+                st.info("💾 " + i18n.tr(hint))
+            miss = [r["install"] for r in rows if r.get("install")]
+            if p.get("ok") and miss:
+                can = p.get("sudo") in ("root", "yes")
+                c = st.columns(3)
+                for k, w in enumerate(miss):
+                    lab = {"palace": "⬇️ Installa Palace (30–60 min)", "openems": "⬇️ Installa openEMS (10–20 min)"}[w]
+                    if c[k].button(lab, key="srv_inst_%s_%s" % (w, sid), disabled=not can, type="primary"):
+                        try:
+                            r = (palace_remote.start_build(cfg=s) if w == "palace" else
+                                 openems_remote.start_build(cfg=s))
+                            st.info("⏳ " + i18n.tr(r["message"]))
+                            S["srv_term"] = sid
+                        except Exception as e:     # noqa: BLE001
+                            st.error(i18n.tr("Installazione non riuscita: {e}").format(e=i18n.tr(str(e))))
+                script = servers.install_script(p, miss)
+                c[2].download_button("📜 Script di installazione", script.encode(),
+                                     file_name="feedlab-install-%s%s.sh" % (p.get("distro") or "linux",
+                                                                            p.get("version") or ""),
+                                     mime="text/x-sh", key="srv_script_" + sid,
+                                     help="Per installare a mano (sudo sh feedlab-install.sh) quando FeedLab non "
+                                          "può usare sudo")
+                if not can:
+                    st.caption(i18n.tr("Questo utente non può installare pacchetti: fai eseguire lo script una volta "
+                                       "a chi gestisce il server, poi premi «Controlla server»."))
+            if any(r.get("rebuild") for r in rows) and st.button("🔧 Ricompila Palace con OpenMPI",
+                                                                 key="srv_rebuild_" + sid):
+                try:
+                    st.info("⏳ " + i18n.tr(palace_remote.start_build(cfg=s)["message"]))
+                except Exception as e:             # noqa: BLE001
+                    st.error(str(e))
+        if S.get("srv_term") == sid:
+            _terminal(s, p, sid)
+
+
+def _add_form(S) -> None:
+    with st.expander("➕ Aggiungi un server", expanded=not servers.all_servers()):
+        st.caption(i18n.tr("Serve un PC o un server con Ubuntu o Debian e SSH attivo. La password serve una volta "
+                           "sola: FeedLab copia la sua chiave sul server e poi entra solo con quella. La password "
+                           "non viene salvata."))
+        kind = st.radio("Dove si trova", list(KINDS), horizontal=True, key="srv_new_kind",
+                        format_func=lambda k: i18n.tr(KINDS[k]))
+        with st.form("srv_new"):
+            c = st.columns([3, 2, 2])
+            addr = c[0].text_input("Indirizzo", placeholder="192.168.1.50" if kind == "home" else "203.0.113.10",
+                                   help="Indirizzo IP o nome; porta diversa da 22 con «:porta»")
+            user = c[1].text_input("Utente", placeholder="ivan")
+            pw = c[2].text_input("Password", type="password", help="Serve solo la prima volta: non viene salvata. "
+                                 "Lasciala vuota se la chiave di FeedLab è già sul server.")
+            label = st.text_input("Nota (facoltativa)", placeholder="es. casa, ufficio", max_chars=30)
+            go = st.form_submit_button(i18n.tr("🔗 Collega"), type="primary")
+        if go:
+            try:
+                with st.spinner(i18n.tr("Collego...")):
+                    r = palace_remote.first_connect(addr, user, pw, kind=kind, label=label)
+                st.success(i18n.tr(r["message"]))
+                st.caption(i18n.tr("Impronta del server: {f}").format(f=r["fingerprint"]))
+                S["srv_open"] = r["server"]["id"]
+                st.rerun()
+            except Exception as e:                 # noqa: BLE001
+                st.error(i18n.tr("Collegamento non riuscito: {e}").format(e=i18n.tr(str(e))))
+        with st.expander(i18n.tr("La chiave di FeedLab (per chi gestisce il server)")):
+            st.caption(i18n.tr("Se il server non accetta password, chi lo gestisce aggiunge questa riga a "
+                               "~/.ssh/authorized_keys dell'utente. Poi scrivi indirizzo e utente e premi «Collega» "
+                               "senza password."))
+            st.code(palace_remote.ensure_key()[1], language=None)
+
+
+def render(S) -> None:
+    st.subheader("🗄️ Server per Palace e openEMS")
+    st.caption("I PC Linux e i server dove girano le simulazioni full-wave, nella rete di casa o fuori. Ogni nuova "
+               "simulazione va al primo server libero dell'elenco; se sono tutti occupati, a quello con la coda più "
+               "corta. Ogni server ha la sua coda: lanci la sera, trovi i risultati la mattina, anche con FeedLab "
+               "chiuso e il PC spento.")
+    lst = servers.all_servers()
+    if not lst:
+        st.info(i18n.tr("Nessun server ancora: aggiungine uno qui sotto."))
+    for i, s in enumerate(lst):
+        _card(S, s, i, len(lst))
+    _add_form(S)

@@ -147,7 +147,7 @@ def _probe_script() -> str:
         "df -Pk ~ | awk 'NR==2{print \"@@DISK\",$2,$4}'\n"
         "a=$(head -1 /proc/stat); sleep 0.4; b=$(head -1 /proc/stat)\n"
         "echo \"$a\" \"$b\" | awk '{t1=0;for(i=2;i<=9;i++)t1+=$i;i1=$5+$6;t2=0;for(i=13;i<=20;i++)t2+=$i;i2=$16+$17;"
-        "d=t2-t1; printf \"@@CPU %.0f\\n\", d>0?100*(1-(i2-i1)/d):0}'\n"
+        "d=t2-t1; printf \"@@CPU %.0f\\n\", (d>0 ? 100*(1-(i2-i1)/d) : 0)}'\n"
         'echo "@@UP $(cut -d. -f1 /proc/uptime)"\n'
         'echo "@@PALACE $(test -x ~/{p}/bin/palace-x86_64.bin && (cat ~/{p}/VERSION 2>/dev/null || echo "?"))"\n'
         'echo "@@PMPI $(cat ~/{p}/MPI 2>/dev/null)"\n'
@@ -194,7 +194,7 @@ def parse_probe(out: str) -> dict:
             "ram_gb": num("MEM") / 2 ** 20, "ram_free_gb": num("MEM", 1) / 2 ** 20,
             "disk_gb": num("DISK") / 2 ** 20, "free_gb": num("DISK", 1) / 2 ** 20, "cpu_pct": num("CPU", f=int),
             "uptime_s": num("UP", f=int), "palace": v.get("PALACE", ""), "palace_mpi": v.get("PMPI", ""),
-            "openems": v.get("OPENEMS", ""), "openmpi": om.group(1) if om and "Open MPI" in v.get("OMPI", "") else "",
+            "openems": v.get("OPENEMS", ""), "openmpi": om.group(1) if om and re.search(r"Open ?MPI|OpenRTE", v.get("OMPI", "")) else "",
             "palace_build": v.get("PBUILD", ""), "openems_build": v.get("OBUILD", ""), "sudo": v.get("SUDO", ""),
             "supported": ver in SUPPORTED.get(did, ()), "tested": (did, ver) in TESTED,
             "running": run, "waiting": wait, "time": time.time()}
