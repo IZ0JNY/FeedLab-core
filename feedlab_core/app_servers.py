@@ -58,15 +58,12 @@ def _logo(solver: str) -> str:
 
 
 def _pill(solver: str, text: str, big: bool = False) -> str:
-    """A badge in the solver's colour with its logo (Ivan 9/12/2026: «capire a colpo d'occhio se gira Palace o
-    openEMS»)."""
+    """The solver at a glance, discreet: its small logo and its name in its colour (Ivan 9/12/2026: «capire a colpo
+    d'occhio se gira Palace o openEMS», then «etichette troppo grandi»)."""
     col = SOLVER_COLOR.get(solver, "#888")
-    h = 30 if big else 18
-    return (f"<span style='display:inline-flex;align-items:center;gap:8px;border:2px solid {col};"
-            f"background:{col}1f;border-radius:999px;padding:{4 if big else 1}px {12 if big else 8}px;"
-            f"margin:2px 6px 2px 0;font-size:{'1rem' if big else '.85rem'}'>"
-            f"<img src='{_logo(solver)}' style='height:{h}px;max-width:{int(h * 3.2)}px;object-fit:contain'>"
-            f"<b style='color:{col}'>{SOLVER_NAME.get(solver, solver)}</b><span>{text}</span></span>")
+    return (f"<span style='white-space:nowrap;margin-right:14px'>"
+            f"<img src='{_logo(solver)}' style='height:15px;vertical-align:-2px;margin-right:5px'>"
+            f"<b style='color:{col}'>{SOLVER_NAME.get(solver, solver)}</b> {text}</span>")
 
 
 def _state_html(p: dict) -> str:
@@ -77,17 +74,15 @@ def _state_html(p: dict) -> str:
         took = _fmt_dur(time.time() - r["started"]) if r["started"] else "?"
         use = (" · " + i18n.tr("{c:.0f} core · {r:.1f} GB RAM").format(c=max(1, round(r["cores_used"])), r=r["rss_gb"])
                if r.get("rss_gb") else "")
-        out = ("<div style='margin:4px 0'>🔵 <b>" + i18n.tr("In calcolo") + "</b> " +
-               _pill(sol, "%s · %s%s" % (r["title"] or r["job"], i18n.tr("da {t}").format(t=took), use), big=True)
-               + "</div>")
+        out = ("<div style='margin:2px 0'>🔵 " + i18n.tr("In calcolo") + ": " +
+               _pill(sol, "· %s · %s%s" % (r["title"] or r["job"], i18n.tr("da {t}").format(t=took), use)) + "</div>")
     else:
-        out = ("<div style='margin:4px 0'><span style='display:inline-block;border:2px solid #2e9d4f;background:#2e9d4f1f;"
-               "border-radius:999px;padding:4px 14px;color:#2e9d4f;font-weight:700'>🟢 " + i18n.tr("Libero") +
-               "</span></div>")
+        out = "<div style='margin:2px 0'>🟢 " + i18n.tr("Libero") + "</div>"
     if p["waiting"]:
-        out += ("<div style='margin:2px 0 4px 0;font-size:.85rem'>" + i18n.tr("In coda ({n}):").format(n=len(p["waiting"]))
-                + " " + "".join(_pill(w["solver"] if w["solver"] in SOLVER_COLOR else "openems",
-                                      w["title"] or w["job"]) for w in p["waiting"]) + "</div>")
+        out += ("<div style='margin:2px 0 4px 0;font-size:.88rem;opacity:.85'>⏳ " +
+                i18n.tr("In coda ({n}):").format(n=len(p["waiting"])) + " " +
+                "".join(_pill(w["solver"] if w["solver"] in SOLVER_COLOR else "openems", "· " + (w["title"] or w["job"]))
+                        for w in p["waiting"]) + "</div>")
     return out
 
 
