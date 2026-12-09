@@ -66,7 +66,9 @@ rm -rf src
 git clone -q --recursive --depth 1 --shallow-submodules --branch @@TAG@@ https://github.com/thliebig/openEMS-Project.git src \
   || fail "scaricamento di openEMS da GitHub"
 cd src || fail "src"
-rm -rf "$P"
+# the install folder can be a link to a bigger disk (a server with a small / and a /data partition): empty it,
+# do not delete the link (found on a Debian 13 server, 9/12/2026)
+if [ -L "$P" ]; then mkdir -p "$(readlink -f "$P")" && find "$(readlink -f "$P")" -mindepth 1 -delete; else rm -rf "$P"; fi
 bash ./update_openEMS.sh "$P" --python --disable-GUI --skip-dep-check --njobs=$(nproc) || fail "compilazione"
 [ -x "$P/bin/openEMS" ] || fail "openEMS non trovato dopo la compilazione"
 cd "$B"

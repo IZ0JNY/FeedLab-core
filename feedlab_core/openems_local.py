@@ -1137,7 +1137,20 @@ def job_state(jd: str | Path) -> dict:
             "elapsed_s": elapsed, "eta_s": eta, "eta_rough": eta_rough, "waiting_before": stt.get("waiting_before"), "error": stt.get("error", ""), "summary": stt,
             "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:],
             "queue": run.get("queue"), "start_at": run.get("start_at"), "est_s": est,
-            "where": "remote" if (meta.get("where") == "remote" or (jd / "palace_remote.json").exists()) else "pc"}
+            "where": "remote" if (meta.get("where") == "remote" or (jd / "palace_remote.json").exists()) else "pc",
+            "server": _server_name(jd)}
+
+
+def _server_name(jd: Path) -> str:
+    """«Server 2 · casa»: the server a job was sent to (FeedLab PRO 0.9), "" for a job on this PC."""
+    info = read_json(jd / "palace_remote.json", tries=2)
+    if not info.get("host"):
+        return ""
+    try:
+        from . import servers
+        return servers.name(servers.for_job(info))
+    except Exception:                              # noqa: BLE001
+        return info.get("host", "")
 
 
 def time_calibration(jobs: list[dict] | None = None, last: int = 10) -> tuple[float, int]:

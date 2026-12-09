@@ -3306,4 +3306,8 @@ ENTRIES = [
      'It will go to **{s}** ({h}). You can close FeedLab and switch the PC off: the results arrive when you open it again.'),
     ('openEMS calcola sui server: ogni simulazione della coda va al primo server libero e parte appena può, anche con il PC spento. I risultati arrivano quando riapri FeedLab PRO.',
      'openEMS computes on the servers: each simulation of the queue goes to the first free server and starts as soon as it can, also with the PC switched off. The results arrive when you open FeedLab PRO again.'),
+    ('PC locale',
+     'Local PC'),
+    ('In coda su {s}',
+     'Queued on {s}'),
 ]
