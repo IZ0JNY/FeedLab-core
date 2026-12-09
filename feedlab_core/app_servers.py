@@ -413,7 +413,33 @@ def summary(S, solver: str) -> bool:
         st.success(i18n.tr("✅ {s} pronto sui server: ogni simulazione va al primo server libero.").format(s=nm))
     else:
         st.warning(i18n.tr("Nessun server pronto per {s}: aggiungilo o installalo nella scheda «🗄️ Server».").format(s=nm))
+    running_line()
     return ok
+
+
+def running_line() -> None:
+    """Under the «pronto sui server» line: «⏳ 1 simulazione in corso: Palace · Server 1 · fine 23:40 — dettagli in
+    ③ Simulazioni» (Ivan 9/12/2026: «ma anche simulazione in corso dice?», «aggiungila ma sotto»)."""
+    from . import openems_local as oel
+    try:
+        jobs = [j for j in oel.list_jobs() if j.get("state") == "running" and j.get("stage") != "server_queue"]
+    except Exception:                              # noqa: BLE001
+        return
+    if not jobs:
+        return
+    now = time.time()
+    parts = []
+    for j in jobs:
+        sol = "Palace" if (j.get("solver") or "openems") == "palace" else "openEMS"
+        where = (j.get("server") or i18n.tr("Server")).split(" · ")[0] if j.get("where") == "remote" else i18n.tr("PC")
+        left = j.get("eta_s") or (max(60.0, float(j["est_s"]) - float(j.get("elapsed_s") or 0)) if j.get("est_s")
+                                  else None)
+        r = "~" if (j.get("eta_rough") or not j.get("eta_s")) else ""
+        end = (" · " + i18n.tr("fine") + " " + r + time.strftime("%H:%M", time.localtime(now + left))) if left else ""
+        parts.append(f"{sol} · {where}{end}")
+    n = len(jobs)
+    head = (i18n.tr("⏳ 1 simulazione in corso") if n == 1 else i18n.tr("⏳ {n} simulazioni in corso").format(n=n))
+    st.info(head + ": " + "; ".join(parts) + " — " + i18n.tr("dettagli in ③ Simulazioni"))
 
 
 def target_line(solver: str) -> None:
