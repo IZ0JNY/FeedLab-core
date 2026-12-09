@@ -193,6 +193,18 @@ def edge_trace(v, f, color: str = "#3d4247", width: float = 1.5, deg: float = ED
 _3D_TYPES = ("mesh3d", "surface", "scatter3d", "cone", "isosurface", "volume", "streamtube")
 
 
+def _title_below_bar(fig) -> None:
+    """The title of a 3D view goes under the chart's bar: a long title ran under the buttons (🔍+ / 🔍− and the
+    others) and was hidden by them (Ivan 9/12/2026)."""
+    t = fig.layout.title.text if fig.layout.title else None
+    if not t:
+        return
+    lines = t.count("<br>") + 1
+    top = fig.layout.margin.t if fig.layout.margin and fig.layout.margin.t is not None else 100
+    fig.update_layout(title=dict(yref="container", y=1, yanchor="top", pad=dict(t=34)),
+                      margin=dict(t=max(top, 34 + 20 * lines + 8)))
+
+
 def controls(fig, config: dict | None = None) -> dict:
     """The same mouse behaviour on every 3D view of mm-FeedLab and cm-FeedLab (Ivan, 9/12/2026):
     - free rotation in every direction (plotly «orbit»): with «turntable» the view stopped at the poles;
@@ -204,10 +216,13 @@ def controls(fig, config: dict | None = None) -> dict:
         if not any(getattr(t, "type", "") in _3D_TYPES for t in fig.data):
             return cfg
         fig.update_layout(scene_dragmode="orbit")      # update_scenes skips a scene the figure never set
+        _title_below_bar(fig)
     except Exception:
         return cfg
     cfg["scrollZoom"] = False
     cfg.setdefault("displayModeBar", True)
+    # plotly's «Zoom» (drag) does nothing with the orthographic camera: the bar has 🔍+ / 🔍− instead (ZOOM_JS)
+    cfg["modeBarButtonsToRemove"] = list(dict.fromkeys(list(cfg.get("modeBarButtonsToRemove") or []) + ["zoom3d"]))
     return cfg
 
 
@@ -257,7 +272,105 @@ def wheel_html() -> str:
             "P.document.head.appendChild(s); })();</script>")
 
 
-HINT = {"it": "Rotella: scorre la pagina · trascina: ruota in ogni direzione · zoom e spostamento coi pulsanti della "
-              "barra del grafico · 🏠: torna al pezzo intero",
-        "en": "Wheel: scrolls the page · drag: rotates in every direction · zoom and pan with the buttons of the "
-              "chart's bar · 🏠: back to the whole part"}
+# 🔍+ / 🔍− in the bar of every 3D view, and the 3D views of hidden tabs give their WebGL back (Ivan 9/12/2026)
+ZOOM_FLAG = "__flZoom1"
+ZOOM_JS = r"""  // 🔍+ / 🔍− in the bar of every 3D view (Ivan 9/12/2026: «deve funzionare l'avanti e indietro»). The
+  // views use an orthographic camera, where plotly's own «Zoom» tool (drag) changes nothing: the buttons scale
+  // the scene like plotly's own wheel zoom does in orthographic mode (glplot aspect ratio), and keep it.
+  const ICON = (plus) => '<svg viewBox="0 0 24 24" width="17" height="17"><circle cx="10" cy="10" r="6.5" '
+    + 'fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l6 6" stroke="currentColor" '
+    + 'stroke-width="2.4" stroke-linecap="round"/><path d="M6.5 10h7' + (plus ? 'M10 6.5v7' : '') + '" '
+    + 'stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const zoom = (gd, k) => {
+    const fl = gd._fullLayout, ids = (fl && fl._subplots && fl._subplots.gl3d) || [];
+    for (const id of ids) {
+      const sc = fl[id] && fl[id]._scene;
+      if (!sc || !sc.glplot) continue;
+      const a = sc.glplot.getAspectratio();
+      gd.__flAsp0 = gd.__flAsp0 || {};
+      if (!gd.__flAsp0[id]) gd.__flAsp0[id] = {x: a.x, y: a.y, z: a.z};
+      sc.glplot.setAspectratio({x: a.x * k, y: a.y * k, z: a.z * k});
+      try { sc.saveLayout(fl); } catch (err) {}
+      try { sc.glplot.redraw(); } catch (err) {}
+    }
+  };
+  const add = () => {
+    for (const gd of D.querySelectorAll('.js-plotly-plot')) {
+      const fl = gd._fullLayout;
+      if (!fl || !fl._subplots || !fl._subplots.gl3d || !fl._subplots.gl3d.length) continue;
+      const bar = gd.querySelector('.modebar');
+      if (!bar) continue;
+      const old = bar.querySelector('.fl-zoom');
+      if (old) {                               // the language may have changed: tooltips follow it
+        const bs = old.querySelectorAll('a'), en = P.__flZoomLang === 'en';
+        if (bs.length === 2) { bs[0].setAttribute('data-title', en ? 'Zoom in' : 'Ingrandisci');
+                               bs[1].setAttribute('data-title', en ? 'Zoom out' : 'Rimpicciolisci'); }
+        continue;
+      }
+      const g = D.createElement('div');
+      g.className = 'modebar-group fl-zoom';
+      g.style.display = 'inline-flex';
+      for (const [plus, k, it, en] of [[true, 1.25, 'Ingrandisci', 'Zoom in'], [false, 0.8, 'Rimpicciolisci', 'Zoom out']]) {
+        const b = D.createElement('a');
+        b.className = 'modebar-btn';
+        b.setAttribute('rel', 'tooltip');
+        b.setAttribute('data-title', P.__flZoomLang === 'en' ? en : it);   // language from Python
+        b.innerHTML = ICON(plus);
+        b.style.color = 'rgba(68,68,68,.75)';
+        b.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); zoom(gd, k); });
+        g.appendChild(b);
+      }
+      bar.insertBefore(g, bar.firstChild);
+      // 🏠 also undoes 🔍+ / 🔍− (they change the aspect ratio, which plotly's reset leaves as it is)
+      const home = bar.querySelector('[data-attr="resetDefault"], [data-attr="resetLastSave"]');
+      if (home) home.addEventListener('click', () => setTimeout(() => {
+        const f2 = gd._fullLayout;
+        for (const id of (f2 && f2._subplots && f2._subplots.gl3d) || []) {
+          const sc = f2[id] && f2[id]._scene, a0 = gd.__flAsp0 && gd.__flAsp0[id];
+          if (sc && sc.glplot && a0) { sc.glplot.setAspectratio(a0); try { sc.saveLayout(f2); } catch (err) {} }
+        }
+      }, 50));
+    }
+  };
+  // A browser keeps only ~16 WebGL views alive: Streamlit draws the 3D views of every tab at once, so the oldest
+  // ones went blank (Ivan 9/12/2026: the plate in Assembly). The views of the hidden tabs give their WebGL back
+  // and are drawn again when their tab is shown; a view that lost it anyway is drawn again.
+  const live = () => {
+    const Pl = P.Plotly;
+    if (!Pl) return;
+    for (const gd of D.querySelectorAll('.js-plotly-plot')) {
+      const fl = gd._fullLayout, is3d = fl && fl._subplots && fl._subplots.gl3d && fl._subplots.gl3d.length;
+      const shown = gd.offsetParent !== null && gd.getBoundingClientRect().width > 0;
+      if (is3d && !shown && !gd.__flSaved) {
+        gd.__flSaved = {data: gd.data, layout: gd.layout, config: gd._context};
+        try { Pl.purge(gd); } catch (err) {}
+      } else if (gd.__flSaved && shown && !(gd._fullLayout && gd._fullLayout._subplots)) {
+        const sv = gd.__flSaved; gd.__flSaved = null;
+        try { Pl.newPlot(gd, sv.data, sv.layout, sv.config); } catch (err) {}
+      } else if (is3d && shown) {
+        const lost = fl._subplots.gl3d.some(id => { const sc = fl[id] && fl[id]._scene;
+          return sc && sc.glplot && sc.glplot.gl && sc.glplot.gl.isContextLost(); });
+        if (lost) { try { Pl.newPlot(gd, gd.data, gd.layout, gd._context); } catch (err) {} }
+      }
+    }
+  };
+  setInterval(() => { live(); add(); }, 700);
+"""
+
+
+def zoom_html(lang: str = "it") -> str:
+    """HTML for a 0-height st.components.v1.html: copies ZOOM_JS into the page itself once. `lang` (it / en) is the
+    language of the buttons' tooltips: Streamlit leaves the page's own lang attribute at «en» (Ivan 9/12/2026)."""
+    import json
+    code = "(function () { const P = window, D = document; " + ZOOM_JS + "\n})();"
+    return ("<script>(function () { const P = window.parent; P.__flZoomLang = " + json.dumps(lang) + "; "
+            "if (P[" + json.dumps(ZOOM_FLAG) + "]) return; "
+            "P[" + json.dumps(ZOOM_FLAG) + "] = true; const s = P.document.createElement('script'); "
+            "s.textContent = " + json.dumps(code).replace("</", "<\\/") + "; "
+            "P.document.head.appendChild(s); })();</script>")
+
+
+HINT = {"it": "Rotella: scorre la pagina · trascina: ruota in ogni direzione · 🔍+ / 🔍− nella barra del grafico: "
+              "ingrandisci e rimpicciolisci · 🏠: torna alla vista intera",
+        "en": "Wheel: scrolls the page · drag: rotates in every direction · 🔍+ / 🔍− in the chart's bar: zoom in "
+              "and out · 🏠: back to the whole view"}

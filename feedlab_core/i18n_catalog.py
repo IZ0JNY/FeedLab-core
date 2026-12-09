@@ -1057,7 +1057,7 @@ ENTRIES = [
     ("per tenere fori e lamature all'interno", 'to keep holes and counterbores inside'),
     ('Feed con la base forata (3D, ruotabile)', 'Feed with the drilled base (3D, rotatable)'),
     ("Feed: in basso la base (faccia verso la piastrina, z = 0) con fori e lamature, in alto l'apertura", 'Feed: the base at the bottom (face towards the plate, z = 0) with holes and counterbores, the aperture on top'),
-    ('Ruota la vista col mouse e usa la rotellina per avvicinarti alla base. STEP/STL e disegno PDF (foglio della flangia) riportano gli stessi fori.', 'Rotate the view with the mouse and use the wheel to zoom in on the base. STEP/STL and the PDF drawing (flange sheet) show the same holes.'),
+    ('Ruota la vista col mouse e usa 🔍+ / 🔍− nella barra del grafico per avvicinarti alla base. STEP/STL e disegno PDF (foglio della flangia) riportano gli stessi fori.', 'Rotate the view with the mouse and use 🔍+ / 🔍− in the chart bar to zoom in on the base. STEP/STL and the PDF drawing (flange sheet) show the same holes.'),
     ('Passa col mouse su un foro per vederne diametro, filetto e lamatura. STEP/STL e disegno PDF (foglio della flangia) riportano gli stessi fori.', 'Hover over a hole to see its diameter, thread and counterbore. STEP/STL and the PDF drawing (flange sheet) show the same holes.'),
     ('🔄 Controlla aggiornamenti', '🔄 Check for updates'),
     ("chiede a GitHub se c'è una versione più nuova", 'asks GitHub whether a newer version exists'),
@@ -2308,8 +2308,8 @@ ENTRIES = [
      "Suitable Pythons already on this PC (the guided installation uses them by itself):"),
     # 3D detail of the plate – feed coupling (0.4.34)
     ("🔍 Dettaglio 3D dell'accoppiamento piastrina – feed", '🔍 3D detail of the plate – feed coupling'),
-    ("Flangia della guida, piastrina e base del feed montate e tagliate a metà attraverso i fori. Filettature dei fori e viti sono disegnate col passo vero: in arancione (viti grigie) quelle che fissano feed e piastrina alla guida d'onda esterna, in magenta (viti viola) quelle che tengono la piastrina sul feed. Gli assi tratteggiati attraversano tutti i pezzi, così si vede subito se un foro non coincide. Trascina per ruotare; Ctrl + rotella (⌘ + rotella su Mac) per ingrandire.",
-     'Waveguide flange, plate and feed base assembled and cut in half through the holes. Hole threads and screws are drawn with their true pitch: in orange (grey screws) the ones fixing feed and plate to the external waveguide, in magenta (purple screws) the ones holding the plate on the feed. The dashed axes cross every part, so a hole that does not line up shows at once. Drag to rotate; Ctrl + wheel (⌘ + wheel on a Mac) to zoom.'),
+    ("Flangia della guida, piastrina e base del feed montate e tagliate a metà attraverso i fori. Filettature dei fori e viti sono disegnate col passo vero: in arancione (viti grigie) quelle che fissano feed e piastrina alla guida d'onda esterna, in magenta (viti viola) quelle che tengono la piastrina sul feed. Gli assi tratteggiati attraversano tutti i pezzi, così si vede subito se un foro non coincide. Trascina per ruotare; 🔍+ / 🔍− nella barra del grafico per ingrandire.",
+     'Waveguide flange, plate and feed base assembled and cut in half through the holes. Hole threads and screws are drawn with their true pitch: in orange (grey screws) the ones fixing feed and plate to the external waveguide, in magenta (purple screws) the ones holding the plate on the feed. The dashed axes cross every part, so a hole that does not line up shows at once. Drag to rotate; 🔍+ / 🔍− in the chart bar to zoom.'),
     ('Sezione', 'Section'),
     ('Nessuna sezione (pezzi interi)', 'No section (whole parts)'),
     ('Sezione attraverso i fori della flangia', 'Section through the flange holes'),
@@ -2318,7 +2318,7 @@ ENTRIES = [
     ('Punto di vista', 'Point of view'),
     ('Da sotto (lato guida: lamature della piastrina)', 'From below (waveguide side: plate counterbores)'),
     ("Dall'alto", 'From above'),
-    ('la vista si può sempre ruotare col mouse (trascina) e ingrandire con Ctrl + rotella (⌘ + rotella su Mac)', 'the view can always be rotated with the mouse (drag) and zoomed with Ctrl + wheel (⌘ + wheel on a Mac)'),
+    ('la vista si può sempre ruotare col mouse (trascina) e ingrandire coi pulsanti 🔍+ / 🔍− della barra del grafico', 'the view can always be rotated with the mouse (drag) and zoomed with the 🔍+ / 🔍− buttons of the chart bar'),
     ('🔲 Disegno della piastrina λ/4 (PDF)', '🔲 Drawing of the λ/4 plate (PDF)'),
     ('Viti e pin', 'Screws and pins'),
     ('spegnile per vedere le filettature interne dei fori', 'turn them off to see the internal threads of the holes'),
@@ -2363,8 +2363,6 @@ ENTRIES = [
     ('svasatura Ø {c}', 'countersink Ø {c}'),
     ('{n} filetti per pollice ({p})', '{n} threads per inch ({p})'),
 
-    ("Rotella: scorre la pagina · Ctrl + rotella (⌘ + rotella su Mac): zoom · trascina: ruota · 🏠 nella barra del grafico: torna al pezzo intero",
-     'Wheel: scrolls the page · Ctrl + wheel (⌘ + wheel on a Mac): zoom · drag: rotate · 🏠 in the chart toolbar: back to the whole part'),
     # 1.0.5: CNC options only when they change the part; base merged into the solid cylinder
     ("Flangia d'ingresso: vista dalla faccia z = 0 ({size}, fondo del cilindro pieno)",
      'Input flange: view from the z = 0 face ({size}, bottom of the solid cylinder)'),
