@@ -1162,9 +1162,14 @@ def time_calibration(jobs: list[dict] | None = None, last: int = 10) -> tuple[fl
     return min(20.0, max(0.05, med)), len(ratios)
 
 
-def palace_time_s(unknowns: float) -> float:
-    """Palace, one frequency, order 2: measured 2026-12 on 4 cores, ~0.45 M unknowns in 140-180 s."""
-    return 180.0 * (float(unknowns) / 0.45e6) ** 1.3
+PALACE_BAND_SOLVES = 7     # frequencies solved for real by the adaptive sweep of a band (tolerance 1e-3: 5-10)
+
+
+def palace_time_s(unknowns: float, solves: int = 1) -> float:
+    """Palace, order 2: one frequency measured 2026-12 on 4 cores, ~0.45 M unknowns in 140-180 s. A band (adaptive
+    sweep) solves several frequencies for real, each with its own multigrid set-up: on the Contabo, 1.7 M unknowns,
+    about 10 minutes each (9/12/2026, the app had said 18 minutes for the whole band)."""
+    return 180.0 * (float(unknowns) / 0.45e6) ** 1.3 * max(1, int(solves))
 
 
 def list_jobs() -> list[dict]:

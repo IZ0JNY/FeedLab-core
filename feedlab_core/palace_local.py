@@ -388,7 +388,8 @@ def create_job(label: str, mesh_fn, f0_ghz: float, band=None, kind: str = "", pr
     meta = {"label": label or kind, "study": "Palace", "kind": kind, "f_ghz": f0_ghz, "created": time.time(),
             "script": "palace_run.py", "solver": "palace", "params": {}, "cells_per_lambda": None,
             "quality": quality, "project": project or {},
-            "est_time_s": oel.palace_time_s(info.get("unknowns_est") or 0) if info.get("unknowns_est") else None, "mesh": {k: info.get(k) for k in ("n_tets", "unknowns_est", "ram_gb_est")}}
+            "est_time_s": oel.palace_time_s(info.get("unknowns_est") or 0, oel.PALACE_BAND_SOLVES if band else 1)
+            if info.get("unknowns_est") else None, "mesh": {k: info.get(k) for k in ("n_tets", "unknowns_est", "ram_gb_est")}}
     (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
     return jd
 
