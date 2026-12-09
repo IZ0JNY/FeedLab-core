@@ -1021,6 +1021,8 @@ def decay_eta(log: str, end_db: float, max_ts: int = 0, window_s: float = 600.0)
     if len(pts) < 3:
         return None
     t1, ts1, db1 = pts[-1]
+    if db1 >= end_db - 0.05:                       # threshold reached: only the port and the far field are left
+        return 30.0
     old = [p for p in pts if p[0] <= t1 - window_s] or pts[:1]
     t0, ts0, db0 = old[-1]
     if t1 - t0 < 30:
