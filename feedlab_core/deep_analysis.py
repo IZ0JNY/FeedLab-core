@@ -360,7 +360,8 @@ def compare(results: list[tuple[str, DeepResult]], dish: DishSpec) -> list[dict]
     for label, r in results:
         a = analyze(r, dish)
         f0 = min(a["per_freq"], key=lambda x: abs(x["f_ghz"] - a["f0"]))
-        rows.append({"label": label, "cells_per_lambda": r.config.get("cells_per_lambda"),
+        rows.append({"label": label, "solver": r.config.get("solver") or "openems",
+                     "cells_per_lambda": r.config.get("cells_per_lambda"),
                      "cells_M": (r.mesh.get("cells") or 0) / 1e6, "time_min": (r.timing.get("total_s") or 0) / 60,
                      "s11_f0_db": a["s11"]["s11_f0_db"], "s11_max_band_db": a["s11"]["s11_max_band_db"],
                      "D_dbi": (a.get("sphere") or {}).get("D_dbi", f0["D_bor_dbi"]), "eta": f0["eta_total"],
