@@ -112,8 +112,31 @@ def _client():
     return c, kh
 
 
-def connect(cfg: dict | None = None, password: str | None = None, timeout: float = 15, trust_new: bool = False):
-    """An open paramiko SSHClient. With a password (first time): logs in with it and copies FeedLab's key.
+def load_private_key(data: bytes, passphrase: str | None = None):
+    """A paramiko key from the bytes of a private key file (OpenSSH or PEM: ed25519, RSA, ECDSA)."""
+    import io
+    import paramiko
+    txt = data.decode("utf-8", "ignore")
+    if "PuTTY-User-Key-File" in txt:
+        raise RemoteError("chiave in formato PuTTY (.ppk): aprila con PuTTYgen e salvala con «Conversions → Export "
+                          "OpenSSH key», poi scegli quel file")
+    err = None
+    for cls in [getattr(paramiko, n) for n in ("Ed25519Key", "RSAKey", "ECDSAKey") if hasattr(paramiko, n)]:
+        try:
+            return cls.from_private_key(io.StringIO(txt), password=passphrase or None)
+        except paramiko.PasswordRequiredException as e:
+            raise RemoteError("la chiave è protetta da una frase: scrivila nel campo «Frase della chiave»") from e
+        except Exception as e:                     # noqa: BLE001 - try the next type
+            err = e
+    if passphrase and re.search(r"checkint|decrypt|bad pass|password", str(err), re.I):
+        raise RemoteError("frase della chiave sbagliata")
+    raise RemoteError("non riesco a leggere la chiave (%s)" % err)
+
+
+def connect(cfg: dict | None = None, password: str | None = None, timeout: float = 15, trust_new: bool = False,
+            pkey=None):
+    """An open paramiko SSHClient. With a password or an existing key of the user (pkey, first time): logs in with
+    it and copies FeedLab's key, then FeedLab enters only with its own (neither is saved).
     trust_new: accept and remember a machine never seen before (first connection, after the user saw it)."""
     import paramiko
     cfg = cfg or config()
@@ -136,6 +159,11 @@ def connect(cfg: dict | None = None, password: str | None = None, timeout: float
                       timeout=timeout, banner_timeout=timeout, auth_timeout=timeout, look_for_keys=False,
                       allow_agent=False)
             _authorize(c, pub)
+        elif pkey is not None:                     # «Usa una chiave esistente» (servers with keys only, Ivan 9/12)
+            c.connect(cfg["host"], port=int(cfg.get("port") or 22), username=cfg["user"], pkey=pkey,
+                      timeout=timeout, banner_timeout=timeout, auth_timeout=timeout, look_for_keys=False,
+                      allow_agent=False)
+            _authorize(c, pub)
         else:
             c.connect(cfg["host"], port=int(cfg.get("port") or 22), username=cfg["user"], key_filename=str(kp),
                       timeout=timeout, banner_timeout=timeout, auth_timeout=timeout, look_for_keys=False,
@@ -145,6 +173,7 @@ def connect(cfg: dict | None = None, password: str | None = None, timeout: float
                           "reinstallata, premi «Dimentica la macchina» e collegala di nuovo." % cfg["host"]) from e
     except paramiko.AuthenticationException as e:
         raise RemoteError("utente o password non accettati" if password else
+                          "il server non accetta questa chiave per questo utente" if pkey is not None else
                           "la chiave di FeedLab non è accettata: scrivi la password e premi «Collega»") from e
     except (socket.timeout, TimeoutError) as e:
         raise RemoteError("%s non risponde (acceso? indirizzo giusto? SSH attivo?)" % cfg["host"]) from e
@@ -180,15 +209,17 @@ def run(c, cmd: str, timeout: float = 120) -> tuple[int, str]:
     return so.channel.recv_exit_status(), out
 
 
-def first_connect(address: str, user: str, password: str, kind: str = "home", label: str = "") -> dict:
-    """The «Collega» button: address (also user@host:port), user, password -> key copied, machine saved.
-    Returns {'ok', 'fingerprint', 'message'}."""
+def first_connect(address: str, user: str, password: str, kind: str = "home", label: str = "",
+                  key_data: bytes | None = None, key_pass: str | None = None) -> dict:
+    """The «Collega» button: address (also user@host:port), user, password or an existing private key (key_data)
+    -> FeedLab's key copied, machine saved. Returns {'ok', 'fingerprint', 'message'}."""
     u, host, port = parse_address(address)
     user = (user or u).strip()
     if not host or not user:
         raise RemoteError("scrivi l'indirizzo e il nome utente")
     cfg = {"host": host, "user": user, "port": port}
-    c = connect(cfg, password=password or None, trust_new=True)
+    pkey = load_private_key(key_data, key_pass) if key_data else None
+    c = connect(cfg, password=None if pkey else (password or None), trust_new=True, pkey=pkey)
     try:
         fp = fingerprint(c)
     finally:
@@ -379,8 +410,10 @@ BUILD_DIR = "FeedLab-Palace/build"
 APT = ("build-essential gfortran cmake git pkg-config libopenmpi-dev openmpi-bin libopenblas-dev liblapack-dev "
        "python3 curl ca-certificates patchelf")
 # rmaps_base_oversubscribe: OpenMPI counts physical cores only and refused 4 processes on a 4-vCPU machine
-# («not enough slots available», CI 9/12/2026); virtual servers often show vCPUs as hyperthreads
+# («not enough slots available», CI 9/12/2026); virtual servers often show vCPUs as hyperthreads. OpenMPI 5
+# (Debian 13) starts the processes with PRRTE, which ignores the OMPI_ setting: PRTE_MCA_… does it there
 MPI_ENV = ("OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 OMPI_MCA_rmaps_base_oversubscribe=1 "
+           "PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe "
            "OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,vader "
            "OMPI_MCA_btl_vader_single_copy_mechanism=none UCX_TLS=self,sm")
 BUILD_PROBE = ('echo "$(cat ~/{b}/STATE 2>/dev/null)"; '

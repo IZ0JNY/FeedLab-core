@@ -290,13 +290,25 @@ def _add_form(S) -> None:
                            "sola: FeedLab copia la sua chiave sul server e poi entra solo con quella. La password "
                            "non viene salvata."))
         st.caption(i18n.tr("Rete di casa o internet: FeedLab lo capisce da solo dall'indirizzo."))
+        how = st.radio(i18n.tr("Accesso"), ["pw", "key"], horizontal=True, key="srv_new_how",
+                       format_func=lambda k: i18n.tr({"pw": "🔑 Utente e password",
+                                                      "key": "🗝️ Usa una chiave esistente"}[k]),
+                       help=i18n.tr("Chiave esistente: per i server che accettano solo chiavi e rifiutano la "
+                                    "password. Anche la chiave serve una volta sola e non viene salvata."))
         with st.form("srv_new"):
             c = st.columns([3, 2, 2])
             addr = c[0].text_input("Indirizzo", placeholder="192.168.1.50",
                                    help="Indirizzo IP o nome; porta diversa da 22 con «:porta»")
             user = c[1].text_input("Utente", placeholder="ivan")
-            pw = c[2].text_input("Password", type="password", help="Serve solo la prima volta: non viene salvata. "
-                                 "Lasciala vuota se la chiave di FeedLab è già sul server.")
+            kfile, kpass, pw = None, "", ""
+            if how == "pw":
+                pw = c[2].text_input("Password", type="password", help="Serve solo la prima volta: non viene "
+                                     "salvata. Lasciala vuota se la chiave di FeedLab è già sul server.")
+            else:
+                kpass = c[2].text_input("Frase della chiave", type="password",
+                                        help="Solo se la chiave è protetta da una frase (passphrase)")
+                kfile = st.file_uploader(i18n.tr("File della chiave privata (OpenSSH, es. id_ed25519 o id_rsa)"),
+                                         key="srv_new_key")
             label = st.text_input("Nota (facoltativa)", placeholder="es. casa, ufficio", max_chars=30)
             go = st.form_submit_button(i18n.tr("🔗 Collega"), type="primary")
         if go:
@@ -304,7 +316,11 @@ def _add_form(S) -> None:
                 with st.spinner(i18n.tr("Collego...")):
                     _u, _h, _p = palace_remote.parse_address(addr)
                     kind = "home" if servers.address({"host": _h})[1] == "lan" else "cloud"
-                    r = palace_remote.first_connect(addr, user, pw, kind=kind, label=label)
+                    if how == "key" and kfile is None:
+                        raise palace_remote.RemoteError("scegli il file della chiave privata")
+                    r = palace_remote.first_connect(addr, user, pw, kind=kind, label=label,
+                                                    key_data=kfile.getvalue() if kfile is not None else None,
+                                                    key_pass=kpass or None)
                 st.success(i18n.tr(r["message"]))
                 st.caption(i18n.tr("Impronta del server: {f}").format(f=r["fingerprint"]))
                 S["srv_open"] = r["server"]["id"]
