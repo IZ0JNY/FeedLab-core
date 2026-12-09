@@ -69,14 +69,20 @@ def _get(url: str, timeout: float) -> bytes:
 
 
 def list_examples(timeout: float = 10, fetch=None) -> list[dict]:
-    """The examples of esempi/index.json, sorted by frequency. Network errors are raised to the caller."""
+    """The examples of esempi/index.json, sorted by frequency (bands below product.LOW_BANDS_LAST_GHZ at the end).
+    Network errors are raised to the caller."""
     idx = json.loads((fetch or _get)(raw_url(f"{FOLDER}/{INDEX}"), timeout))
     out = []
     for e in idx.get("examples", []):
         if not isinstance(e, dict) or not str(e.get("file", "")).endswith(".json"):
             continue
         out.append({**e, "path": f"{FOLDER}/{e['file']}"})
-    return sorted(out, key=lambda e: float(e.get("f_mhz") or 0))
+    low = float(product.LOW_BANDS_LAST_GHZ) * 1000
+
+    def _key(e):
+        f = float(e.get("f_mhz") or 0)
+        return (0 < f < low, f)
+    return sorted(out, key=_key)
 
 
 def download(example: dict, timeout: float = 20, fetch=None) -> bytes:

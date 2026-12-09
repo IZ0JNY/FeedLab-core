@@ -592,7 +592,8 @@ def choose_solver(S, geo) -> str:
     lg = i18n.get_lang()
     rec, why = advice(geo) if geo is not None else ("openems", "plain")
     keys = list(SOLVERS)
-    pick = _st.radio(i18n.tr("Solutore"), keys, format_func=lambda k: i18n.tr(SOLVERS[k]), horizontal=True,
+    _st.markdown(_solver_logos_css(), unsafe_allow_html=True)
+    pick = _st.radio(i18n.tr("Solutore"), keys, format_func=lambda k: i18n.tr(SOLVERS[k]),
                      index=keys.index(rec), key="fw_solver")
     if geo is not None:
         _st.caption("💡 " + _ADVICE[why][lg])
@@ -627,17 +628,23 @@ def choose_solver(S, geo) -> str:
 
 # ------------------------------------------------------------------ header with the two logos
 def render_header(title: str) -> None:
-    """Tab title with the openEMS and Palace logos (PRO editions), like openems_why.render_header for openEMS."""
-    import html
+    """Tab title of the full-wave tab (PRO editions); the openEMS and Palace logos go on the solver rows
+    (choose_solver), not next to the title (Ivan 9/12/2026)."""
+    _st.header(i18n.tr(title))
+
+
+def _solver_logos_css() -> str:
+    """CSS that draws the openEMS logo on the T-Solver row and the Palace logo on the F-Solver row of the solver
+    choice, vertically centred on the row, the logos one under the other (the option texts get the same width)."""
     from .openems_logo import data_uri as oems_uri
     from .palace_logo import data_uri as pal_uri
-    t = i18n.tr(title)
-    _st.markdown(
-        f'<div style="display:flex;align-items:center;gap:1.1rem;margin:0.4rem 0 0.6rem 0;flex-wrap:wrap">'
-        f'<img src="{oems_uri()}" alt="openEMS" title="openEMS" style="height:3.2rem;width:auto">'
-        f'<img src="{pal_uri()}" alt="Palace" title="Palace (awslabs)" style="height:3.0rem;width:auto">'
-        f'<h2 style="margin:0;padding:0">{html.escape(t)}</h2></div>',
-        unsafe_allow_html=True)
+    row = ".st-key-fw_solver [data-testid=stRadioGroup] > div:nth-child({n}) [data-testid=stRadioOption]"
+    css = (".st-key-fw_solver [data-testid=stRadioOption]{display:flex !important;flex-direction:row;align-items:center;min-height:4.6rem}"
+           ".st-key-fw_solver [data-testid=stRadioOption] [data-testid=stMarkdownContainer] p{min-width:19rem}")
+    for n, uri, w in ((1, oems_uri(), "10rem"), (2, pal_uri(), "10rem")):
+        css += (row.format(n=n) + "::after{content:'';display:block;flex:none;width:" + w + ";height:4rem;"
+                "margin-left:1rem;background:url(" + uri + ") center/contain no-repeat}")
+    return "<style>" + css + "</style>"
 
 
 # ------------------------------------------------------------------ openEMS vs Palace on the same feed
