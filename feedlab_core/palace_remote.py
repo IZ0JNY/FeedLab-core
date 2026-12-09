@@ -693,7 +693,10 @@ def watch(jd: str | Path, extra_cmd: str, on_poll, poll: float = 10.0, give_up_h
             started = float(st) if re.fullmatch(r"\d+(\.\d+)?", st) else 0.0
             if started == 1.0:                     # an older run started without the queue: start unknown
                 started = float(info.get("start") or info.get("submitted") or time.time())
-            on_poll(started, int(vals.get("POS") or 0), rest)
+            try:
+                on_poll(started, int(vals.get("POS") or 0), rest)
+            except Exception as e:                 # noqa: BLE001 - a local slip must not look like a lost network
+                print("aggiornamento locale non riuscito: %s" % e, flush=True)
             if re.fullmatch(r"-?\d+", rc):
                 code = int(rc)
                 break
@@ -801,8 +804,11 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.
             mark_started(jd, started)
             palace_sim.status(jd, "fdtd", note="Palace")
         seen["started"] = started or None
-        if out.strip():
-            (jd / "palace.log").write_text(out)        # progress here while it runs
+        if out.strip():                            # progress here while it runs (UTF-8: Palace writes ω, ⁻¹…)
+            try:
+                (jd / "palace.log").write_text(out, encoding="utf-8", errors="replace")
+            except OSError:
+                pass
 
     code = watch(jd, "tail -c 20000 palace.log 2>/dev/null", on_poll, poll=poll, give_up_h=give_up_h)
     t0 = float(seen["started"] or info.get("start") or info.get("submitted") or time.time())
@@ -823,8 +829,8 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.
         c.close()
     peak = None
     try:
-        m = re.search(r"^Total\s+\S+\s+\S+\s+(\S+)\s*$", (jd / "palace.log").read_text(errors="ignore"), re.M)
-        peak = m.group(1) if m else None
+        from . import palace_local
+        peak = palace_local.peak_memory((jd / "palace.log").read_text(encoding="utf-8", errors="ignore"))
     except Exception:                              # noqa: BLE001
         pass
     (jd / "palace_stats.json").write_text(json.dumps({"palace_s": time.time() - t0, "np": n, "threads": t,
