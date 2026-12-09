@@ -134,6 +134,34 @@ def for_job(info: dict) -> dict:
     return _norm({"id": "", "host": info["host"], "user": info.get("user", ""), "port": info.get("port") or 22})
 
 
+# ------------------------------------------------------------------ home network or internet (from the address)
+_IP: dict = {}
+
+
+def address(cfg: dict) -> tuple[str, str]:
+    """(IP address, "lan" | "internet"): the address resolved here, and whether it is in the private ranges of a home
+    network (192.168.x, 10.x, 172.16–31.x, also 100.64/10 of the VPNs). Ivan 9/12/2026: «si vede indirizzo IP? se
+    fuori o se in casa LAN?»."""
+    import ipaddress
+    import socket
+    h = cfg.get("host", "")
+    if h not in _IP:
+        try:
+            ip = socket.getaddrinfo(h, None)[0][4][0]
+        except OSError:
+            ip = ""
+        _IP[h] = ip
+    ip = _IP[h]
+    try:
+        a = ipaddress.ip_address(ip)
+        lan = a.is_private or a in ipaddress.ip_network("100.64.0.0/10")
+        if a.is_loopback:
+            lan = True
+    except ValueError:
+        return ip or h, (cfg.get("kind") == "home" and "lan") or "internet"
+    return ip, "lan" if lan else "internet"
+
+
 # ------------------------------------------------------------------ what a server has (one SSH round trip)
 def _probe_script() -> str:
     from . import openems_remote as orr

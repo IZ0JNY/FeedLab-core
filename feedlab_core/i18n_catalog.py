@@ -3288,4 +3288,10 @@ ENTRIES = [
      '{b:.1f} / {n} in use ({p}%)'),
     ('{u:.1f} / {t:.0f} GB in uso',
      '{u:.1f} / {t:.0f} GB in use'),
+    ('🏠 LAN di casa',
+     '🏠 Home LAN'),
+    ('🌍 Internet',
+     '🌍 Internet'),
+    ("Rete di casa o internet: FeedLab lo capisce da solo dall'indirizzo.",
+     'Home network or internet: FeedLab tells it by itself from the address.'),
 ]

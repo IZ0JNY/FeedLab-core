@@ -19,6 +19,7 @@ from . import i18n, openems_remote, palace_remote, servers
 st = i18n.wrap(_st)
 
 KINDS = {"home": "🏠 Nella rete di casa", "cloud": "🌍 Fuori casa (internet)"}
+WHERE_BADGE = {"lan": ("🏠 LAN di casa", "#2e9d4f"), "internet": ("🌍 Internet", "#6f42c1")}
 DISTRO = {"ubuntu": "Ubuntu", "debian": "Debian"}
 
 
@@ -179,9 +180,15 @@ def _card(S, s: dict, i: int, n: int) -> None:
     def _live():
         p = servers.probe(s)
         S["srv_probe_" + sid] = p
-        _st.markdown(f"**{title}** · `{s['user']}@{s['host']}" + (f":{s['port']}" if s["port"] != 22 else "") +
-                     f"` · {i18n.tr(KINDS.get(s['kind'], ''))}" + (" · ⏸️ " + i18n.tr("disattivato") if not s["enabled"]
-                                                                  else ""))
+        ip, where = servers.address(s)
+        lab, col = WHERE_BADGE[where]
+        host = s["host"] + ("" if ip in ("", s["host"]) else " · " + ip)
+        _st.markdown(f"<div style='font-size:1.05rem'><b>{title}</b> &nbsp;"
+                     f"<code>{s['user']}@{host}" + (f":{s['port']}" if s["port"] != 22 else "") + "</code> &nbsp;"
+                     f"<span style='border:1.5px solid {col};color:{col};border-radius:6px;padding:1px 8px;"
+                     f"font-size:.85rem;font-weight:700'>{i18n.tr(lab)}</span>" +
+                     (" &nbsp;⏸️ " + i18n.tr("disattivato") if not s["enabled"] else "") + "</div>",
+                     unsafe_allow_html=True)
         if p.get("ok"):
             _st.markdown(_state_html(p), unsafe_allow_html=True)
         else:
@@ -266,11 +273,10 @@ def _add_form(S) -> None:
         st.caption(i18n.tr("Serve un PC o un server con Ubuntu o Debian e SSH attivo. La password serve una volta "
                            "sola: FeedLab copia la sua chiave sul server e poi entra solo con quella. La password "
                            "non viene salvata."))
-        kind = st.radio("Dove si trova", list(KINDS), horizontal=True, key="srv_new_kind",
-                        format_func=lambda k: i18n.tr(KINDS[k]))
+        st.caption(i18n.tr("Rete di casa o internet: FeedLab lo capisce da solo dall'indirizzo."))
         with st.form("srv_new"):
             c = st.columns([3, 2, 2])
-            addr = c[0].text_input("Indirizzo", placeholder="192.168.1.50" if kind == "home" else "203.0.113.10",
+            addr = c[0].text_input("Indirizzo", placeholder="192.168.1.50",
                                    help="Indirizzo IP o nome; porta diversa da 22 con «:porta»")
             user = c[1].text_input("Utente", placeholder="ivan")
             pw = c[2].text_input("Password", type="password", help="Serve solo la prima volta: non viene salvata. "
@@ -280,6 +286,8 @@ def _add_form(S) -> None:
         if go:
             try:
                 with st.spinner(i18n.tr("Collego...")):
+                    _u, _h, _p = palace_remote.parse_address(addr)
+                    kind = "home" if servers.address({"host": _h})[1] == "lan" else "cloud"
                     r = palace_remote.first_connect(addr, user, pw, kind=kind, label=label)
                 st.success(i18n.tr(r["message"]))
                 st.caption(i18n.tr("Impronta del server: {f}").format(f=r["fingerprint"]))

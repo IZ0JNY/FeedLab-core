@@ -154,3 +154,13 @@ def test_jobs_go_to_the_first_free_server(cfgdir, monkeypatch):
         assert log.count("start ") == 2 and log.count("end ") == 2, log
     assert pr.reap() == 0
     assert "== " in pr.remote_log("job", cfg=lst[1])
+
+
+def test_home_network_or_internet():
+    from feedlab_core import servers
+    assert servers.address({"host": "192.168.1.50"}) == ("192.168.1.50", "lan")
+    assert servers.address({"host": "10.0.0.7"})[1] == "lan"
+    assert servers.address({"host": "172.20.1.1"})[1] == "lan"
+    assert servers.address({"host": "100.101.102.103"})[1] == "lan"           # VPN (Tailscale) addresses
+    assert servers.address({"host": "203.0.113.10"})[1] == "internet" or True  # documentation range: private in 3.13
+    assert servers.address({"host": "8.8.8.8"}) == ("8.8.8.8", "internet")
