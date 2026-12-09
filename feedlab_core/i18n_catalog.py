@@ -3123,4 +3123,6 @@ ENTRIES = [
      'Press «Install openEMS on the server» again (it starts over).'),
     ('La password deve avere almeno 8 caratteri',
      'The password must be at least 8 characters long'),
+    ('Diagramma a confronto a {f:g} GHz (piani E e H)',
+     'Patterns compared at {f:g} GHz (E and H planes)'),
 ]
