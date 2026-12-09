@@ -67,23 +67,26 @@ def _pill(solver: str, text: str, big: bool = False) -> str:
 
 
 def _state_html(p: dict) -> str:
-    """What the server does now: the running simulation as a big badge, the queue as small ones."""
+    """What the server does now: «In calcolo» and «In coda» on two rows of the same size, labels in one column and
+    the simulations aligned after them (Ivan 9/12/2026)."""
+    def row(label, body):
+        return (f"<div style='display:grid;grid-template-columns:8.5rem 1fr;align-items:center;margin:1px 0'>"
+                f"<span>{label}</span><span>{body}</span></div>")
     if p["running"]:
         r = p["running"][0]
         sol = r["solver"] if r["solver"] in SOLVER_COLOR else "openems"
         took = _fmt_dur(time.time() - r["started"]) if r["started"] else "?"
         use = (" · " + i18n.tr("{c:.0f} core · {r:.1f} GB RAM").format(c=max(1, round(r["cores_used"])), r=r["rss_gb"])
                if r.get("rss_gb") else "")
-        out = ("<div style='margin:2px 0'>🔵 " + i18n.tr("In calcolo") + ": " +
-               _pill(sol, "· %s · %s%s" % (r["title"] or r["job"], i18n.tr("da {t}").format(t=took), use)) + "</div>")
+        out = row("🔵 " + i18n.tr("In calcolo"),
+                  _pill(sol, "· %s · %s%s" % (r["title"] or r["job"], i18n.tr("da {t}").format(t=took), use)))
     else:
-        out = "<div style='margin:2px 0'>🟢 " + i18n.tr("Libero") + "</div>"
+        out = row("🟢 " + i18n.tr("Libero"), "")
     if p["waiting"]:
-        out += ("<div style='margin:2px 0 4px 0;font-size:.88rem;opacity:.85'>⏳ " +
-                i18n.tr("In coda ({n}):").format(n=len(p["waiting"])) + " " +
-                "".join(_pill(w["solver"] if w["solver"] in SOLVER_COLOR else "openems", "· " + (w["title"] or w["job"]))
-                        for w in p["waiting"]) + "</div>")
-    return out
+        out += row("⏳ " + i18n.tr("In coda ({n})").format(n=len(p["waiting"])),
+                   "".join(_pill(w["solver"] if w["solver"] in SOLVER_COLOR else "openems", "· " + (w["title"] or w["job"]))
+                           for w in p["waiting"]))
+    return "<div style='margin:4px 0 6px 0'>" + out + "</div>"
 
 
 def _bar(label: str, frac: float, text: str) -> None:
@@ -312,8 +315,9 @@ def render(S) -> None:
 
 
 @_st.cache_data(show_spinner=False, ttl=30)
-def _probe_cached(_key: tuple) -> dict:
-    return servers.probe(servers.get(_key[0]) or {"host": _key[1], "user": _key[2], "port": _key[3]})
+def _probe_cached(key: tuple) -> dict:
+    # «key», not «_key»: Streamlit does not hash parameters starting with _ (every server got the first one's probe)
+    return servers.probe(servers.get(key[0]) or {"host": key[1], "user": key[2], "port": key[3]})
 
 
 def summary(S, solver: str) -> bool:
@@ -333,9 +337,9 @@ def summary(S, solver: str) -> bool:
             continue
         ver = p.get(solver)
         ok = ok or bool(ver)
-        busy = _state_line(p)
-        st.markdown("%s **%s** — %s %s · %s" % ("✅" if ver else "⚪", servers.name(s), nm,
-                                                ver if ver else i18n.tr("non installato"), busy))
+        st.markdown("%s **%s** — %s %s" % ("✅" if ver else "⚪", servers.name(s), nm,
+                                           ver if ver else i18n.tr("non installato")) + _state_html(p),
+                    unsafe_allow_html=True)
     c = st.columns([1, 4])
     if c[0].button("🔄 Ricontrolla", key="srv_sum_re_" + solver):
         _probe_cached.clear()
@@ -343,3 +347,26 @@ def summary(S, solver: str) -> bool:
     c[1].caption(i18n.tr("Server, installazioni e terminali: scheda «🗄️ Server». Le nuove simulazioni vanno al primo "
                          "server libero."))
     return ok
+
+
+def target_line(solver: str) -> None:
+    """Above the launch buttons: which server the next simulation goes to (the first free one with the solver)."""
+    best, best_n = None, None
+    for s in servers.all_servers():
+        if not s["enabled"]:
+            continue
+        p = _probe_cached((s["id"], s["host"], s["user"], s["port"]))
+        if not servers.ready_for(p, solver):
+            continue
+        n = len(p["running"]) + len(p["waiting"])
+        if best_n is None or n < best_n:
+            best, best_n = s, n
+        if n == 0:
+            break
+    if best is None:
+        st.caption("🗄️ " + i18n.tr("Nessun server pronto per {s}: vedi la scheda «🗄️ Server».").format(
+            s=SOLVER_NAME.get(solver, solver)))
+        return
+    how = i18n.tr("libero, parte subito") if best_n == 0 else i18n.tr("{n} prima in coda").format(n=best_n)
+    st.markdown("🗄️ " + i18n.tr("Andrà su **{s}** ({h}). Puoi chiudere FeedLab e spegnere il PC: i risultati "
+                                "arrivano quando lo riapri.").format(s=servers.name(best), h=how))

@@ -517,6 +517,10 @@ def render_new(S, geo) -> None:
         hi = c3[1].number_input("A (GHz)", 0.1, 400.0, round(1.05 * f0, 3), format="%.3f", key="pal_hi")
         n = c3[2].number_input("Punti", 5, 401, 41, key="pal_n")
         band = (float(lo), float(hi), int(n))
+    from . import product
+    if product.EDITION and palace_local.where() == "remote":   # FeedLab PRO 0.9: which server it goes to
+        from . import app_servers
+        app_servers.target_line("palace")
     if not st.button("▶️ Prepara la maglia e avvia in background", disabled=not ready, key="pal_run"):
         if not ready:
             st.caption("Installa prima Palace (sopra).")
