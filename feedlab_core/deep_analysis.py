@@ -396,9 +396,18 @@ def compare_fast_model(r: DeepResult) -> dict | None:
     try:
         prof_secs = _sections_from_polys(g)
         mm = modematch.simulate(prof_secs, np.linspace(r.freq_ghz[0], r.freq_ghz[-1], 21), n_modes=12)
-        return {"freq_ghz": mm.f_ghz, "s11_db": mm.s11_db}
+        out = {"freq_ghz": mm.f_ghz, "s11_db": mm.s11_db}
     except Exception:
         return None
+    try:                                           # its E/H-plane pattern at f0, for the comparison with the solvers
+        m0 = modematch.simulate(prof_secs, [float(r.f0)], n_modes=16)
+        pat = modematch.aperture_pattern(m0, 0, float(r.f0), n_rho=48, n_phi=60, n_theta=361)
+        ref = max(np.abs(pat.E).max(), np.abs(pat.H).max())
+        out["pattern"] = {"theta": pat.theta_deg, "E_db": 20 * np.log10(np.abs(pat.E) / ref + 1e-12),
+                          "H_db": 20 * np.log10(np.abs(pat.H) / ref + 1e-12)}
+    except Exception:                              # noqa: BLE001 - the S11 alone is still useful
+        pass
+    return out
 
 
 def _sections_from_polys(g: dict) -> list[tuple[float, float]]:
