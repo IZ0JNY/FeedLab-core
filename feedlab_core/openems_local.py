@@ -390,6 +390,22 @@ def install_bindings(python: str, inst: OpenEMSInstall, log=print) -> bool:
     return r.returncode == 0
 
 
+def auto_bindings(own: str | None, inst: OpenEMSInstall, log=lambda m: None) -> dict | None:
+    """Every new version of the program comes with a fresh Python: the openEMS bindings pip-installed into the old
+    one are gone, and the app said «openEMS' Python bindings do not import yet» with a button. When openEMS is
+    installed and its wheels fit the program's own Python, put them back without asking (Ivan, 2026-12-09).
+    Returns the working Python (as find_working_python) or None when it cannot be done by itself: the caller
+    keeps its usual notice and button for that case. Call it once per session, not at every rerun."""
+    if not (own and inst.found):
+        return None
+    info = py_info(own)
+    if not python_support(info, inst)["ok"] or not matching_wheels(inst, info.get("tag", "")):
+        return None
+    if not install_bindings(own, inst, log=log):
+        return None
+    return find_working_python(inst)
+
+
 # ------------------------------------------------------------------ download & guided install
 def _http_json(url: str, timeout: float = 30):
     import urllib.request
@@ -1095,6 +1111,38 @@ def list_jobs() -> list[dict]:
             except Exception:
                 pass
     return out
+
+
+def active_jobs() -> list[dict]:
+    """The simulations at work on this PC, newest first: running, or waiting to start (a queue set for a later
+    hour too). Light enough for every rerun of the page: only the jobs whose runner says running/queued get their
+    full state (and a dead runner makes them «interrotto», so they no longer count)."""
+    out = []
+    try:
+        dirs = sorted(work_dir().iterdir(), reverse=True)
+    except OSError:
+        return out
+    for jd in dirs:
+        if not jd.is_dir() or read_json(jd / "runner.json", tries=3).get("state") not in ("running", "queued"):
+            continue
+        try:
+            j = job_state(jd)
+        except Exception:
+            continue
+        if j["state"] in ("running", "queued"):
+            out.append(j)
+    return out
+
+
+def stop_all() -> int:
+    """Stop every simulation at work on this PC (the running one and the ones waiting in its queues).
+    Returns how many were stopped."""
+    jobs = active_jobs()
+    for q in {j["queue"] for j in jobs if j.get("queue")}:
+        stop_queue(q)
+    for j in jobs:
+        stop_job(j["dir"])
+    return len(jobs)
 
 
 def stop_job(jd: str | Path) -> None:
