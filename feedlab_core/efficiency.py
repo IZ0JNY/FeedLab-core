@@ -164,8 +164,27 @@ class DishBeam:
         return 0.5 * (self.hpbw_E_deg + self.hpbw_H_deg)
 
 
+_BEAM_CACHE: dict = {}
+
+
 def dish_beam(p: Pattern, fD: float, D_mm: float, lam_mm: float, block_diam_ratio: float = 0.0,
               n_u: int = 900) -> DishBeam:
+    """dish_beam_calc, remembered: the same feed and dish give the same beam. The app draws it at every click
+    (0.5–1 s of Bessel functions: most of the time of each click, Ivan 10/12/2026 «sempre molto lento»)."""
+    import hashlib
+    h = hashlib.sha1()
+    for a in (p.theta_deg, p.E, p.H):
+        h.update(np.ascontiguousarray(a).tobytes())
+    key = (h.hexdigest(), float(fD), float(D_mm), float(lam_mm), float(block_diam_ratio), int(n_u))
+    if key not in _BEAM_CACHE:
+        if len(_BEAM_CACHE) > 64:
+            _BEAM_CACHE.clear()
+        _BEAM_CACHE[key] = dish_beam_calc(p, fD, D_mm, lam_mm, block_diam_ratio, n_u)
+    return _BEAM_CACHE[key]
+
+
+def dish_beam_calc(p: Pattern, fD: float, D_mm: float, lam_mm: float, block_diam_ratio: float = 0.0,
+                   n_u: int = 900) -> DishBeam:
     """Secondary (dish) beam from the real illumination of the feed, by aperture integration.
 
     Feed at the focus of a paraboloid (prime focus, or the equivalent paraboloid of an offset dish).

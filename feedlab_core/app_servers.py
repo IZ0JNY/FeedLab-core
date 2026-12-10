@@ -171,9 +171,12 @@ def _terminal(s: dict, p: dict, sid: str) -> None:
     @_st.fragment(run_every=5 if live else None)
     def _show():
         try:
-            txt = palace_remote.remote_log(which, cfg=s)
+            # in the background, never while the page is drawn (Ivan 10/12/2026: slow after changing «Dove»)
+            txt = servers.bg(("srv_log", sid, which), lambda: palace_remote.remote_log(which, cfg=s),
+                             max_age=4 if live else 30, wait=2, default="…")
         except Exception as e:                     # noqa: BLE001
             txt = str(e)
+        txt = txt if isinstance(txt, str) else str(txt.get("message", "")) if isinstance(txt, dict) else ""
         _st.code("\n".join(txt.splitlines()[-15:]) or i18n.tr("(vuoto)"), language=None)
         _st.caption(i18n.tr("Aggiornato alle {t}").format(t=time.strftime("%H:%M:%S")) +
                     (" · " + i18n.tr("si aggiorna da solo ogni 5 secondi") if live else ""))

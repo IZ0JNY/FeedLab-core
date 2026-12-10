@@ -395,7 +395,10 @@ def compare_fast_model(r: DeepResult) -> dict | None:
     g = r.geometry
     try:
         prof_secs = _sections_from_polys(g)
-        mm = modematch.simulate(prof_secs, np.linspace(r.freq_ghz[0], r.freq_ghz[-1], 21), n_modes=12)
+        lo, hi = float(r.freq_ghz[0]), float(r.freq_ghz[-1])
+        if hi - lo < 1e-4 * float(r.f0):            # one frequency (Palace at f0): the curve on ±10 % around it,
+            lo, hi = 0.9 * float(r.f0), 1.1 * float(r.f0)  # else a «line» of one point, invisible (Ivan 10/12/2026)
+        mm = modematch.simulate(prof_secs, np.linspace(lo, hi, 21), n_modes=12)
         out = {"freq_ghz": mm.f_ghz, "s11_db": mm.s11_db}
     except Exception:
         return None

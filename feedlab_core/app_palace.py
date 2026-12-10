@@ -361,9 +361,12 @@ def _terminal(building: bool, failed: bool) -> None:
         @_st.fragment(run_every=5 if building else None)
         def _show():
             try:
-                txt = palace_remote.remote_log(which)
+                from . import servers
+                txt = servers.bg(("pal_log", which), lambda: palace_remote.remote_log(which),
+                                 max_age=4 if building else 30, wait=2, default="…")
             except Exception as e:                 # noqa: BLE001
                 txt = str(e)
+            txt = txt if isinstance(txt, str) else str(txt.get("message", "")) if isinstance(txt, dict) else ""
             # the last lines, newest at the bottom (like the terminal); the whole log with the button below
             _st.code("\n".join(txt.splitlines()[-25:]) or i18n.tr("(vuoto)"), language=None)
             _st.caption(i18n.tr("Aggiornato alle {t}").format(t=__import__("time").strftime("%H:%M:%S")) +

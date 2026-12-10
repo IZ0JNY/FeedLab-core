@@ -3473,4 +3473,7 @@ ENTRIES = [
      "1. Install the **ntfy** app ([Android]({a}) · [iPhone]({i})).\n2. Scan the QR code with the camera: the ntfy app opens already subscribed (Android). On iPhone, press **+** in the app and type the name below.\n3. Press **Send a test**: the notification comes from each server."),
     ("Il server stesso ti manda una notifica quando una simulazione parte (▶), finisce (✅ con l'S11) o va in errore (❌), anche col PC spento; per le simulazioni sul PC la manda il PC. Serve solo l'app gratuita ntfy sul telefono: niente account. Il messaggio dice solo feed, solutore e numero del server (o PC).",
      "The server itself sends you a notification when a simulation starts (▶), ends (✅ with the S11) or fails (❌), also with the PC switched off; for simulations on the PC the PC sends it. You only need the free ntfy app on the phone: no account. The message says only the feed, the solver and the server's number (or PC)."),
+    ("Simulazioni e risultati · openEMS e Palace", "Simulations and results · openEMS and Palace"),
+    ("Curve da mostrare in tutti i grafici", "Curves to show in every chart"),
+    ("Curve nascoste dalla scelta in alto.", "Curves hidden by the choice above."),
 ]
