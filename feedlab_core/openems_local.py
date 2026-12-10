@@ -677,6 +677,19 @@ def save_q(**kw):
             time.sleep(0.05)
 def stopped():
     return os.path.exists(os.path.join(WD, "STOP_" + q["id"]))
+def ntfy(jd, msg):                           # phone notification (ntfy), when switched on in FeedLab PRO
+    n = q.get("ntfy") or {}
+    if not n.get("url"):
+        return
+    try:
+        import urllib.request as u
+        txt = (n.get("notes", {}).get(jd) or "FeedLab") + " · " + msg
+        u.urlopen(u.Request(n["url"], txt.encode("utf-8"), {"Title": "FeedLab PRO"}), timeout=15)
+    except Exception:
+        pass
+def mins(s):
+    s = max(0, int(s))
+    return "%d min" % max(1, round(s / 60)) if s < 5400 else "%dh%02d" % (s // 3600, s % 3600 // 60)
 def busy(qid):
     # a queue started before this one is still at work: not finished and active in the last 3 minutes
     try:
@@ -713,10 +726,15 @@ for jd in q["jobs"]:
     p = subprocess.Popen([q["python"], "-u", script], cwd=jd, stdout=log, stderr=subprocess.STDOUT, env=env,
                          creationflags=NO_WINDOW)
     put(jd, state="running", pid=p.pid, start=t0, runner_pid=os.getpid())
+    ntfy(jd, "\u25b6 partita")
     rc = p.wait(); log.close()
     ok = rc == 0 and os.path.exists(os.path.join(jd, "results.json"))
     stopped_ = os.path.exists(os.path.join(jd, "STOP"))
     put(jd, state="done" if ok else ("stopped" if stopped_ else "error"), rc=rc, end=time.time())
+    if ok:
+        ntfy(jd, "\u2705 finita in " + mins(time.time() - t0))
+    elif not stopped_:
+        ntfy(jd, "\u274c errore")
 save_q(finished=time.time())
 '''
 
@@ -858,6 +876,15 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
     after = [x["id"] for x in queues() if x["active"]] if wait_others else []
     q = {"id": qid, "python": python, "jobs": jobs, "scripts": scripts, "env": env, "created": time.time(),
          "start_at": float(start_at) if start_at else None, "after": after, "name": name}
+    if wait_others:                    # simulations on this PC: phone notification too (Ivan 10/12/2026), PRO only
+        try:
+            from . import notify
+            tp = notify.topic()
+            if tp:
+                q["ntfy"] = {"url": "%s/%s" % (notify.SERVER, tp),
+                             "notes": {j: notify.job_note(read_json(Path(j) / "job.json"), "PC")["text"] for j in jobs}}
+        except Exception:              # noqa: BLE001
+            pass
     qf = wd / f"queue_{qid}.json"
     qf.write_text(json.dumps(q, indent=1))
     for j in jobs:

@@ -42,8 +42,18 @@ QUALITY_HELP = {
 }
 
 
-@_st.cache_data(show_spinner=False, ttl=30)
 def _find() -> dict:
+    # in the background: the page never waits for the servers (Ivan 10/12/2026 «lentissima»)
+    from . import servers
+    if palace_local.where() != "remote":
+        return _find_pc()
+    return servers.bg(("palace_find",), palace_local.find, max_age=30, wait=4,
+                      default={"ok": False, "where": "", "version": "", "root": "",
+                               "message": "Controllo i server…"})
+
+
+@_st.cache_data(show_spinner=False, ttl=30)
+def _find_pc() -> dict:
     return palace_local.find()
 
 
@@ -52,15 +62,17 @@ def _checks() -> list:
     return palace_local.checks()
 
 
-@_st.cache_data(show_spinner=False, ttl=60)
-def _remote_checks(_cfg_key: tuple) -> list:
-    return palace_remote.checks()
+def _remote_checks(cfg_key: tuple) -> list:
+    from . import servers
+    return servers.bg(("palace_checks",) + tuple(cfg_key), palace_remote.checks, max_age=60, wait=6, default=[])
 
 
 def _clear():
-    _find.clear()
+    from . import servers
+    _find_pc.clear()
     _checks.clear()
-    _remote_checks.clear()
+    servers.bg_forget("palace_find")
+    servers.bg_forget("palace_checks")
 
 
 def _install_file(path=None):

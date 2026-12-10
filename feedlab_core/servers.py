@@ -339,6 +339,40 @@ def latest(cfg: dict, max_age: float = 8, wait: float = 0) -> dict:
     return p or {"ok": None, "loading": True, "time": 0}
 
 
+_BG: dict = {}
+
+
+def bg(key, fn, max_age: float = 30, wait: float = 4, default=None):
+    """Last result of fn() at once, refreshed in a background thread when older than max_age: for anything a page
+    shows that needs the network (Ivan 10/12/2026: no SSH while a page is drawn). Waits up to «wait» seconds only
+    the very first time."""
+    now = time.time()
+    v = _BG.get(key)
+    if (v is None or now - v[0] > max_age) and key not in _BUSY:
+        _BUSY.add(key)
+
+        def _go():
+            try:
+                r = fn()
+            except Exception as e:                  # noqa: BLE001
+                r = default if default is not None else {"ok": False, "error": str(e), "message": str(e)}
+            finally:
+                _BUSY.discard(key)
+            _BG[key] = (time.time(), r)
+        threading.Thread(target=_go, daemon=True, name="feedlab-bg").start()
+    if v is None and wait > 0:
+        end = time.time() + wait
+        while time.time() < end and key not in _BG:
+            time.sleep(0.05)
+        v = _BG.get(key)
+    return v[1] if v else default
+
+
+def bg_forget(prefix=None) -> None:
+    for k in [k for k in _BG if prefix is None or (isinstance(k, tuple) and k[0] == prefix)]:
+        _BG.pop(k, None)
+
+
 def cached(cfg: dict, max_age: float = 30) -> dict:
     p = _CACHE.get(_key(cfg))
     if p and time.time() - p.get("time", 0) < max_age:

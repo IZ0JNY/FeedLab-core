@@ -15,12 +15,22 @@ st = i18n.wrap(_st)
 WHERE = {"pc": "💻 Questo PC", "remote": "🗄️ Sui server"}
 
 
-@_st.cache_data(show_spinner=False, ttl=60)
-def _state(_key: tuple) -> dict:
-    try:
-        return openems_remote.state()
-    except Exception as e:                         # noqa: BLE001
-        return {"version": "", "state": "", "progress": "", "tail": "", "error": str(e)}
+def servers_bg_forget() -> None:
+    from . import servers
+    servers.bg_forget("oems_state")
+
+
+def _state(key: tuple) -> dict:
+    # in the background: the page never waits for the server (Ivan 10/12/2026 «lentissima»)
+    from . import servers
+
+    def _go():
+        try:
+            return openems_remote.state()
+        except Exception as e:                     # noqa: BLE001
+            return {"version": "", "state": "", "progress": "", "tail": "", "error": str(e)}
+    return servers.bg(("oems_state",) + tuple(key), _go, max_age=60, wait=4,
+                      default={"version": "", "state": "", "progress": "", "tail": "", "error": ""})
 
 
 def _key() -> tuple:
@@ -80,13 +90,13 @@ def _render_one_server(S, cfg) -> str:
                                 t=openems_remote.OPENEMS_TAG))
     c = st.columns(3)
     if c[0].button("🔄 Ricontrolla", key="oems_r_recheck"):
-        _state.clear()
+        servers_bg_forget()
         _st.rerun()
     if not s.get("version") and not building and not s.get("error"):
         if c[1].button(i18n.tr("⬇️ Installa openEMS sul server"), key="oems_r_install", type="primary"):
             try:
                 r = openems_remote.start_build()
-                _state.clear()
+                servers_bg_forget()
                 st.info("⏳ " + i18n.tr(r["message"]))
             except Exception as e:                 # noqa: BLE001
                 st.error(i18n.tr("Installazione non riuscita: {e}").format(e=i18n.tr(str(e))))

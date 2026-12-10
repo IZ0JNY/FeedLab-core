@@ -278,27 +278,24 @@ def _card(S, s: dict, i: int, n: int) -> None:
     with _st.container(border=True):
         _live()
         p = S.get("srv_probe_" + sid) or {}
-        b = st.columns([1.3, 1.1, 1.1, 1, 0.5, 0.5, 0.9])
-        show = S.get("srv_open") == sid
-        if b[0].button("🔍 Controlla server", key="srv_chk_" + sid):
-            S["srv_open"] = None if show else sid
-            st.rerun()
+        b = [None] + st.columns([1.1, 1.1, 1, 0.5, 0.5, 0.9])
+        show = False                   # «Controlla server» is the closed box under the card (Ivan 10/12/2026)
         if b[1].button("🖥️ Terminale", key="srv_term_" + sid):
             S["srv_term"] = None if S.get("srv_term") == sid else sid
-            st.rerun()
+            _st.rerun(scope="fragment")
         if b[2].button("⏸️ Disattiva" if s["enabled"] else "▶️ Attiva", key="srv_en_" + sid,
                        help="Un server disattivato resta nell'elenco ma non riceve nuove simulazioni"):
             servers.update(sid, enabled=not s["enabled"])
-            st.rerun()
+            _st.rerun(scope="fragment")
         if b[3].button("⚙️ Configura server", key="srv_ren_" + sid):
             S["srv_ren"] = None if S.get("srv_ren") == sid else sid
-            st.rerun()
+            _st.rerun(scope="fragment")
         if b[4].button("⬆️", key="srv_up_" + sid, disabled=i == 0, help="Più in alto: riceve le simulazioni prima"):
             servers.move(sid, up=True)
-            st.rerun()
+            _st.rerun(scope="fragment")
         if b[5].button("⬇️", key="srv_dn_" + sid, disabled=i == n - 1):
             servers.move(sid, up=False)
-            st.rerun()
+            _st.rerun(scope="fragment")
         if b[6].button("🗑️ Rimuovi", key="srv_rm_" + sid):
             S["srv_rm"] = sid
         if p.get("ok"):                # Ivan 10/12: Installa if missing, Rimuovi if there, right on the card
@@ -315,7 +312,7 @@ def _card(S, s: dict, i: int, n: int) -> None:
                         _install(S, s, sid, w)
                 elif c[k].button(REMOVE_LABEL[w], key="srv_unin_%s_%s" % (w, sid), use_container_width=True):
                     S["srv_unin"] = (sid, w)
-                    st.rerun()
+                    _st.rerun(scope="fragment")
         if S.get("srv_unin") and S["srv_unin"][0] == sid:
             w = S["srv_unin"][1]
             st.warning(i18n.tr("Cancello {w} da {n}? Per riaverlo va reinstallato.").format(w=SOLVER_NAME[w], n=title))
@@ -330,9 +327,9 @@ def _card(S, s: dict, i: int, n: int) -> None:
                     st.error(i18n.tr(str(e)))
             if c[1].button("Annulla", key="srv_uninn_" + sid):
                 S["srv_unin"] = None
-                st.rerun()
+                _st.rerun(scope="fragment")
         if S.get("srv_ren") == sid:    # Ivan 10/12: name, address (also a new IP) and user of the server
-            with st.container(border=True):
+            with st.expander(i18n.tr("⚙️ Configura server") + " · " + title, expanded=True):
                 c = st.columns([2, 2, 1.4], vertical_alignment="bottom")
                 lab = c[0].text_input("Nome del server", value=s.get("label", ""), key="srv_renv_" + sid,
                                       placeholder=i18n.tr("es. casa, ufficio"),
@@ -348,50 +345,51 @@ def _card(S, s: dict, i: int, n: int) -> None:
                     else:
                         servers.update(sid, label=lab.strip(), host=host, port=port, user=(usr or _u).strip())
                         S["srv_ren"] = None
-                        st.rerun()
+                        _st.rerun(scope="fragment")
                 if c[1].button("Annulla", key="srv_renn_" + sid):
                     S["srv_ren"] = None
-                    st.rerun()
+                    _st.rerun(scope="fragment")
         if S.get("srv_rm") == sid:
             st.warning(i18n.tr("Rimuovo {n} dall'elenco? Sul server non si cancella niente.").format(n=title))
             c = st.columns(4)
             if c[0].button("Sì, rimuovi", key="srv_rmy_" + sid, type="primary"):
                 servers.remove(sid)
                 S["srv_rm"] = None
-                st.rerun()
+                _st.rerun(scope="fragment")
             if c[1].button("Annulla", key="srv_rmn_" + sid):
                 S["srv_rm"] = None
-                st.rerun()
-        if show:
-            rows = servers.checks(p)
-            _check_rows(rows)
-            hint = servers.disk_hint(p)
-            if hint:
-                st.info("💾 " + hint)
-            miss = [r["install"] for r in rows if r.get("install")]
-            if p.get("ok") and miss:
-                can = p.get("sudo") in ("root", "yes")
-                c = st.columns(3)
-                for k, w in enumerate(miss):
-                    lab = {"palace": "⬇️ Installa Palace (30–60 min)", "openems": "⬇️ Installa openEMS (10–20 min)"}[w]
-                    if c[k].button(lab, key="srv_inst2_%s_%s" % (w, sid), disabled=not can, type="primary"):
-                        _install(S, s, sid, w)
-                script = servers.install_script(p, miss)
-                c[2].download_button("📜 Script di installazione", script.encode(),
-                                     file_name="feedlab-install-%s%s.sh" % (p.get("distro") or "linux",
-                                                                            p.get("version") or ""),
-                                     mime="text/x-sh", key="srv_script_" + sid,
-                                     help="Per installare a mano (sudo sh feedlab-install.sh) quando FeedLab non "
-                                          "può usare sudo")
-                if not can:
-                    st.caption(i18n.tr("Questo utente non può installare pacchetti: fai eseguire lo script una volta "
-                                       "a chi gestisce il server, poi premi «Controlla server»."))
-            if any(r.get("rebuild") for r in rows) and st.button("🔧 Ricompila Palace con OpenMPI",
-                                                                 key="srv_rebuild_" + sid):
-                try:
-                    st.info("⏳ " + i18n.tr(palace_remote.start_build(cfg=s)["message"]))
-                except Exception as e:             # noqa: BLE001
-                    st.error(str(e))
+                _st.rerun(scope="fragment")
+        if p.get("ok") is not None:    # Ivan 10/12: with the arrow, closed at first
+            with st.expander(i18n.tr("🔍 Controlla server") + " · " + title, expanded=show):
+                rows = servers.checks(p)
+                _check_rows(rows)
+                hint = servers.disk_hint(p)
+                if hint:
+                    st.info("💾 " + hint)
+                miss = [r["install"] for r in rows if r.get("install")]
+                if p.get("ok") and miss:
+                    can = p.get("sudo") in ("root", "yes")
+                    c = st.columns(3)
+                    for k, w in enumerate(miss):
+                        lab = {"palace": "⬇️ Installa Palace (30–60 min)", "openems": "⬇️ Installa openEMS (10–20 min)"}[w]
+                        if c[k].button(lab, key="srv_inst2_%s_%s" % (w, sid), disabled=not can, type="primary"):
+                            _install(S, s, sid, w)
+                    script = servers.install_script(p, miss)
+                    c[2].download_button("📜 Script di installazione", script.encode(),
+                                         file_name="feedlab-install-%s%s.sh" % (p.get("distro") or "linux",
+                                                                                p.get("version") or ""),
+                                         mime="text/x-sh", key="srv_script_" + sid,
+                                         help="Per installare a mano (sudo sh feedlab-install.sh) quando FeedLab non "
+                                              "può usare sudo")
+                    if not can:
+                        st.caption(i18n.tr("Questo utente non può installare pacchetti: fai eseguire lo script una volta "
+                                           "a chi gestisce il server, poi premi «Controlla server»."))
+                if any(r.get("rebuild") for r in rows) and st.button("🔧 Ricompila Palace con OpenMPI",
+                                                                     key="srv_rebuild_" + sid):
+                    try:
+                        st.info("⏳ " + i18n.tr(palace_remote.start_build(cfg=s)["message"]))
+                    except Exception as e:             # noqa: BLE001
+                        st.error(str(e))
         if S.get("srv_term") == sid:     # Ivan 10/12: an arrow to hide the terminal
             with st.expander(i18n.tr("🖥️ Terminale") + " · " + title, expanded=True):
                 _terminal(s, p, sid)
@@ -439,7 +437,7 @@ def _add_form(S) -> None:
                 st.success(i18n.tr(r["message"]))
                 st.caption(i18n.tr("Impronta del server: {f}").format(f=r["fingerprint"]))
                 S["srv_add_n"] = S.get("srv_add_n", 0) + 1
-                st.rerun()
+                _st.rerun(scope="fragment")
             except Exception as e:                 # noqa: BLE001
                 st.error(i18n.tr("Collegamento non riuscito: {e}").format(e=i18n.tr(str(e))))
         with st.expander(i18n.tr("La chiave di FeedLab (per chi gestisce il server)")):
@@ -450,6 +448,12 @@ def _add_form(S) -> None:
 
 
 def render(S) -> None:
+    # Ivan 10/12/2026 «è ancora lentissima»: a click here reran the whole program (every tab). The tab is a
+    # fragment: its buttons rerun only this tab.
+    _st.fragment(_render)(S)
+
+
+def _render(S) -> None:
     st.subheader("🗄️ Server per Palace e openEMS")
     st.caption("I PC Linux e i server dove girano le simulazioni full-wave, nella rete di casa o fuori. Ogni nuova "
                "simulazione va al primo server libero dell'elenco; se sono tutti occupati, a quello con la coda più "
@@ -472,23 +476,25 @@ def _notify_section(S) -> None:
     with the PC switched off. No account: a topic nobody can guess, scanned with the ntfy app."""
     from . import notify
     t = notify.topic()
-    with st.expander(i18n.tr("📱 Avviso sul telefono quando una simulazione finisce"), expanded=bool(t)):
+    with st.expander(i18n.tr("📱 Avviso sul telefono quando una simulazione finisce"), expanded=False):
         st.caption(i18n.tr("Il server stesso ti manda una notifica quando una simulazione parte (▶), finisce (✅ con "
-                           "l'S11) o va in errore (❌), anche col PC spento. Serve solo l'app gratuita ntfy sul telefono: niente "
-                           "account. Il messaggio dice solo feed, solutore e numero del server."))
+                           "l'S11) o va in errore (❌), anche col PC spento; per le simulazioni sul PC la manda il PC. "
+                           "Serve solo l'app gratuita ntfy sul telefono: niente account. Il messaggio dice solo feed, "
+                           "solutore e numero del server (o PC)."))
         if not t:
             if st.button(i18n.tr("🔔 Attiva le notifiche"), key="ntfy_on", type="primary"):
                 notify.set_topic(notify.new_topic())
-                notify.push_all()
-                _st.rerun()
+                notify.push_all_bg()
+                _st.rerun(scope="fragment")
             return
         c = st.columns([1, 2], vertical_alignment="top")
-        svg = notify.qr_svg(notify.subscribe_url(t))
+        svg = notify.qr_svg(notify.app_url(t))
         if svg:
             c[0].markdown("<div style='max-width:220px'>%s</div>" % svg, unsafe_allow_html=True)
         links = notify.app_links()
         c[1].markdown(i18n.tr("1. Installa l'app **ntfy** ([Android]({a}) · [iPhone]({i})).\n"
-                              "2. Inquadra il codice QR, oppure nell'app premi **+** e scrivi il nome qui sotto.\n"
+                              "2. Inquadra il codice QR con la fotocamera: si apre l'app ntfy già iscritta (Android). "
+                              "Su iPhone, nell'app premi **+** e scrivi il nome qui sotto.\n"
                               "3. Premi **Manda una prova**: la notifica arriva da ogni server.").format(
                                   a=links["android"], i=links["ios"]))
         c[1].code(t, language=None)
@@ -503,14 +509,14 @@ def _notify_section(S) -> None:
             if st.button(i18n.tr("Salva"), key="ntfy_save"):
                 try:
                     notify.set_topic(nt)
-                    notify.push_all()
-                    _st.rerun()
+                    notify.push_all_bg()
+                    _st.rerun(scope="fragment")
                 except ValueError as e:
                     st.error(i18n.tr(str(e)))
         if b[2].button(i18n.tr("🔕 Disattiva"), key="ntfy_off"):
             notify.set_topic("")
-            notify.push_all("")
-            _st.rerun()
+            notify.push_all_bg("")
+            _st.rerun(scope="fragment")
 
 
 def summary(S, solver: str) -> bool:
@@ -554,6 +560,28 @@ def running_line() -> None:
     st.info(head + ": " + "; ".join(parts) + " — " + i18n.tr("dettagli in ③ Simulazioni"))
 
 
+def _load(s: dict) -> tuple:
+    """(running, waiting) on the server now, from the last probe."""
+    p = servers.latest(s, wait=0)
+    return len(p.get("running") or []), len(p.get("waiting") or [])
+
+
+def _load_names(lst: list) -> dict:
+    """«Server 1 · Contabo · libero», «Server 2 · 1 in corso, 2 in coda», and «(il più libero)» on the best one
+    (Ivan 10/12/2026: «dire quale server è libero o ha la coda più libera»)."""
+    loads = {s["id"]: _load(s) for s in lst}
+    best = min(lst, key=lambda s: (sum(loads[s["id"]]), lst.index(s)))["id"] if len(lst) > 1 else None
+    out = {}
+    for s in lst:
+        r, w = loads[s["id"]]
+        txt = i18n.tr("libero") if not r and not w else ", ".join(
+            x for x in ((i18n.tr("{n} in corso").format(n=r) if r else ""),
+                        (i18n.tr("{n} in coda").format(n=w) if w else "")) if x)
+        out[s["id"]] = "🗄️\u00a0" + servers.name(s) + " · " + txt + \
+            (" · ⭐ " + i18n.tr("il più libero") if s["id"] == best else "")
+    return out
+
+
 def target_line(solver: str) -> None:
     """«Server»: the first free one (default) or a server of the list, by name (Ivan 10/12/2026). The choice is kept
     in the settings, so the background jobs read it too (servers.pick)."""
@@ -562,7 +590,7 @@ def target_line(solver: str) -> None:
         return None
     ids = [""] + [s["id"] for s in lst]
     names = {"": i18n.tr("Primo server libero")}
-    names.update({s["id"]: servers.name(s) for s in lst})
+    names.update(_load_names(lst))
     cur = servers.chosen(solver)
     v = st.radio("Server", ids, index=ids.index(cur) if cur in ids else 0, format_func=lambda k: names[k],
                  horizontal=True, key="srv_pick_" + solver,
@@ -570,3 +598,31 @@ def target_line(solver: str) -> None:
                           "altrimenti a quello con la coda più corta. Scegliendo un server va nella sua coda.")
     if v != cur:
         servers.choose(solver, v)
+
+
+def where_line(solver: str = "openems", key: str = "oems_where_pick") -> tuple:
+    """«Dove»: this PC or a server (the first free one, or one by name), on one row of dots, in Nuova analisi
+    (Ivan 10/12/2026: «dove lo metto qui il server?»). Returns ("pc", None) or ("remote", server or None for the
+    first free one). Saves the choice: openems_remote.where() and servers.choose()."""
+    from . import openems_remote
+    lst = [s for s in servers.all_servers() if s["enabled"]]
+    if not lst:
+        return "pc", None
+    ok = [s for s in lst if servers.latest(s, wait=0).get(solver) or servers.latest(s, wait=0).get("ok") is None]
+    ids = ["pc"] + ([""] if len(ok) > 1 else []) + [s["id"] for s in ok]
+    names = {"pc": "💻 " + i18n.tr("Questo PC"), "": "🗄️ " + i18n.tr("Primo server libero")}
+    names.update(_load_names(ok))
+    cur = "pc" if openems_remote.where() != "remote" else servers.chosen(solver)
+    if cur not in ids:
+        cur = ids[1] if len(ids) > 1 and openems_remote.where() == "remote" else "pc"
+    v = st.radio("Dove", ids, index=ids.index(cur), format_func=lambda k: names[k], horizontal=True,
+                 key=key,
+                 help="Su un server la simulazione va nella sua coda e gira anche con il PC spento; i risultati "
+                      "arrivano quando riapri FeedLab PRO.")
+    if v != cur:
+        openems_remote.set_where("pc" if v == "pc" else "remote")
+        if v != "pc":
+            servers.choose(solver, v)
+    if v == "pc":
+        return "pc", None
+    return "remote", (servers.get(v) if v else (ok[0] if ok else None))

@@ -24,9 +24,10 @@ def topic() -> str:
 
 
 def new_topic() -> str:
-    """«feedlab-» and 12 random letters and digits (62^12 ≈ 3·10^21: nobody finds it by trying)."""
+    """«fl-» and 10 random letters and digits, short enough to write by hand (Ivan 10/12/2026: «lunghissimo»);
+    36^10 ≈ 3.7·10^15: nobody finds it by trying."""
     a = string.ascii_lowercase + string.digits
-    return "feedlab-" + "".join(secrets.choice(a) for _ in range(12))
+    return "fl-" + "".join(secrets.choice(a) for _ in range(10))
 
 
 def valid(t: str) -> bool:
@@ -42,6 +43,13 @@ def set_topic(t: str) -> None:
 
 def subscribe_url(t: str | None = None) -> str:
     return "%s/%s" % (SERVER, t or topic())
+
+
+def app_url(t: str | None = None) -> str:
+    """The link that opens the ntfy app already subscribed (Android: ntfy://host/topic, docs.ntfy.sh/subscribe/phone):
+    the QR code holds this, not the web page (Ivan 10/12/2026: «apre pagina web sul cell»)."""
+    host = SERVER.split("://", 1)[-1].rstrip("/")
+    return "ntfy://%s/%s?display=FeedLab%%20PRO" % (host, t or topic())
 
 
 def job_note(meta: dict, server_name: str) -> dict:
@@ -72,7 +80,7 @@ def job_note(meta: dict, server_name: str) -> dict:
 NOTIFY_SH = r"""
 notify() {
   T=$(cat "$HOME/@@FILE@@" 2>/dev/null | tr -cd 'A-Za-z0-9_-')
-  [ -n "$T" ] || return 0
+  if [ -z "$T" ]; then echo "$(date '+%F %T') $(basename "$PWD") $1 nessun canale" >> "$HOME/FeedLab-Palace/notify.log" 2>/dev/null; return 0; fi
   [ -f STOP ] && return 0
   M=$(python3 - "$1" <<'PY' 2>/dev/null
 import csv, glob, json, math, re, sys, time
@@ -139,6 +147,9 @@ PY
   else
     python3 -c "import sys,urllib.request as u; u.urlopen(u.Request(sys.argv[1], sys.argv[2].encode(), {'Title': 'FeedLab PRO'}), timeout=30)" "@@SERVER@@/$T" "$M" > /dev/null 2>&1
   fi
+  k=$?
+  # what was sent, to which channel and how it went (Ivan 10/12/2026: an end notification never arrived)
+  echo "$(date '+%F %T') $(basename "$PWD") $1 canale=$T esito=$k $M" >> "$HOME/FeedLab-Palace/notify.log" 2>/dev/null
   return 0
 }
 """.replace("@@FILE@@", REMOTE_FILE).replace("@@SERVER@@", SERVER)
@@ -158,20 +169,22 @@ def push_topic(c, t: str | None = None) -> None:
 def push_all(t: str | None = None) -> list[str]:
     """The topic on every enabled server. Returns the names of the servers that could not be reached."""
     from . import servers
-    from .palace_remote import connect
     bad = []
     for s in servers.all_servers():
         if not s["enabled"]:
             continue
         try:
-            c = connect(s, timeout=10)
-            try:
-                push_topic(c, t)
-            finally:
-                c.close()
+            push_topic(servers.conn(s), t)          # the shared connection
         except Exception:                          # noqa: BLE001
+            servers.drop(s)
             bad.append(servers.name(s))
     return bad
+
+
+def push_all_bg(t: str | None = None) -> None:
+    """push_all in the background: the page (and the QR code) shows at once (Ivan 10/12/2026: the QR came late)."""
+    import threading
+    threading.Thread(target=push_all, args=(t,), daemon=True, name="feedlab-ntfy").start()
 
 
 def test_from_servers(t: str | None = None) -> list[tuple[str, bool, str]]:
