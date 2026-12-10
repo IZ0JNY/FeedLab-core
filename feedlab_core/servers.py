@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import threading
 import time
 
 from . import openems_local as oel
@@ -237,21 +238,67 @@ def _web(s: str) -> dict:
     return {"title": d.get("title", ""), "solver": d.get("solver", "openems"), "est_time_s": d.get("est_time_s")}
 
 
-def probe(cfg: dict, timeout: float = 10, c=None) -> dict:
-    """What the server has and is doing now; {'ok': False, 'error'} when it does not answer."""
+# ------------------------------------------------------------------ live state, never on the page's time
+# Ivan 10/12/2026 «è lentissima questa pagina»: every rerun opened a new SSH connection to every server and waited
+# for its probe. Now one SSH connection per server stays open and is reused, and the probe runs in a background
+# thread: the page only reads the last result (latest) and never waits for the network.
+_POOL: dict = {}
+_POOL_LOCK = threading.Lock()
+_KEY_LOCKS: dict = {}
+_BUSY: set = set()
+
+
+def conn(cfg: dict, timeout: float = 10):
+    """The open SSH connection to this server, made once and reused (keep-alive every 30 s)."""
     from . import palace_remote as pr
-    own = c is None
-    try:
-        c = c or pr.connect(cfg, timeout=timeout)
-    except Exception as e:                          # noqa: BLE001
-        return {"ok": False, "error": str(e), "time": time.time()}
-    try:
-        _, out = pr.run(c, _probe_script(), timeout=60)
-    except Exception as e:                          # noqa: BLE001
-        return {"ok": False, "error": str(e), "time": time.time()}
-    finally:
-        if own:
+    k = _key(cfg)
+    with _POOL_LOCK:
+        lock = _KEY_LOCKS.setdefault(k, threading.Lock())
+    with lock:
+        c = _POOL.get(k)
+        if c is not None:
+            t = c.get_transport()
+            if t is not None and t.is_active():
+                return c
+            drop(cfg)
+        c = pr.connect(cfg, timeout=timeout)
+        t = c.get_transport()
+        if t is not None:
+            t.set_keepalive(30)
+        _POOL[k] = c
+        return c
+
+
+def drop(cfg: dict) -> None:
+    """Forget (and close) the shared connection, e.g. after an error: the next call makes a new one."""
+    c = _POOL.pop(_key(cfg), None)
+    if c is not None:
+        try:
             c.close()
+        except Exception:                           # noqa: BLE001
+            pass
+
+
+def run_shared(cfg: dict, cmd: str, timeout: float = 60) -> tuple[int, str]:
+    """Run a command on the shared connection; one new try with a fresh connection if the old one died."""
+    from . import palace_remote as pr
+    try:
+        return pr.run(conn(cfg), cmd, timeout=timeout)
+    except Exception:                               # noqa: BLE001
+        drop(cfg)
+        return pr.run(conn(cfg), cmd, timeout=timeout)
+
+
+def probe(cfg: dict, timeout: float = 10, c=None) -> dict:
+    """What the server has and is doing now; {'ok': False, 'error'} when it does not answer. Waits for the
+    network: the page uses latest() instead."""
+    from . import palace_remote as pr
+    try:
+        out = pr.run(c, _probe_script(), timeout=60)[1] if c is not None else run_shared(cfg, _probe_script())[1]
+    except Exception as e:                          # noqa: BLE001
+        p = {"ok": False, "error": str(e), "time": time.time()}
+        _CACHE[_key(cfg)] = p
+        return p
     p = parse_probe(out)
     _CACHE[_key(cfg)] = p
     return p
@@ -259,6 +306,37 @@ def probe(cfg: dict, timeout: float = 10, c=None) -> dict:
 
 def _key(cfg: dict) -> tuple:
     return cfg.get("host"), cfg.get("user"), int(cfg.get("port") or 22)
+
+
+def refresh(cfg: dict) -> None:
+    """Probe this server again in the background (one probe at a time per server)."""
+    k = _key(cfg)
+    with _POOL_LOCK:
+        if k in _BUSY:
+            return
+        _BUSY.add(k)
+
+    def _go():
+        try:
+            probe(dict(cfg))
+        finally:
+            _BUSY.discard(k)
+    threading.Thread(target=_go, daemon=True, name="feedlab-probe-%s" % (cfg.get("host") or "")).start()
+
+
+def latest(cfg: dict, max_age: float = 8, wait: float = 0) -> dict:
+    """The last probe of this server, at once; a new one starts in the background when it is older than max_age.
+    {'ok': None, 'loading': True} until the first one arrives (or wait up to «wait» seconds for it)."""
+    k = _key(cfg)
+    p = _CACHE.get(k)
+    if not p or time.time() - p.get("time", 0) > max_age:
+        refresh(cfg)
+    if not p and wait > 0:
+        end = time.time() + wait
+        while time.time() < end and not _CACHE.get(k):
+            time.sleep(0.05)
+        p = _CACHE.get(k)
+    return p or {"ok": None, "loading": True, "time": 0}
 
 
 def cached(cfg: dict, max_age: float = 30) -> dict:
@@ -395,11 +473,8 @@ def uninstall_cmd(w: str) -> str:
 def uninstall(s: dict, w: str) -> str:
     """Remove Palace or openEMS from server s; returns the message to show."""
     from . import i18n, palace_remote
-    c = palace_remote.connect(s, timeout=15)
-    try:
-        _, out = palace_remote.run(c, uninstall_cmd(w), timeout=600)
-    finally:
-        c.close()
+    _, out = run_shared(s, uninstall_cmd(w), timeout=600)
+    refresh(s)
     sw = "Palace" if w == "palace" else "openEMS"
     if "BUSY" in out:
         raise RuntimeError(i18n.tr(UNINSTALL_BUSY).format(n=name(s), w=sw))

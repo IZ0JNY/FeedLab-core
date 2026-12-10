@@ -32,8 +32,8 @@ def ready() -> bool:
     """openEMS will run on the servers and at least one has it installed (FeedLab PRO 0.9: more servers)."""
     if openems_remote.where() != "remote":
         return False
-    from . import app_servers, servers
-    return any(app_servers._probe_cached((s["id"], s["host"], s["user"], s["port"])).get("openems")
+    from . import servers
+    return any(servers.latest(s, max_age=30, wait=4).get("openems")
                for s in servers.all_servers() if s["enabled"])
 
 

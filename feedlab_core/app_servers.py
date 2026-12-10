@@ -198,6 +198,7 @@ def _install(S, s: dict, sid: str, w: str) -> None:
         r = palace_remote.start_build(cfg=s) if w == "palace" else openems_remote.start_build(cfg=s)
         st.info("⏳ " + i18n.tr(r["message"]))
         S["srv_term"] = sid
+        servers.refresh(s)
     except Exception as e:     # noqa: BLE001
         st.error(i18n.tr("Installazione non riuscita: {e}").format(e=i18n.tr(str(e))))
 
@@ -224,13 +225,37 @@ def _distro_icon(p: dict) -> str:
             "</g></svg>" % (col, path))
 
 
+CPU_ICON = ("<svg viewBox='0 0 32 32' width='30' height='30' style='vertical-align:-7px'>"
+            "<g stroke='#5b6b7f' stroke-width='2' stroke-linecap='round'>"
+            "<path d='M11 2v4M16 2v4M21 2v4M11 26v4M16 26v4M21 26v4M2 11h4M2 16h4M2 21h4M26 11h4M26 16h4M26 21h4'/></g>"
+            "<rect x='6' y='6' width='20' height='20' rx='3' fill='#2563eb'/>"
+            "<rect x='11' y='11' width='10' height='10' rx='1.5' fill='#93c5fd'/></svg>")
+RAM_ICON = ("<svg viewBox='0 0 32 32' width='34' height='30' style='vertical-align:-7px'>"
+            "<path d='M2 9h28v13h-12l-1 2h-2l-1-2H2z' fill='#16a34a'/>"
+            "<g fill='#bbf7d0'><rect x='5' y='12' width='4' height='6' rx='.8'/><rect x='11' y='12' width='4' height='6' rx='.8'/>"
+            "<rect x='17' y='12' width='4' height='6' rx='.8'/><rect x='23' y='12' width='4' height='6' rx='.8'/></g>"
+            "<g stroke='#a16207' stroke-width='1.6'><path d='M5 22v3M8 22v3M11 22v3M14 22v3M20 22v3M23 22v3M26 22v3'/></g></svg>")
+
+
+def _avail_html(p: dict) -> str:
+    """Top right of the card, opposite the logo (Ivan 10/12/2026): the server's cores and RAM, and how much is free now."""
+    if not p.get("ok"):
+        return ""
+    free_c = max(0.0, p["cores"] * (1 - p["cpu_pct"] / 100.0))
+    free = i18n.tr("liberi ora: {c:.1f} core · {r:.0f} GB").format(c=free_c, r=p["ram_free_gb"])
+    return (f"<div style='margin-left:auto;text-align:right;line-height:1.25'>"
+            f"<div style='font-size:1.35rem;font-weight:700;white-space:nowrap'>{CPU_ICON} {p['cores']} core &nbsp;&nbsp;"
+            f"{RAM_ICON} {p['ram_gb']:.0f} GB RAM</div>"
+            f"<div style='font-size:.9rem;color:#2e7d32;font-weight:600'>{free}</div></div>")
+
+
 def _card(S, s: dict, i: int, n: int) -> None:
     sid = s["id"]
     title = servers.name(s)
 
-    @_st.fragment(run_every=15)
+    @_st.fragment(run_every=5)        # reads the last probe only: the network is in the background (servers.latest)
     def _live():
-        p = servers.probe(s)
+        p = servers.latest(s, wait=4)  # waits only the very first time, when nothing is known yet
         S["srv_probe_" + sid] = p
         ip, where = servers.address(s)
         lab, col = WHERE_BADGE[where]
@@ -240,9 +265,11 @@ def _card(S, s: dict, i: int, n: int) -> None:
                      f"<code>{s['user']}@{host}" + (f":{s['port']}" if s["port"] != 22 else "") + "</code> &nbsp;"
                      f"<span style='border:1.5px solid {col};color:{col};border-radius:6px;padding:1px 8px;"
                      f"font-size:.85rem;font-weight:700'>{i18n.tr(lab)}</span>" +
-                     (" &nbsp;⏸️ " + i18n.tr("disattivato") if not s["enabled"] else "") + "</div></div>",
-                     unsafe_allow_html=True)
-        if p.get("ok"):
+                     (" &nbsp;⏸️ " + i18n.tr("disattivato") if not s["enabled"] else "") + "</div>" +
+                     _avail_html(p) + "</div>", unsafe_allow_html=True)
+        if p.get("ok") is None:
+            _st.markdown("⏳ " + i18n.tr("collegamento al server…"))
+        elif p.get("ok"):
             _st.markdown(_state_html(p), unsafe_allow_html=True)
         else:
             _st.markdown("🔴 " + i18n.tr("non risponde") + ": " + i18n.tr(p.get("error", "")))
@@ -365,8 +392,9 @@ def _card(S, s: dict, i: int, n: int) -> None:
                     st.info("⏳ " + i18n.tr(palace_remote.start_build(cfg=s)["message"]))
                 except Exception as e:             # noqa: BLE001
                     st.error(str(e))
-        if S.get("srv_term") == sid:
-            _terminal(s, p, sid)
+        if S.get("srv_term") == sid:     # Ivan 10/12: an arrow to hide the terminal
+            with st.expander(i18n.tr("🖥️ Terminale") + " · " + title, expanded=True):
+                _terminal(s, p, sid)
 
 
 def _add_form(S) -> None:
@@ -430,6 +458,8 @@ def render(S) -> None:
     lst = servers.all_servers()
     if not lst:
         st.info(i18n.tr("Nessun server ancora: aggiungine uno qui sotto."))
+    for s in lst:                      # all servers at once, in the background
+        servers.latest(s)
     for i, s in enumerate(lst):
         _card(S, s, i, len(lst))
     _add_form(S)
@@ -483,18 +513,13 @@ def _notify_section(S) -> None:
             _st.rerun()
 
 
-@_st.cache_data(show_spinner=False, ttl=30)
-def _probe_cached(key: tuple) -> dict:
-    # «key», not «_key»: Streamlit does not hash parameters starting with _ (every server got the first one's probe)
-    return servers.probe(servers.get(key[0]) or {"host": key[1], "user": key[2], "port": key[3]})
-
-
 def summary(S, solver: str) -> bool:
     """In the full-wave page (① Installazione): one line, no server details (Ivan 9/12/2026: «in full wave non
     voglio vedere info server», «più semplice»); servers, queues, terminals and the web page are in the «🗄️ Server»
     tab. True when at least one enabled server can run this solver."""
     nm = SOLVER_NAME.get(solver, solver)
-    ok = any(servers.ready_for(_probe_cached((s["id"], s["host"], s["user"], s["port"])), solver)
+    # last known state, never waiting for the network except the very first time (at most 4 s)
+    ok = any(servers.ready_for(servers.latest(s, max_age=30, wait=4), solver)
              for s in servers.all_servers() if s["enabled"])
     if ok:
         st.success(i18n.tr("✅ {s} pronto sui server: ogni simulazione va al primo server libero.").format(s=nm))

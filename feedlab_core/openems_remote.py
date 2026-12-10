@@ -115,13 +115,11 @@ def _parse(out: str) -> dict:
 
 def state(c=None, cfg: dict | None = None) -> dict:
     """{'version' (installed, '' if not), 'state' of the build (running/ok/error/''), 'progress', 'tail'}"""
-    own = c is None
-    c = c or pr.connect(cfg, timeout=10)
-    try:
+    if c is None:                                  # shared connection (Ivan 10/12/2026: pages too slow)
+        from . import servers
+        _, out = servers.run_shared(cfg or pr.config(), PROBE, timeout=40)
+    else:
         _, out = pr.run(c, PROBE, timeout=40)
-    finally:
-        if own:
-            c.close()
     return _parse(out)
 
 

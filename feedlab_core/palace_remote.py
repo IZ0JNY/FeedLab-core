@@ -322,14 +322,13 @@ def find(cfg: dict | None = None) -> dict:
     if not cfg:
         return {"ok": False, "where": "", "version": "", "root": "", "message": "Nessuna macchina Linux collegata"}
     name = "%s@%s" % (cfg["user"], cfg["host"])
+    from . import servers
     try:
-        c = connect(cfg)
-        try:
-            p = _probe(c)
-            _, home = run(c, "echo $HOME", timeout=20)
-        finally:
-            c.close()
+        c = servers.conn(cfg)                      # shared connection (Ivan 10/12/2026: pages too slow)
+        p = _probe(c)
+        _, home = run(c, "echo $HOME", timeout=20)
     except Exception as e:                         # noqa: BLE001
+        servers.drop(cfg)
         return {"ok": False, "where": "", "version": "", "root": "", "message": "%s: %s" % (name, e)}
     if p["palace"]:
         return {"ok": True, "where": "remote", "version": p["palace"], "cores": p["cores"],
@@ -520,21 +519,18 @@ def start_build(c=None, log=print, cfg: dict | None = None) -> dict:
 def remote_log(which: str = "build", tail_bytes: int = 12000, cfg: dict | None = None) -> str:
     """What the other machine's terminal shows: the build of Palace ("build") or the last analysis ("job"), the
     last tail_bytes (0 = the whole file). For the «terminal» window of the tab and for debugging."""
-    c = connect(cfg, timeout=10)
-    try:
-        if which in ("build", "openems"):
-            f = "~/%s/build.log" % (BUILD_DIR if which == "build" else BUILD_DIR + "-openems")
-            pre = ""
-        else:                                      # the job running in the queue now, else the newest one
-            pre = ('d=""; for x in $(ls -1d ~/{j}/*/ 2>/dev/null | sort -r); do '
-                   'if [ -f "$x/started" ] && [ ! -f "$x/rc" ]; then d=$x; break; fi; done; '
-                   '[ -n "$d" ] || d=$(ls -td ~/{j}/*/ 2>/dev/null | head -1); '
-                   'f="${{d}}palace.log"; [ -f "$f" ] || f="${{d}}run.log"; echo "== $(basename "$d")"; ').format(j=REMOTE_JOBS)
-            f = '"$f"'
-        cmd = pre + (("tail -c %d %s 2>/dev/null" % (tail_bytes, f)) if tail_bytes else ("cat %s 2>/dev/null" % f))
-        _, out = run(c, cmd, timeout=60)
-    finally:
-        c.close()
+    from . import servers
+    if which in ("build", "openems"):
+        f = "~/%s/build.log" % (BUILD_DIR if which == "build" else BUILD_DIR + "-openems")
+        pre = ""
+    else:                                      # the job running in the queue now, else the newest one
+        pre = ('d=""; for x in $(ls -1d ~/{j}/*/ 2>/dev/null | sort -r); do '
+               'if [ -f "$x/started" ] && [ ! -f "$x/rc" ]; then d=$x; break; fi; done; '
+               '[ -n "$d" ] || d=$(ls -td ~/{j}/*/ 2>/dev/null | head -1); '
+               'f="${{d}}palace.log"; [ -f "$f" ] || f="${{d}}run.log"; echo "== $(basename "$d")"; ').format(j=REMOTE_JOBS)
+        f = '"$f"'
+    cmd = pre + (("tail -c %d %s 2>/dev/null" % (tail_bytes, f)) if tail_bytes else ("cat %s 2>/dev/null" % f))
+    _, out = servers.run_shared(cfg or config(), cmd, timeout=60)   # shared connection (Ivan 10/12: page too slow)
     return out
 
 
