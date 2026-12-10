@@ -480,7 +480,8 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
           cbore: bool = False, cb_depth: float | None = None, cb_dia: float | None = None,
           pins: bool = True, plate_head: str = "allen", plate_tap: bool = False,
           plate_hole_dia: float | None = None, plate_cb_dia: float | None = None,
-          plate_cb_depth: float | None = None, guide_screw: str | None = None, drill: str = "both") -> Mount:
+          plate_cb_depth: float | None = None, guide_screw: str | None = None, drill: str = "both",
+          screw_clear_diam: float | None = None) -> Mount:
     """Holes of the plate and of the feed base for waveguide `wg`.
 
     The 4 holes of the standard flange are reproduced, at the same positions, in the plate and in the feed base:
@@ -606,7 +607,11 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
         choices = plate_screw_options(f_ghz)
         metric = plate_screw if plate_screw in choices else (
             next((k for k, v in UNC_FOR_METRIC.items() if v == plate_screw), choices[0]))
-        _plate_screws(m, system, feed_input_diam, wg, screw=plate_screw_name(metric, system), plate_t=plate_t,
+        # feed and plate place these screws with the same rule: both give the larger of the feed's input Ø and
+        # the plate's circular Ø (screw_clear_diam), so the holes coincide when the two differ (10 GHz project
+        # with its own plate Ø: feed holes at 19 mm, plate holes at 15.5 mm, check 0.9.7)
+        _plate_screws(m, system, max(feed_input_diam, float(screw_clear_diam or 0.0)), wg,
+                      screw=plate_screw_name(metric, system), plate_t=plate_t,
                       head=plate_head, cb_dia=plate_cb_dia, cb_depth=plate_cb_depth, f_ghz=f_ghz)
     if system == "imperial":
         _to_inch_drills(m, wg)

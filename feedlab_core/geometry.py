@@ -420,6 +420,9 @@ COLLAR = {"diam": None, "length": 25.0, "z0": 3.0}    # set COLLAR["diam"] = 40 
 MOUNT = {"wg": None, "system": "metric", "pol": "V", "plate_screw": None, "plate_t": None}
 # base of the feed: "round" (disc) or "square" = same size as the square flange of BASE["wg"] (WR-90, WR-75, WR-42…)
 BASE = {"shape": "round", "wg": None, "thickness": None}     # thickness None = automatic
+# circular guide Ø of the feed and of the λ/4 plate shown now: feed and plate place the plate → feed screws around
+# the larger of the two, so the holes coincide when the plate has its own Ø (flanges.mount, check 0.9.7)
+GUIDE_DIAMS = {"feed": None, "plate": None}
 
 
 def square_base_side() -> float | None:
@@ -578,7 +581,7 @@ def _finish_impl(kind, f, params, profile, t, extra_polys=None, notes=None, desi
                     MOUNT.get("cb_depth"), MOUNT.get("cb_dia"), MOUNT.get("pins", True),
                     MOUNT.get("plate_head") or "allen", bool(MOUNT.get("plate_tap")), MOUNT.get("plate_hole_dia"),
                     MOUNT.get("plate_cb_dia"), MOUNT.get("plate_cb_depth"), MOUNT.get("guide_screw"),
-                    MOUNT.get("drill") or "both")
+                    MOUNT.get("drill") or "both", screw_clear_diam=GUIDE_DIAMS.get("plate"))
         d_need, t_need = mnt.feed_flange_min()
     # base (flange) thickness: chosen by the user (≥ 1 mm) or automatic (enough for the threaded holes)
     t_user = BASE.get("thickness")

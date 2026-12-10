@@ -310,7 +310,10 @@ def design_plate(f_ghz: float, wg: str, circ_diam_mm: float, polarization: str =
                   plate_cb_dia=plate_cb_dia, plate_cb_depth=plate_cb_depth, guide_screw=guide_screw, drill=drill)
         # the plate keeps the λ/4 thickness unless the user sets a thicker body (feed-side pocket)
         body_t = round(max(t, float(plate_t or 0.0)), 2)
-        mnt = mount(wg, holes, polarization, circ_diam_mm, f_ghz, plate_screw, plate_t=body_t, **kw)
+        from .geometry import GUIDE_DIAMS as _GD
+        # the plate → feed screws clear the larger of the two guides, like the feed does (flanges.mount)
+        mnt = mount(wg, holes, polarization, circ_diam_mm, f_ghz, plate_screw, plate_t=body_t,
+                    screw_clear_diam=_GD.get("feed"), **kw)
         outer = max(outer, mnt.flange.A)
     from .flanges import FLANGES
     fl = FLANGES.get(wg)
