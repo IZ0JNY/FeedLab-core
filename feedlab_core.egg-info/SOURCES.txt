@@ -40,6 +40,7 @@ feedlab_core/numinput.py
 feedlab_core/openems_local.py
 feedlab_core/openems_logo.py
 feedlab_core/openems_sim.py
+feedlab_core/openems_stop.py
 feedlab_core/openems_why.py
 feedlab_core/patterns.py
 feedlab_core/plate.py
@@ -71,5 +72,7 @@ tests/test_glossary.py
 tests/test_i18n_catalog.py
 tests/test_lnb_ring.py
 tests/test_numinput.py
+tests/test_openems_stop.py
 tests/test_openems_why.py
 tests/test_updates.py
+tests/test_view3d_controls.py

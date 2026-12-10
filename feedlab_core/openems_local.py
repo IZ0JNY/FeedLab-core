@@ -1077,7 +1077,67 @@ def job_state(jd: str | Path) -> dict:
             "energy_db": -e_db if en else None, "speed_mcs": float(sp[-1]) if sp else None,
             "elapsed_s": elapsed, "eta_s": eta, "error": stt.get("error", ""), "summary": stt,
             "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:],
-            "queue": run.get("queue"), "start_at": run.get("start_at")}
+            "queue": run.get("queue"), "start_at": run.get("start_at"),
+            "failure": failure_kind(log) if state in ("error", "interrotto") else ""}
+
+
+# ------------------------------------------------------------------ memory of this PC
+
+def system_ram() -> dict:
+    """RAM of this PC in MB: {"total_mb", "avail_mb"} (None where the system does not say). No extra package:
+    GlobalMemoryStatusEx on Windows, /proc/meminfo on Linux, sysctl on macOS (total only)."""
+    tot = av = None
+    try:
+        if IS_WIN:
+            import ctypes
+
+            class _MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            m = _MS()
+            m.dwLength = ctypes.sizeof(_MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+                tot, av = m.ullTotalPhys / 2 ** 20, m.ullAvailPhys / 2 ** 20
+        elif os.path.exists("/proc/meminfo"):
+            info = {}
+            for line in open("/proc/meminfo"):
+                k, _, v = line.partition(":")
+                info[k] = float(v.split()[0]) / 1024           # kB -> MB
+            tot, av = info.get("MemTotal"), info.get("MemAvailable", info.get("MemFree"))
+        elif sys.platform == "darwin":
+            out = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=5).stdout
+            tot = float(out.strip()) / 2 ** 20
+    except Exception:
+        pass
+    return {"total_mb": tot, "avail_mb": av}
+
+
+RAM_MAX_SHARE = 0.85      # a run that needs more than this share of the PC's RAM is not started: openEMS stops at once
+                          # with "Failed to allocate aligned memory" (or Windows swaps for hours); the OS needs the rest
+
+
+def ram_verdict(need_mb: float, ram: dict | None = None) -> str:
+    """'ok', 'tight' (more than the RAM free now: close other programs) or 'too_much' (more than RAM_MAX_SHARE of
+    the PC's RAM: it cannot run here). 'ok' when the system does not say how much RAM it has."""
+    ram = system_ram() if ram is None else ram
+    tot, av = ram.get("total_mb"), ram.get("avail_mb")
+    if tot and need_mb > RAM_MAX_SHARE * tot:
+        return "too_much"
+    if av and need_mb > av:
+        return "tight"
+    return "ok"
+
+
+_NO_RAM = re.compile(r"Failed to allocate aligned memory|std::bad_alloc|\bbad_alloc\b|MemoryError|out of memory|"
+                     r"Cannot allocate memory|Unable to allocate", re.I)
+
+
+def failure_kind(log: str) -> str:
+    """Known cause of a failed run, read from its log: 'ram' (the mesh does not fit in this PC's memory) or ''."""
+    return "ram" if _NO_RAM.search(log or "") else ""
 
 
 def time_calibration(jobs: list[dict] | None = None, last: int = 10) -> tuple[float, int]:
