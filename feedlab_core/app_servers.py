@@ -226,6 +226,9 @@ def _card(S, s: dict, i: int, n: int) -> None:
                        help="Un server disattivato resta nell'elenco ma non riceve nuove simulazioni"):
             servers.update(sid, enabled=not s["enabled"])
             st.rerun()
+        if b[3].button("✏️ Rinomina", key="srv_ren_" + sid):
+            S["srv_ren"] = None if S.get("srv_ren") == sid else sid
+            st.rerun()
         if b[4].button("⬆️", key="srv_up_" + sid, disabled=i == 0, help="Più in alto: riceve le simulazioni prima"):
             servers.move(sid, up=True)
             st.rerun()
@@ -234,6 +237,18 @@ def _card(S, s: dict, i: int, n: int) -> None:
             st.rerun()
         if b[6].button("🗑️ Rimuovi", key="srv_rm_" + sid):
             S["srv_rm"] = sid
+        if S.get("srv_ren") == sid:
+            c = st.columns([3, 1, 1], vertical_alignment="bottom")
+            lab = c[0].text_input("Nome del server", value=s.get("label", ""), key="srv_renv_" + sid,
+                                  placeholder=i18n.tr("es. casa, ufficio"),
+                                  help="Compare accanto al numero: «Server 1 · Contabo»")
+            if c[1].button("Salva", key="srv_rens_" + sid, type="primary"):
+                servers.update(sid, label=lab.strip())
+                S["srv_ren"] = None
+                st.rerun()
+            if c[2].button("Annulla", key="srv_renn_" + sid):
+                S["srv_ren"] = None
+                st.rerun()
         if S.get("srv_rm") == sid:
             st.warning(i18n.tr("Rimuovo {n} dall'elenco? Sul server non si cancella niente.").format(n=title))
             c = st.columns(4)
@@ -249,7 +264,7 @@ def _card(S, s: dict, i: int, n: int) -> None:
             _check_rows(rows)
             hint = servers.disk_hint(p)
             if hint:
-                st.info("💾 " + i18n.tr(hint))
+                st.info("💾 " + hint)
             miss = [r["install"] for r in rows if r.get("install")]
             if p.get("ok") and miss:
                 can = p.get("sudo") in ("root", "yes")
@@ -285,7 +300,9 @@ def _card(S, s: dict, i: int, n: int) -> None:
 
 
 def _add_form(S) -> None:
-    with st.expander("➕ Aggiungi un server", expanded=not servers.all_servers()):
+    # Ivan 10/12: once connected, the form closes by itself (a new expander, closed when there are servers)
+    with st.expander("➕ Aggiungi un server", expanded=not servers.all_servers(),
+                     key="srv_add_exp%d" % S.get("srv_add_n", 0)):
         st.caption(i18n.tr("Serve un PC o un server con Ubuntu o Debian e SSH attivo. La password serve una volta "
                            "sola: FeedLab copia la sua chiave sul server e poi entra solo con quella. La password "
                            "non viene salvata."))
@@ -323,7 +340,7 @@ def _add_form(S) -> None:
                                                     key_pass=kpass or None)
                 st.success(i18n.tr(r["message"]))
                 st.caption(i18n.tr("Impronta del server: {f}").format(f=r["fingerprint"]))
-                S["srv_open"] = r["server"]["id"]
+                S["srv_add_n"] = S.get("srv_add_n", 0) + 1
                 st.rerun()
             except Exception as e:                 # noqa: BLE001
                 st.error(i18n.tr("Collegamento non riuscito: {e}").format(e=i18n.tr(str(e))))
@@ -443,5 +460,18 @@ def running_line() -> None:
 
 
 def target_line(solver: str) -> None:
-    """Kept for the callers: the full-wave page no longer names servers (Ivan 9/12/2026)."""
-    return None
+    """«Server»: the first free one (default) or a server of the list, by name (Ivan 10/12/2026). The choice is kept
+    in the settings, so the background jobs read it too (servers.pick)."""
+    lst = [s for s in servers.all_servers() if s["enabled"]]
+    if len(lst) < 2:
+        return None
+    ids = [""] + [s["id"] for s in lst]
+    names = {"": i18n.tr("Primo server libero")}
+    names.update({s["id"]: servers.name(s) for s in lst})
+    cur = servers.chosen(solver)
+    v = st.selectbox("Server", ids, index=ids.index(cur) if cur in ids else 0, format_func=lambda k: names[k],
+                     key="srv_pick_" + solver,
+                     help="«Primo server libero»: la simulazione va al primo server dell'elenco senza lavori, "
+                          "altrimenti a quello con la coda più corta. Scegliendo un server va nella sua coda.")
+    if v != cur:
+        servers.choose(solver, v)

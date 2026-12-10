@@ -186,3 +186,21 @@ def test_queue_times_after_the_jobs_ahead():
     assert t["d"] == (0, 500, False)
     assert t["f"] == (100, 500, False) and t["g"] == (5000, 5050, False)
     assert t["a"][0] is None
+
+
+def test_chosen_server_gets_the_job(cfgdir, monkeypatch):
+    from feedlab_core import servers, palace_remote as pr
+    a = servers.add("192.168.1.50", "ivan")
+    b = servers.add("203.0.113.7", "root", kind="cloud")
+    ok = {"ok": True, "palace": "0.20", "openems": "0.37", "running": [], "waiting": []}
+    monkeypatch.setattr(servers, "cached", lambda s, max_age=30: dict(ok))
+    assert servers.pick("palace")["id"] == a["id"]                       # first free
+    servers.choose("palace", b["id"])
+    assert servers.chosen("palace") == b["id"] and servers.pick("palace")["id"] == b["id"]
+    assert servers.pick("openems")["id"] == a["id"]                      # the choice is per solver
+    servers.update(b["id"], enabled=False)
+    assert servers.chosen("palace") == "" and servers.pick("palace")["id"] == a["id"]
+    servers.update(b["id"], enabled=True)
+    monkeypatch.setattr(servers, "cached", lambda s, max_age=30: {"ok": False, "error": "timeout"})
+    with pytest.raises(pr.RemoteError, match="Server 2"):
+        servers.pick("palace")

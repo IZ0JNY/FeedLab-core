@@ -324,11 +324,33 @@ def ready_for(p: dict, solver: str) -> bool:
     return bool(p.get("ok") and (p.get("palace") if solver == "palace" else p.get("openems")))
 
 
+CHOICE = "server_choice"     # settings: {solver: server id} chosen in «Nuova analisi»; missing/"" = first free
+
+
+def chosen(solver: str) -> str:
+    sid = (oel.load_settings().get(CHOICE) or {}).get(solver, "")
+    return sid if sid and get(sid).get("enabled") else ""
+
+
+def choose(solver: str, sid: str) -> None:
+    ch = dict(oel.load_settings().get(CHOICE) or {})
+    ch[solver] = sid or ""
+    oel.save_settings(**{CHOICE: ch})
+
+
 def pick(solver: str, extra_load: dict | None = None, max_age: float = 20) -> dict:
     """The server for a new simulation: the first one (in the list order) with the solver installed and nothing
     running or waiting; if all are busy, the one with the shortest queue. extra_load: {server id: jobs already sent
     in this round}. Raises palace_remote.RemoteError when no server can take it."""
     from . import palace_remote as pr
+    sid = chosen(solver)
+    if sid:                                       # the server chosen by the user: its queue, even if busy
+        s = get(sid)
+        p = cached(s, max_age)
+        if ready_for(p, solver):
+            return s
+        raise pr.RemoteError("%s non è pronto per %s (%s)" % (name(s), {"palace": "Palace"}.get(solver, "openEMS"),
+                                                              p.get("error") or "%s non installato" % solver))
     best, best_n = None, None
     seen = []
     for s in all_servers():
@@ -389,12 +411,15 @@ def install_script(p: dict, what: list[str] | None = None) -> str:
     return "\n".join(lines)
 
 
+DISK_HINT = ("Nella cartella dell'utente restano solo {g:.0f} GB liberi. Se sul disco del server c'è spazio non usato, "
+             "chi gestisce il server può montarlo e collegarci le cartelle ~/FeedLab-Palace e ~/.local/share.")
+
+
 def disk_hint(p: dict) -> str:
     """When the home is small but the disk is bigger: say how to give FeedLab the space (no change made)."""
     if p.get("ok") and p.get("disk_gb", 0) and p["free_gb"] < 25:
-        return ("Nella cartella dell'utente ci sono solo %.0f GB liberi. Se il disco del server ha spazio non usato, "
-                "chi lo gestisce può montarlo e collegarci le cartelle ~/FeedLab-Palace e ~/.local/share."
-                % p["free_gb"])
+        from . import i18n
+        return i18n.tr(DISK_HINT).format(g=p["free_gb"])
     return ""
 
 
