@@ -469,8 +469,8 @@ def target_line(solver: str) -> None:
     names = {"": i18n.tr("Primo server libero")}
     names.update({s["id"]: servers.name(s) for s in lst})
     cur = servers.chosen(solver)
-    v = st.selectbox("Server", ids, index=ids.index(cur) if cur in ids else 0, format_func=lambda k: names[k],
-                     key="srv_pick_" + solver,
+    v = st.radio("Server", ids, index=ids.index(cur) if cur in ids else 0, format_func=lambda k: names[k],
+                 horizontal=True, key="srv_pick_" + solver,
                      help="«Primo server libero»: la simulazione va al primo server dell'elenco senza lavori, "
                           "altrimenti a quello con la coda più corta. Scegliendo un server va nella sua coda.")
     if v != cur:
