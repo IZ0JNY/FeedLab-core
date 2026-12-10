@@ -3517,4 +3517,11 @@ ENTRIES = [
      'All the charts above, with the chosen curves, one page per chart.'),
     ("Nessun server risponde in questo momento: controlla nella scheda «🗄️ Server» che siano accesi e raggiungibili.",
      "No server is answering right now: check in the «🗄️ Servers» tab that they are on and reachable."),
+    # LNB ring screws: the run that switches the language may still draw them in Italian (check 0.9.7)
+    ('M3 con dado', 'M3 with nut'),
+    ('M3 con dado (consigliata)', 'M3 with nut (suggested)'),
+    ('M2.5 con dado', 'M2.5 with nut'),
+    ('M2.5 con dado (consigliata)', 'M2.5 with nut (suggested)'),
+    ('M2 avvitata nella plastica', 'M2 driven into the plastic'),
+    ('M2 avvitata nella plastica (consigliata)', 'M2 driven into the plastic (suggested)'),
 ]
