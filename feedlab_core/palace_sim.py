@@ -36,14 +36,14 @@ AIR, PEC, ABC, PORT0 = 1, 10, 20, 30      # ports: 31, 32, ...
 def status(jd: Path, stage: str, **kw) -> None:
     p = Path(jd) / "status.json"
     try:
-        d = json.loads(p.read_text())
+        d = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         d = {}
     d.update(kw, stage=stage, solver="palace", t=time.time())
     tmp = p.with_suffix(".json.tmp")
     for _ in range(40):                    # Windows: retry while the program is reading status.json
         try:
-            tmp.write_text(json.dumps(d))
+            tmp.write_text(json.dumps(d), encoding="utf-8")
             os.replace(tmp, p)
             break
         except OSError:
@@ -101,7 +101,7 @@ def _finish(gmsh, out: Path, info: dict) -> dict:
     info["ram_gb_est"] = round(1.0 + 7.5 * info["unknowns_est"] / 1e6, 1)
     gmsh.write(str(out / "mesh.msh"))
     gmsh.finalize()
-    (out / "mesh_info.json").write_text(json.dumps(info, indent=1))
+    (out / "mesh_info.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     return info
 
 
@@ -228,7 +228,7 @@ def mesh_isolated(geo, out: str | Path, timeout: float = 1200, **kw) -> dict:
                 pk.unlink()
             except OSError:
                 pass
-            return json.loads((out / "mesh_info.json").read_text())
+            return json.loads((out / "mesh_info.json").read_text(encoding="utf-8"))
         last = [ln for ln in (r.stderr or "").strip().splitlines() if ln.strip()]
         errs.append(last[-1][:200] if last else ("Gmsh si è chiuso di colpo (codice %s)" % r.returncode))
     raise RuntimeError("la maglia di tetraedri non si riesce a fare per questo feed (%s). Prova un'altra maglia o "
@@ -241,7 +241,7 @@ def write_config(jd: str | Path, f0_ghz: float | None = None, band: tuple[float,
     """palace.json in the job folder. band = (f_min, f_max, n) adds an adaptive fast sweep (S-parameters);
     the far field is computed at f0."""
     jd = Path(jd)
-    info = json.loads((jd / "mesh_info.json").read_text())
+    info = json.loads((jd / "mesh_info.json").read_text(encoding="utf-8"))
     f0 = float(f0_ghz or info["f0_ghz"])
     tp = [[t, p] for p in PHIS for t in range(0, 181)]
     tp += [[t, p] for t in range(0, 181, 3) for p in range(0, 360, 6)]
@@ -272,9 +272,9 @@ def write_config(jd: str | Path, f0_ghz: float | None = None, band: tuple[float,
                       "Linear": {"Type": "Default", "KSPType": "GMRES", "Tol": 1e-6, "MaxIts": 600,
                                  "MaxSize": 150, "ComplexCoarseSolve": True}}}
     p = jd / "palace.json"
-    p.write_text(json.dumps(cfg, indent=1))
+    p.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     info.update(f0_ghz=f0, band=list(band) if band else None, order=order, excite=excite)
-    (jd / "mesh_info.json").write_text(json.dumps(info, indent=1))
+    (jd / "mesh_info.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     return p
 
 
@@ -286,7 +286,7 @@ def _read_csv(p: Path) -> np.ndarray:
 def post(jd: str | Path) -> dict:
     """postpro/ -> results.json (feedlab-openems-results v2, solver = palace)."""
     jd = Path(jd)
-    info = json.loads((jd / "mesh_info.json").read_text())
+    info = json.loads((jd / "mesh_info.json").read_text(encoding="utf-8"))
     f0 = float(info["f0_ghz"])
     S = _read_csv(jd / "postpro" / "port-S.csv")
     S = S[np.argsort(S[:, 0])]
@@ -338,7 +338,7 @@ def post(jd: str | Path) -> dict:
                 Ep_re=Epc.real.tolist(), Ep_im=Epc.imag.tolist(), Dmax_nf2ff_dbi=Dmax, Prad=1.0)
     stats = {}
     try:
-        stats = json.loads((jd / "palace_stats.json").read_text())
+        stats = json.loads((jd / "palace_stats.json").read_text(encoding="utf-8"))
     except Exception:
         pass
     out = dict(format="feedlab-openems-results", version=2, solver="palace",
@@ -351,7 +351,7 @@ def post(jd: str | Path) -> dict:
                theta=cut0["theta"], phis=PHIS, Et_re=cut0["Et_re"], Et_im=cut0["Et_im"],
                Ep_re=cut0["Ep_re"], Ep_im=cut0["Ep_im"], Dmax_dbi=Dmax, Prad=1.0, cells_per_lambda=None,
                geometry=info.get("geometry") or {})
-    (jd / "results.json").write_text(json.dumps(out))
+    (jd / "results.json").write_text(json.dumps(out), encoding="utf-8")
     i0 = int(np.argmin(np.abs(freq - f0)))
     return {"s11_f0_db": float(20 * np.log10(abs(s11[i0]) + 1e-15)), "Dmax_dbi": float(Dmax),
             **({"s21_f0_db": float(20 * np.log10(abs(s21[i0]) + 1e-15))} if s21 is not None else {})}
@@ -364,7 +364,7 @@ def run_job(jd: str | Path) -> int:
     t0 = time.time()
     try:
         status(jd, "setup")
-        meta = json.loads((jd / "job.json").read_text())
+        meta = json.loads((jd / "job.json").read_text(encoding="utf-8"))
         status(jd, "fdtd", note="Palace")          # same stage name as openEMS: the job list shows it as running
         rc = palace_local.run_palace(jd, np_=int(meta.get("np") or 0), threads=int(meta.get("threads") or 0))
         if rc != 0 or not (jd / "postpro" / "port-S.csv").exists():

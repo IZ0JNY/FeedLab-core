@@ -94,7 +94,7 @@ def load_w1ghz_dat(path_e: str | Path, path_h: str | Path | None = None) -> Patt
     dB are levels below max (positive numbers in W1GHZ files)."""
     def read(p):
         a, m, ph = [], [], []
-        for line in Path(p).read_text(errors="replace").splitlines():
+        for line in Path(p).read_text(errors="replace", encoding="utf-8").splitlines():
             s = line.split("//")[0].strip()
             if not s or not (s[0].isdigit() or s[0] in "-."):
                 continue
@@ -121,7 +121,7 @@ def save_w1ghz_dat(p: Pattern, path_prefix: str | Path) -> None:
     e, h = p.db()
     for tag, d, v in (("e", e, p.E), ("h", h, p.H)):
         lines = [f"{t:.2f}\t{-x:.3f}\t{np.degrees(np.angle(c)):.2f}" for t, x, c in zip(p.theta_deg, d, v)]
-        Path(f"{path_prefix}_{tag}.dat").write_text("\n".join(lines) + f"\n// {p.name} {tag.upper()}-plane, FeedLab\n")
+        Path(f"{path_prefix}_{tag}.dat").write_text("\n".join(lines) + f"\n// {p.name} {tag.upper()}-plane, FeedLab\n", encoding="utf-8")
 
 
 # ---------------- aperture-integration models ----------------

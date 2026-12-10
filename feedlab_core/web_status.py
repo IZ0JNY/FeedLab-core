@@ -414,7 +414,7 @@ def pusher_loop() -> None:
     idle_since = None
     pf = _pusher_pid_file()
     while True:
-        pf.write_text(json.dumps({"pid": os.getpid(), "beat": time.time()}))
+        pf.write_text(json.dumps({"pid": os.getpid(), "beat": time.time()}), encoding="utf-8")
         s = pc_summary()
         push(s)
         if s["jobs"]:

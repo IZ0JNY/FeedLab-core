@@ -56,11 +56,11 @@ def main() -> int:
         jd = palace_local.create_job("prova server", lambda d: palace_sim.mesh_isolated(geo, d, div_air=6.0,
                                                                                          div_metal=16.0),
                                      args.f, kind="iz0jny", quality="Buona")
-        print("   %s tetraedri, %.0f s" % (json.loads((jd / "job.json").read_text())["mesh"].get("n_tets"),
+        print("   %s tetraedri, %.0f s" % (json.loads((jd / "job.json").read_text(encoding="utf-8"))["mesh"].get("n_tets"),
                                          time.time() - t), flush=True)
         t = time.time()
         rc = palace_remote.run_palace(jd, poll=20)
-        log = (jd / "palace.log").read_text(errors="replace") if (jd / "palace.log").exists() else ""
+        log = (jd / "palace.log").read_text(errors="replace", encoding="utf-8") if (jd / "palace.log").exists() else ""
         print("== Palace rc %s in %.1f min\n%s\n...\n%s" % (rc, (time.time() - t) / 60, log[:2500], log[-2500:]),
               flush=True)
         if rc == 0:
@@ -72,11 +72,11 @@ def main() -> int:
         jd = oel.create_job(geo, openems_sim.DeepConfig(cells_per_lambda=100), label="prova server")
         t = time.time()
         rc = openems_remote.run_job(jd, poll=20)
-        log = (jd / "run.log").read_text(errors="replace") if (jd / "run.log").exists() else ""
+        log = (jd / "run.log").read_text(errors="replace", encoding="utf-8") if (jd / "run.log").exists() else ""
         print("== openEMS rc %s in %.1f min\n%s" % (rc, (time.time() - t) / 60, log[-3000:]), flush=True)
         if rc == 0:
             r = deep_analysis.load(str(jd))
-            s = json.loads((jd / "status.json").read_text()) if (jd / "status.json").exists() else {}
+            s = json.loads((jd / "status.json").read_text(encoding="utf-8")) if (jd / "status.json").exists() else {}
             out["openEMS"] = {"s11_f0_db": s.get("s11_f0_db"), "Dmax_dbi": s.get("Dmax_dbi"), "f0": r.f0}
 
     print("== risultati")

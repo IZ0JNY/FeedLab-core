@@ -146,7 +146,7 @@ def load(path: str | Path) -> DeepResult:
     path = Path(path)
     if path.is_dir():
         path = path / "results.json"
-    d = json.loads(path.read_text())
+    d = json.loads(path.read_text(encoding="utf-8"))
     freq = np.array(d["freq_ghz"], float)
     s11 = _cplx(d, "s11")
     zin = _cplx(d, "zin") if "zin_re" in d else None
@@ -442,7 +442,7 @@ def export_csv(r: DeepResult, folder: str | Path) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     out = []
     p = folder / "s11.csv"
-    with open(p, "w", newline="") as fh:
+    with open(p, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["f_GHz", "S11_dB", "S11_phase_deg", "Zin_re_ohm", "Zin_im_ohm"])
         for i, f in enumerate(r.freq_ghz):
@@ -451,7 +451,7 @@ def export_csv(r: DeepResult, folder: str | Path) -> list[Path]:
     out.append(p)
     for ff in r.ff:
         p = folder / f"cuts_{ff.f_ghz:g}GHz.csv"
-        with open(p, "w", newline="") as fh:
+        with open(p, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             hdr = ["theta_deg"]
             cols = []

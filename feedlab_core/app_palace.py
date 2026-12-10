@@ -468,7 +468,7 @@ def _job_box(S) -> None:
         el = int(j.get("elapsed_s") or 0)
         msg = "**%s** — %s · %s" % (i18n.tr(lab), j.get("label", ""), i18n.tr("tempo") + " %d:%02d" % (el // 60, el % 60))
         try:
-            m = json.loads((Path(jd) / "job.json").read_text()).get("mesh") or {}
+            m = json.loads((Path(jd) / "job.json").read_text(encoding="utf-8")).get("mesh") or {}
             msg += "  \n" + i18n.tr("Maglia: {n} tetraedri, circa {u:.1f} milioni di incognite, memoria stimata {r} GB").format(
                 n=m["n_tets"], u=m["unknowns_est"] / 1e6, r=m["ram_gb_est"])
         except Exception:                          # noqa: BLE001
@@ -488,7 +488,7 @@ def _job_box(S) -> None:
         log = ""
         for f in ("palace.log", "run.log"):
             try:
-                log = (Path(jd) / f).read_text(errors="ignore")
+                log = (Path(jd) / f).read_text(errors="ignore", encoding="utf-8")
             except OSError:
                 continue
             if log.strip():
@@ -540,7 +540,7 @@ def render_new(S, geo) -> None:
             from .geometry import feed_name
             jd = palace_local.create_job(i18n.tr(feed_name(geo.kind)), lambda d: palace_sim.mesh_isolated(
                 geo, d, div_air=da, div_metal=dm), f0, band=band, kind=geo.kind, quality=q)
-        m = json.loads((jd / "job.json").read_text())["mesh"]
+        m = json.loads((jd / "job.json").read_text(encoding="utf-8"))["mesh"]
         if palace_local.where() == "remote":
             palace_remote.reap()
         palace_local.start([jd])

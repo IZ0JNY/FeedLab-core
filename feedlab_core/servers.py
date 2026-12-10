@@ -173,7 +173,10 @@ def _probe_script() -> str:
         'echo "@@KERNEL $(uname -r)"; echo "@@ARCH $(uname -sm)"; echo "@@CORES $(nproc)"\n'
         'echo "@@MODEL $(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2)"\n'
         "awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{print \"@@MEM\",t,a}' /proc/meminfo\n"
-        "df -Pk ~ | awk 'NR==2{print \"@@DISK\",$2,$4}'\n"
+        # the disk where the simulations run: the jobs folder (often a link to a bigger partition, e.g. 120 GB on
+        # a VM whose / is 15 GB, Ivan 10/12/2026), else the FeedLab folder, else the home
+        "x=~; for y in ~/FeedLab-Palace ~/{j}; do [ -e \"$y\" ] && x=$y; done; "
+        "df -Pk \"$x/\" | awk 'NR==2{print \"@@DISK\",$2,$4,$6}'\n"
         "a=$(head -1 /proc/stat); sleep 0.4; b=$(head -1 /proc/stat)\n"
         "echo \"$a\" \"$b\" | awk '{t1=0;for(i=2;i<=9;i++)t1+=$i;i1=$5+$6;t2=0;for(i=13;i<=20;i++)t2+=$i;i2=$16+$17;"
         "d=t2-t1; printf \"@@CPU %.0f\\n\", (d>0 ? 100*(1-(i2-i1)/d) : 0)}'\n"
@@ -188,7 +191,13 @@ def _probe_script() -> str:
         'else echo "@@SUDO no"; fi\n'
         'for d in $(ls -1 ~/{j} 2>/dev/null | sort); do x=~/{j}/$d; [ -f $x/run.sh ] || continue; '
         '[ -f $x/rc ] && continue; [ -f $x/STOP ] && continue; '
-        'if [ -f $x/started ]; then g=$(cat $x/pid 2>/dev/null); u=$( [ -n "$g" ] && ps -o rss=,pcpu= -g "$g" 2>/dev/null | awk \'{r+=$1;c+=$2}END{printf "%d %d", r, c}\'); echo "@@RUN $d $(cat $x/started) ${u:-0 0} $(tr -d \'\\n\' < $x/web.json 2>/dev/null)"; '
+        # cores in use NOW: CPU ticks of the job's processes over half a second (ps pcpu is the average since the
+        # start, «2 core» for openEMS that runs on all 16, Ivan 10/12/2026), in hundredths of a core
+        'if [ -f $x/started ]; then g=$(cat $x/pid 2>/dev/null); r=0; c=0; '
+        'if [ -n "$g" ]; then t1=$(for q in $(pgrep -g "$g"); do cut -d")" -f2 /proc/$q/stat 2>/dev/null; done | awk \'{s+=$12+$13}END{print s+0}\'); '
+        'sleep 0.5; t2=$(for q in $(pgrep -g "$g"); do cut -d")" -f2 /proc/$q/stat 2>/dev/null; done | awk \'{s+=$12+$13}END{print s+0}\'); '
+        'r=$(ps -o rss= -g "$g" 2>/dev/null | awk \'{r+=$1}END{print r+0}\'); c=$(( (t2 - t1) * 200 / $(getconf CLK_TCK) )); fi; '
+        'echo "@@RUN $d $(cat $x/started) $r $c $(tr -d \'\\n\' < $x/web.json 2>/dev/null)"; '
         'else echo "@@WAIT $d $(tr -d \'\\n\' < $x/web.json 2>/dev/null)"; fi; done\n'
     ).replace("{p}", p).replace("{o}", o).replace("{j}", j)
 
@@ -223,6 +232,7 @@ def parse_probe(out: str) -> dict:
             "arch": v.get("ARCH", ""), "cores": num("CORES", f=int), "cpu_model": " ".join(v.get("MODEL", "").split()),
             "ram_gb": num("MEM") / 2 ** 20, "ram_free_gb": num("MEM", 1) / 2 ** 20,
             "disk_gb": num("DISK") / 2 ** 20, "free_gb": num("DISK", 1) / 2 ** 20, "cpu_pct": num("CPU", f=int),
+            "disk_mount": (v.get("DISK", "").split() + ["", "", ""])[2],
             "uptime_s": num("UP", f=int), "palace": v.get("PALACE", ""), "palace_mpi": v.get("PMPI", ""),
             "openems": v.get("OPENEMS", ""), "openmpi": om.group(1) if om and re.search(r"Open ?MPI|OpenRTE", v.get("OMPI", "")) else "",
             "palace_build": v.get("PBUILD", ""), "openems_build": v.get("OBUILD", ""), "sudo": v.get("SUDO", ""),

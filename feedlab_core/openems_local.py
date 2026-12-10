@@ -51,7 +51,7 @@ def config_dir() -> Path:
 
 def load_settings() -> dict:
     try:
-        return json.loads((config_dir() / "settings.json").read_text())
+        return json.loads((config_dir() / "settings.json").read_text(encoding="utf-8"))
     except Exception:
         return {}
 
@@ -59,7 +59,7 @@ def load_settings() -> dict:
 def save_settings(**kw) -> dict:
     s = load_settings()
     s.update({k: v for k, v in kw.items()})
-    (config_dir() / "settings.json").write_text(json.dumps(s, indent=1))
+    (config_dir() / "settings.json").write_text(json.dumps(s, indent=1), encoding="utf-8")
     return s
 
 
@@ -133,7 +133,7 @@ def _version_of(root: Path) -> str:
     for f in ("README.txt", "readme.txt", "VERSION", "version.txt"):
         p = root / f
         if p.is_file():
-            m = re.search(r"v?(\d+\.\d+\.\d+(?:[-.\w]*)?)", p.read_text(errors="ignore")[:4000])
+            m = re.search(r"v?(\d+\.\d+\.\d+(?:[-.\w]*)?)", p.read_text(errors="ignore", encoding="utf-8")[:4000])
             if m:
                 return m.group(1)
     s = load_settings()
@@ -514,7 +514,7 @@ class StatusFile:
             tmp = self.path.with_suffix(".tmp")
             for i in range(40):
                 try:
-                    tmp.write_text(json.dumps(self.d))
+                    tmp.write_text(json.dumps(self.d), encoding="utf-8")
                     os.replace(tmp, self.path)
                     break
                 except OSError:
@@ -644,19 +644,19 @@ _RUNNER = r'''# FeedLab queue runner (auto-generated, stdlib only): runs openEMS
 import json, os, subprocess, sys, time
 QF = sys.argv[1]
 WD = os.path.dirname(QF)
-q = json.load(open(QF))
+q = json.load(open(QF, encoding="utf-8"))
 env = os.environ.copy(); env.update(q.get("env", {}))
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 def put(jd, **kw):
     p = os.path.join(jd, "runner.json")
     try:
-        d = json.load(open(p))
+        d = json.load(open(p, encoding="utf-8"))
     except Exception:
         d = {}
     d.update(kw)
     for i in range(40):                      # Windows: retry while the app is reading runner.json
         try:
-            with open(p + ".tmp", "w") as fh:
+            with open(p + ".tmp", "w", encoding="utf-8") as fh:
                 fh.write(json.dumps(d))
             os.replace(p + ".tmp", p)
             break
@@ -664,13 +664,13 @@ def put(jd, **kw):
             time.sleep(0.05)
 def save_q(**kw):
     try:
-        d = json.load(open(QF))
+        d = json.load(open(QF, encoding="utf-8"))
     except Exception:
         d = dict(q)
     d.update(kw)
     for i in range(40):
         try:
-            with open(QF + ".tmp", "w") as fh:
+            with open(QF + ".tmp", "w", encoding="utf-8") as fh:
                 fh.write(json.dumps(d, indent=1))
             os.replace(QF + ".tmp", QF)
             break
@@ -684,7 +684,7 @@ def ntfy(jd, msg):                           # phone notification (ntfy), when s
         return
     try:
         import urllib.request as u
-        txt = (n.get("notes", {}).get(jd) or "FeedLab") + " · " + msg
+        txt = (n.get("notes", {}).get(jd) or "FeedLab") + " \u00b7 " + msg  # ASCII only: the file must run whatever the PC code page
         u.urlopen(u.Request(n["url"], txt.encode("utf-8"), {"Title": "FeedLab PRO"}), timeout=15)
     except Exception:
         pass
@@ -694,7 +694,7 @@ def mins(s):
 def busy(qid):
     # a queue started before this one is still at work: not finished and active in the last 3 minutes
     try:
-        o = json.load(open(os.path.join(WD, "queue_" + qid + ".json")))
+        o = json.load(open(os.path.join(WD, "queue_" + qid + ".json"), encoding="utf-8"))
     except Exception:
         return False
     if o.get("finished") or os.path.exists(os.path.join(WD, "STOP_" + qid)):
@@ -741,7 +741,7 @@ save_q(finished=time.time())
 
 
 def _spawn_detached(cmd: list, cwd: str, log: Path | None = None) -> subprocess.Popen:
-    out = open(log, "w") if log else subprocess.DEVNULL
+    out = open(log, "w", encoding="utf-8") if log else subprocess.DEVNULL
     kw = dict(cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True)
     if IS_WIN:
         kw["creationflags"] = DETACHED | NO_WINDOW
@@ -788,7 +788,7 @@ def create_job(geo, cfg, label: str = "", study: str = "", project: dict | None 
             meta["est_time_s"] *= PLATE_OPT_RUNS if n_ == 1 else 2 * n_ + 1 + 2 * n_
     except Exception:
         pass
-    (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
+    (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
     return jd
 
 
@@ -859,12 +859,12 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
     inst = inst or find_install()
     wd = work_dir()
     runner = wd / "_queue_runner.py"
-    runner.write_text(_RUNNER)
+    runner.write_text(_RUNNER, encoding="utf-8")
     qid = time.strftime("%Y%m%d%H%M%S")
     while (wd / f"queue_{qid}.json").exists():           # two queues in the same second
         qid = str(int(qid) + 1)
     jobs = [str(Path(j).resolve()) for j in job_dirs]
-    scripts = {j: json.loads((Path(j) / "job.json").read_text())["script"] for j in jobs}
+    scripts = {j: json.loads((Path(j) / "job.json").read_text(encoding="utf-8"))["script"] for j in jobs}
     env = {"OPENEMS_INSTALL_PATH": inst.root or "", "PYTHONIOENCODING": "utf-8",
            # the jobs run outside the program, where product.configure() was never called: they must read the
            # program's own settings (Palace's remote machine and SSH key) and folders, not those of the default
@@ -887,9 +887,9 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
         except Exception:              # noqa: BLE001
             pass
     qf = wd / f"queue_{qid}.json"
-    qf.write_text(json.dumps(q, indent=1))
+    qf.write_text(json.dumps(q, indent=1), encoding="utf-8")
     for j in jobs:
-        (Path(j) / "runner.json").write_text(json.dumps({"state": "queued", "queue": qid, "start_at": q["start_at"]}))
+        (Path(j) / "runner.json").write_text(json.dumps({"state": "queued", "queue": qid, "start_at": q["start_at"]}), encoding="utf-8")
     _spawn_detached([python, str(runner), str(qf)], cwd=str(wd), log=wd / f"queue_{qid}.log")
     if wait_others:                                       # simulations on this PC: their state to the web page (PRO)
         try:
@@ -916,7 +916,7 @@ def pending() -> list[str]:
 
 def _save_pending(jobs: list[str]) -> None:
     p = _pending_path()
-    p.write_text(json.dumps(jobs, indent=1))
+    p.write_text(json.dumps(jobs, indent=1), encoding="utf-8")
 
 
 def queue_add(job_dirs: list[Path]) -> int:
@@ -926,7 +926,7 @@ def queue_add(job_dirs: list[Path]) -> int:
         j = str(Path(j).resolve())
         if j not in jobs:
             jobs.append(j)
-            (Path(j) / "runner.json").write_text(json.dumps({"state": "pending"}))
+            (Path(j) / "runner.json").write_text(json.dumps({"state": "pending"}), encoding="utf-8")
     _save_pending(jobs)
     return len(jobs)
 
@@ -1002,7 +1002,7 @@ def queues(last: int = 20) -> list[dict]:
 
 def stop_queue(qid: str) -> None:
     """Stop a queue: the running simulation is stopped and the next ones are skipped."""
-    (work_dir() / f"STOP_{qid}").write_text("stop")
+    (work_dir() / f"STOP_{qid}").write_text("stop", encoding="utf-8")
     q = read_json(work_dir() / f"queue_{qid}.json")
     for j in q.get("jobs", []):
         if read_json(Path(j) / "runner.json").get("state") == "running":
@@ -1026,7 +1026,7 @@ def pid_alive(pid: int | None) -> bool:
     except OSError:
         return False
     try:                                   # a dead child not yet reaped by its parent (zombie) is not alive
-        with open("/proc/%d/stat" % int(pid)) as fh:
+        with open("/proc/%d/stat" % int(pid), encoding="utf-8") as fh:
             return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
     except (OSError, IndexError):
         return True
@@ -1082,7 +1082,7 @@ def read_json(p: str | Path, default=None, tries: int = 20):
         if not p.exists():
             return {} if default is None else default
         try:
-            return json.loads(p.read_text())
+            return json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             time.sleep(0.05)
     return {} if default is None else default
@@ -1119,7 +1119,7 @@ def job_state(jd: str | Path) -> dict:
     stt = read_json(jd / "status.json")
     cfg = {}
     try:
-        cfg = json.loads((jd / "feed.json").read_text())["config"]
+        cfg = json.loads((jd / "feed.json").read_text(encoding="utf-8"))["config"]
     except Exception:
         pass
     state = run.get("state", "nuovo")
@@ -1239,11 +1239,11 @@ def list_jobs() -> list[dict]:
 
 def stop_job(jd: str | Path) -> None:
     jd = Path(jd)
-    (jd / "STOP").write_text("stop")
+    (jd / "STOP").write_text("stop", encoding="utf-8")
     run = read_json(jd / "runner.json")
     q = run.get("queue")
     if q:
-        (work_dir() / f"STOP_{q}").write_text("stop")       # the rest of the queue is skipped
+        (work_dir() / f"STOP_{q}").write_text("stop", encoding="utf-8")       # the rest of the queue is skipped
     if (jd / "palace_remote.json").exists():          # Palace on another machine: stop it there too
         try:
             from . import palace_remote
@@ -1286,7 +1286,7 @@ def delete_job(jd: str | Path) -> None:
                 with _DEL_LOCK:                    # at its next check (palace_remote.orphans), never offered back
                     gone = read_json(work_dir() / DELETED_ON_SERVER, tries=1).get("dirs") or []
                     if info["dir"] not in gone:
-                        (work_dir() / DELETED_ON_SERVER).write_text(json.dumps({"dirs": gone + [info["dir"]]}))
+                        (work_dir() / DELETED_ON_SERVER).write_text(json.dumps({"dirs": gone + [info["dir"]]}), encoding="utf-8")
         threading.Thread(target=work, daemon=True).start()
 
 

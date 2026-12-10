@@ -659,7 +659,7 @@ def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = No
             sf.close()
         (jd / "palace_remote.json").write_text(json.dumps({"host": cfg["host"], "user": cfg["user"],
                                                            "port": int(cfg.get("port") or 22), "sid": cfg.get("id", ""),
-                                                           "dir": rj, "submitted": time.time(), **(extra or {})}))
+                                                           "dir": rj, "submitted": time.time(), **(extra or {})}), encoding="utf-8")
         kick(c, home)
     finally:
         if own:
@@ -736,7 +736,7 @@ def mark_started(jd: Path, started: float) -> None:
         d["start"] = started
         try:
             tmp = p.with_suffix(".json.tmp2")
-            tmp.write_text(json.dumps(d))
+            tmp.write_text(json.dumps(d), encoding="utf-8")
             os.replace(tmp, p)
         except OSError:
             pass
@@ -846,7 +846,7 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0, poll: float = 10.
     (jd / "palace_stats.json").write_text(json.dumps({"palace_s": time.time() - t0, "np": n, "threads": t,
                                                       "peak_memory": peak, "where": "remote", "host": cfg["host"],
                                                       "server": servers.name(cfg),
-                                                      "cores": cores}))
+                                                      "cores": cores}), encoding="utf-8")
     return code
 
 
@@ -904,7 +904,7 @@ def _forget_deleted(c, jobs: str) -> None:
                 gone.remove(d)
             except Exception:                          # noqa: BLE001 - tried again at the next check
                 pass
-        path.write_text(json.dumps({"dirs": gone}))
+        path.write_text(json.dumps({"dirs": gone}), encoding="utf-8")
 
 
 def adopt(cfg: dict, o: dict) -> Path:
@@ -942,36 +942,36 @@ def adopt(cfg: dict, o: dict) -> Path:
         f0 = float(note.get("f0") or (m.group(2) if m else 0) or 0)
         from . import palace_sim
         app = str(Path(__file__).resolve().parents[1])
-        (jd / "palace_run.py").write_text(palace_sim.JOB_SCRIPT.replace("@@APP@@", app))
+        (jd / "palace_run.py").write_text(palace_sim.JOB_SCRIPT.replace("@@APP@@", app), encoding="utf-8")
         meta = {"label": web.get("label") or kind, "study": "Palace", "kind": kind, "f_ghz": f0,
                 "created": float(web.get("submitted") or time.time()), "script": "palace_run.py", "solver": "palace",
                 "params": {}, "cells_per_lambda": None, "quality": web.get("quality", ""), "project": {},
                 "est_time_s": web.get("est_time_s"), "mesh": {}}
-        (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
+        (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
     elif web.get("solver") == "palace" and not (jd / "palace_run.py").exists():
         from . import palace_sim
         app = str(Path(__file__).resolve().parents[1])
-        (jd / "palace_run.py").write_text(palace_sim.JOB_SCRIPT.replace("@@APP@@", app))
+        (jd / "palace_run.py").write_text(palace_sim.JOB_SCRIPT.replace("@@APP@@", app), encoding="utf-8")
     meta = oel.read_json(jd / "job.json")
     if meta.get("solver", "openems") == "openems":  # the follower of openEMS jobs on a server, with this PC's paths
         from . import openems_remote
         app = str(Path(__file__).resolve().parents[1])
-        (jd / openems_remote.FOLLOW).write_text(openems_remote.FOLLOW_SCRIPT.replace("@@APP@@", app))
+        (jd / openems_remote.FOLLOW).write_text(openems_remote.FOLLOW_SCRIPT.replace("@@APP@@", app), encoding="utf-8")
         meta["script"], meta["where"] = openems_remote.FOLLOW, "remote"
-        (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
+        (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
     (jd / "palace_remote.json").write_text(json.dumps({"host": cfg["host"], "user": cfg["user"],
                                                        "port": int(cfg.get("port") or 22), "sid": cfg.get("id", ""),
                                                        "dir": o["dir"], "submitted": float(web.get("submitted") or 0),
                                                        "adopted": time.time(),
-                                                       **({"solver": "openems"} if meta.get("solver", "openems") == "openems" else {})}))
-    (jd / "resumed.json").write_text(json.dumps({"at": time.time()}))
+                                                       **({"solver": "openems"} if meta.get("solver", "openems") == "openems" else {})}), encoding="utf-8")
+    (jd / "resumed.json").write_text(json.dumps({"at": time.time()}), encoding="utf-8")
     oel.start_batch([jd], oel.own_python() or sys.executable, oel.OpenEMSInstall(), wait_others=False)
     return jd
 
 
 def stop_remote(jd: str | Path) -> None:
     """The stop button for a Palace job on the other machine: its run there is stopped and its folder deleted."""
-    info = json.loads((Path(jd) / "palace_remote.json").read_text())
+    info = json.loads((Path(jd) / "palace_remote.json").read_text(encoding="utf-8"))
     from . import servers
     c = connect(servers.for_job(info), timeout=10)
     try:

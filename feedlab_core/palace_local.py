@@ -223,7 +223,7 @@ def find_pc() -> dict:
     d = Path(os.environ.get("FEEDLAB_PALACE_DIR", native_dir()))
     exe = d / "bin" / "palace-x86_64.bin"
     if exe.exists():
-        v = (d / "VERSION").read_text().strip() if (d / "VERSION").exists() else "?"
+        v = (d / "VERSION").read_text(encoding="utf-8").strip() if (d / "VERSION").exists() else "?"
         return {"ok": True, "where": "native", "version": v, "root": str(d), "message": f"Palace {v} in {d}"}
     return {"ok": False, "where": "", "version": "", "root": str(d), "message": "Palace non installato"}
 
@@ -374,7 +374,7 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0) -> int:
         p = subprocess.Popen(cmd, cwd=str(jd), creationflags=NO_WINDOW)
     else:
         p = subprocess.Popen(["sh", "-c", inner.format(dir=str(jd))], cwd=str(jd))
-    (jd / "palace_pid.json").write_text(json.dumps({"pid": p.pid, "start": t0, "np": n, "threads": t}))
+    (jd / "palace_pid.json").write_text(json.dumps({"pid": p.pid, "start": t0, "np": n, "threads": t}), encoding="utf-8")
     rc = p.wait()
     peak = None
     try:
@@ -382,7 +382,7 @@ def run_palace(jd: str | Path, np_: int = 0, threads: int = 0) -> int:
     except Exception:                              # noqa: BLE001
         pass
     (jd / "palace_stats.json").write_text(json.dumps({"palace_s": time.time() - t0, "np": n, "threads": t,
-                                                      "peak_memory": peak, "where": f["where"]}))
+                                                      "peak_memory": peak, "where": f["where"]}), encoding="utf-8")
     return rc
 
 
@@ -397,13 +397,13 @@ def create_job(label: str, mesh_fn, f0_ghz: float, band=None, kind: str = "", pr
     info = mesh_fn(jd)
     palace_sim.write_config(jd, f0_ghz, band=band, order=order, excite=excite)
     app = str(Path(__file__).resolve().parents[1])
-    (jd / "palace_run.py").write_text(palace_sim.JOB_SCRIPT.replace("@@APP@@", app))
+    (jd / "palace_run.py").write_text(palace_sim.JOB_SCRIPT.replace("@@APP@@", app), encoding="utf-8")
     meta = {"label": label or kind, "study": "Palace", "kind": kind, "f_ghz": f0_ghz, "created": time.time(),
             "script": "palace_run.py", "solver": "palace", "params": {}, "cells_per_lambda": None,
             "quality": quality, "project": project or {},
             "est_time_s": oel.palace_time_s(info.get("unknowns_est") or 0, oel.PALACE_BAND_SOLVES if band else 1)
             if info.get("unknowns_est") else None, "mesh": {k: info.get(k) for k in ("n_tets", "unknowns_est", "ram_gb_est")}}
-    (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
+    (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
     return jd
 
 
@@ -418,7 +418,7 @@ def resume_interrupted() -> list[str]:
         mark = jd / "resumed.json"
         if time.time() - float(oel.read_json(mark).get("at") or 0) < 120:    # one try every 2 minutes
             continue
-        mark.write_text(json.dumps({"at": time.time()}))
+        mark.write_text(json.dumps({"at": time.time()}), encoding="utf-8")
         oel.start_batch([jd], oel.own_python() or sys.executable, oel.OpenEMSInstall(), wait_others=False)
         out.append(jd.name)
     return out

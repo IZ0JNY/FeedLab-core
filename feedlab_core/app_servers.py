@@ -147,7 +147,8 @@ def _resources(p: dict) -> None:
     with c[2]:
         used = p["disk_gb"] - p["free_gb"]
         _bar("Disco", used / p["disk_gb"] if p["disk_gb"] else 0,
-             i18n.tr("{f:.0f} GB liberi su {t:.0f}").format(f=p["free_gb"], t=p["disk_gb"]))
+             i18n.tr("{f:.0f} GB liberi su {t:.0f}").format(f=p["free_gb"], t=p["disk_gb"])
+             + (" · " + i18n.tr("partizione {m} (simulazioni)").format(m=p["disk_mount"]) if p.get("disk_mount") else ""))
 
 
 def _check_rows(rows: list) -> None:

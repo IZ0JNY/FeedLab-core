@@ -235,7 +235,7 @@ def make_deep_script(geo: FeedGeometry, out_dir: str | Path, cfg: DeepConfig | N
     out_dir.mkdir(parents=True, exist_ok=True)
     payload = {"format": "feedlab-openems-config", "version": 2, "geometry": geometry_payload(geo),
                "config": asdict(cfg), "notes": list(geo.notes)}
-    (out_dir / "feed.json").write_text(json.dumps(payload, indent=1))
+    (out_dir / "feed.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")
     js = json.dumps(payload, ensure_ascii=True).replace("'", "\\u0027")
     path = out_dir / (name or f"sim_{geo.kind}.py")
     path.write_text(_TEMPLATE.replace("@@FZ_GHZ@@", repr(FINE_ZONE_AUTO_GHZ)).replace("@@CONFIG@@", js).replace("@@NAME@@", path.name), encoding="utf-8")
@@ -253,7 +253,7 @@ def run(script: Path, log: Path | None = None, python: str | None = None) -> sub
     """Run a script in a child process (foreground use). For background jobs see openems_local.start_batch."""
     from . import openems_local
     log = log or script.with_suffix(".log")
-    fh = open(log, "w")
+    fh = open(log, "w", encoding="utf-8")
     env = openems_local.sim_env(openems_local.find_install())
     return subprocess.Popen([python or sys.executable, "-u", str(script)], cwd=str(script.parent), stdout=fh,
                             stderr=subprocess.STDOUT, env=env)
@@ -265,7 +265,7 @@ def _cplx(d, key):
 
 def load_results(path: str | Path) -> dict:
     """Load results.json (v1 or v2). Returns the f0 pattern, S11 and the raw dictionary."""
-    d = json.loads(Path(path).read_text())
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
     theta = np.array(d["theta"])
     phis = list(d.get("phis", [0.0, 45.0, 90.0]))
     Et = _cplx(d, "Et")

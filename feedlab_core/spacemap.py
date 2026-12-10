@@ -59,12 +59,12 @@ class SMStudy:
     def save(self, folder: str | Path) -> Path:
         p = Path(folder) / f"spacemap_{self.id}.json"
         d = asdict(self)
-        p.write_text(json.dumps(d, indent=1, default=float))
+        p.write_text(json.dumps(d, indent=1, default=float), encoding="utf-8")
         return p
 
     @staticmethod
     def load(path: str | Path) -> "SMStudy":
-        d = json.loads(Path(path).read_text())
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
         pts = [SMPoint(**p) for p in d.pop("points", [])]
         s = SMStudy(**d)
         s.points = pts
