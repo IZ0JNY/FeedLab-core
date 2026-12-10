@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import locale
+import json
 import os
 import re
 from . import product as _product
@@ -97,7 +98,17 @@ def _rename_cached(s: str, pairs: tuple) -> str:
 
 @functools.lru_cache(maxsize=50000)
 def _tr_cached(s: str, lang: str) -> str:
-    return _tr(s, lang)
+    out = _tr(s, lang)
+    if out == s and _MISS_LOG:                     # developers only: texts left as they were (FEEDLAB_I18N_LOG)
+        try:
+            with open(_MISS_LOG, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(s, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+    return out
+
+
+_MISS_LOG = os.environ.get("FEEDLAB_I18N_LOG", "")
 
 
 def _tr(s: str, lang: str) -> str:

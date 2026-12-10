@@ -200,6 +200,24 @@ def plate_of(S, f):
         return {"wg": wg, "error": str(e)}
 
 
+_AN: dict = {}
+_AN_LOCK = __import__("threading").Lock()
+
+
+def _analyze(path, spec):
+    """deep_analysis.analyze of one finished simulation, remembered by file and dish: the open project is built
+    again by the autosave and by «Misure vs simulazione» at every change, and each analysis costs up to 3 s
+    (FeedLab PRO 0.9.6: with many simulations of the same feed the page stayed busy for tens of seconds)."""
+    from . import deep_analysis
+    key = (str(path), path.stat().st_mtime, tuple(vars(spec).values()))
+    with _AN_LOCK:                     # a second caller waits for the first instead of computing it twice
+        if key not in _AN:
+            if len(_AN) > 64:
+                _AN.clear()
+            _AN[key] = deep_analysis.analyze(deep_analysis.load(path), spec)
+        return _AN[key]
+
+
 def openems_runs(kind: str, f: float, dish=None, sc: dict | None = None) -> list[dict]:
     """Finished openEMS simulations of this feed type and band found on this PC, with the dish results
     computed from their full-wave pattern (same formulas as the fast simulator)."""
@@ -217,7 +235,7 @@ def openems_runs(kind: str, f: float, dish=None, sc: dict | None = None) -> list
                     sc = sc or default_scenario(f)
                     spec = deep_analysis.DishSpec(dish.kind, dish.D_mm, dish.fD, sc["elev_deg"], sc["nf_db"],
                                                   sc["zenith_db"], sc["rms_mm"], sc["line_loss_db"])
-                    a = deep_analysis.analyze(deep_analysis.load(Path(j["dir"]) / "results.json"), spec)
+                    a = _analyze(Path(j["dir"]) / "results.json", spec)
                     det = a["f0_detail"]
                     row.update(f0_ghz=a["f0"], s11=a["s11"], gain_dbi=det["gain_dbi"], g_over_t=det["g_over_t_db"],
                                eta=det["eta_total"], eff=det["eff"], phase_center_mm=det["phase_center"]["d_mm"],

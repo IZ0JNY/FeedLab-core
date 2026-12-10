@@ -463,7 +463,8 @@ def _job_box(S) -> None:
         j = oel.job_state(jd)
         stt = j["state"]
         lab = {"running": "⏳ In corso", "queued": "⏳ In coda", "done": "✅ Finita", "error": "❌ Errore",
-               "stopped": "⏹️ Fermata", "interrotto": "⚠️ Interrotta"}.get(stt, stt)
+               "stopped": "⏹️ Fermata", "interrotto": "⚠️ Interrotta",
+               "reconnect": "🔄 Sul server, ricollego…"}.get(stt, stt)
         el = int(j.get("elapsed_s") or 0)
         msg = "**%s** — %s · %s" % (i18n.tr(lab), j.get("label", ""), i18n.tr("tempo") + " %d:%02d" % (el // 60, el % 60))
         try:
@@ -509,8 +510,9 @@ def render_new(S, geo) -> None:
         st.info("Progetta prima un feed: Palace simula il feed del progetto.")
         return
     f0 = float(geo.f_ghz)
+    from .geometry import feed_name as _fn
     st.caption(i18n.tr("Feed {k} a {f:.3f} GHz, alimentato dalla sua guida circolare (modo TE11).").format(
-        k=geo.kind, f=f0))
+        k=i18n.tr(_fn(geo.kind)), f=f0))
     c = st.columns(2)
     q = c[0].selectbox("Maglia", list(QUALITY), index=1, key="pal_q",
                        help="«Buona» per i risultati; «Fine» per controllare che non cambino più")
@@ -531,7 +533,7 @@ def render_new(S, geo) -> None:
         app_servers.target_line("palace")
     if not st.button("▶️ Prepara la maglia e avvia in background", disabled=not ready, key="pal_run"):
         if not ready:
-            st.caption("Installa prima Palace (sopra).")
+            st.caption("Installa prima Palace (riquadro «Installazione Palace» qui sotto).")
         return
     try:
         with st.spinner(i18n.tr("Maglia di tetraedri (Gmsh)...")):
@@ -731,5 +733,7 @@ def render_solver_diff(results: list, rows: list) -> None:
             fig.add_trace(go.Scatter(x=ff.theta, y=10 * np.log10(E / E.max() + 1e-12), name=f"{lab} {plane}",
                                      line=dict(dash=dash)))
     fig.update_layout(title=i18n.tr("Diagramma normalizzato a {f:g} GHz (piani E e H)").format(f=round(f0, 4)),
-                      xaxis_title="θ (°)", yaxis_title="dB", yaxis_range=[-40, 1], height=380)
+                      xaxis_title="θ (°)", yaxis_title="dB", yaxis_range=[-40, 1], xaxis_range=[0, 180], height=380)
     st.plotly_chart(fig, width="stretch")
+    from . import fig_pdf
+    fig_pdf.collect(str(fig.layout.title.text or "Palace / openEMS"), fig)

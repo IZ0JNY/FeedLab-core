@@ -358,7 +358,7 @@ def peak_memory(log: str) -> str | None:
 def run_palace(jd: str | Path, np_: int = 0, threads: int = 0) -> int:
     """Runs Palace in the job folder (blocking): log in palace.log, time and peak memory in palace_stats.json."""
     jd = Path(jd)
-    if where() == "remote":
+    if where() == "remote" or (jd / "palace_remote.json").exists():   # a job sent to a server stays there
         from . import palace_remote
         return palace_remote.run_palace(jd, np_, threads)
     f = find_pc()
@@ -413,10 +413,10 @@ def resume_interrupted() -> list[str]:
     out = []
     for j in oel.list_jobs():
         jd = Path(j["dir"])
-        if j["state"] != "interrotto" or not (jd / "palace_remote.json").exists() or (jd / "STOP").exists():
+        if j["state"] not in ("interrotto", "reconnect") or not (jd / "palace_remote.json").exists() or (jd / "STOP").exists():
             continue
         mark = jd / "resumed.json"
-        if time.time() - float(oel.read_json(mark).get("at") or 0) < 600:    # one try every 10 minutes
+        if time.time() - float(oel.read_json(mark).get("at") or 0) < 120:    # one try every 2 minutes
             continue
         mark.write_text(json.dumps({"at": time.time()}))
         oel.start_batch([jd], oel.own_python() or sys.executable, oel.OpenEMSInstall(), wait_others=False)

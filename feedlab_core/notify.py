@@ -91,7 +91,9 @@ except Exception:
     n = {"text": "FeedLab", "f0": 0}
 now = time.time()
 def hhmm(t):
-    return time.strftime("%H:%M", time.gmtime(t + 60 * float(n.get("tz_min") or 0)))
+    k = 60 * float(n.get("tz_min") or 0)
+    same = time.gmtime(t + k)[:3] == time.gmtime(now + k)[:3]
+    return time.strftime("%H:%M" if same else "%d/%m %H:%M", time.gmtime(t + k))
 def dur(s):
     s = max(0, int(s))
     return "%d min" % max(1, round(s / 60)) if s < 5400 else "%dh%02d" % (s // 3600, s % 3600 // 60)

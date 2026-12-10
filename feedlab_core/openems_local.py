@@ -21,6 +21,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1104,6 +1105,13 @@ def recently_active(jd: str | Path, window_s: float = ACTIVE_WINDOW_S) -> bool:
     return False
 
 
+def _mtime(p: Path):
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return None
+
+
 def job_state(jd: str | Path) -> dict:
     jd = Path(jd)
     meta = read_json(jd / "job.json")
@@ -1123,6 +1131,11 @@ def job_state(jd: str | Path) -> dict:
         alive = pid_alive(run.get("pid")) or pid_alive(run.get("runner_pid")) or recently_active(jd)
         if not alive:
             state = "stopped" if (jd / "STOP").exists() else "interrotto"
+            if state == "interrotto" and (jd / "palace_remote.json").exists():
+                # on a server: only the follower here is gone (FeedLab closed or updated), the job goes on over there
+                # and the follower is started again (palace_local.resume_interrupted). Never a failed one (Ivan
+                # 10/12/2026: «perché si sono interrotte?»)
+                state = "reconnect"
     log = _tail(jd / "run.log")
     ts = [int(x) for x in _TS.findall(log)]
     en = _EN.findall(log)
@@ -1164,6 +1177,7 @@ def job_state(jd: str | Path) -> dict:
             "elapsed_s": elapsed, "eta_s": eta, "eta_rough": eta_rough, "waiting_before": stt.get("waiting_before"), "error": stt.get("error", ""), "summary": stt,
             "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:],
             "queue": run.get("queue"), "start_at": run.get("start_at"), "est_s": est,
+            "started": start, "ended": run.get("end") or (_mtime(jd / "results.json") if state == "done" else None),
             "where": "remote" if (meta.get("where") == "remote" or (jd / "palace_remote.json").exists()) else "pc",
             "server": _server_name(jd)}
 
@@ -1249,9 +1263,35 @@ def stop_job(jd: str | Path) -> None:
 
 
 def delete_job(jd: str | Path) -> None:
+    """Deletes a job folder; a job sent to a server is deleted over there too (in the background: the network
+    never holds the page), so nothing is left running or taking disk space there (FeedLab PRO 0.9.6)."""
     jd = Path(jd).resolve()
-    if work_dir().resolve() in jd.parents:
-        shutil.rmtree(jd, ignore_errors=True)
+    if work_dir().resolve() not in jd.parents:
+        return
+    info = read_json(jd / "palace_remote.json", tries=1) if (jd / "palace_remote.json").exists() else {}
+    shutil.rmtree(jd, ignore_errors=True)
+    if info.get("dir"):
+        import threading
+
+        def work():
+            try:
+                from . import palace_remote, servers
+                c = palace_remote.connect(servers.for_job(info), timeout=10)
+                try:
+                    palace_remote._kill(c, info["dir"])
+                    palace_remote.run(c, "rm -rf %s" % shlex.quote(info["dir"]), timeout=60)
+                finally:
+                    c.close()
+            except Exception:                      # noqa: BLE001 - server unreachable now: deleted there later,
+                with _DEL_LOCK:                    # at its next check (palace_remote.orphans), never offered back
+                    gone = read_json(work_dir() / DELETED_ON_SERVER, tries=1).get("dirs") or []
+                    if info["dir"] not in gone:
+                        (work_dir() / DELETED_ON_SERVER).write_text(json.dumps({"dirs": gone + [info["dir"]]}))
+        threading.Thread(target=work, daemon=True).start()
+
+
+DELETED_ON_SERVER = "deleted_on_server.json"       # jobs deleted here while their server did not answer
+_DEL_LOCK = __import__("threading").Lock()
 
 
 def open_folder(path: str | Path) -> None:

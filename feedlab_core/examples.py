@@ -13,6 +13,7 @@ them (one feed per band); every example is an ordinary project file and carries 
 from __future__ import annotations
 
 import json
+import time
 import os
 import urllib.parse
 import urllib.request
@@ -85,8 +86,31 @@ def list_examples(timeout: float = 10, fetch=None) -> list[dict]:
     return sorted(out, key=_key)
 
 
+_DATA: dict = {}                                    # url -> (time, bytes): examples fetched ahead (FeedLab PRO 0.9.6)
+
+
+def prefetch(examples: list[dict]) -> None:
+    """Downloads every example in the background while the window is open, so «Apri» does not wait for the
+    network (Ivan 10/12/2026: opening an example was slow)."""
+    import threading
+
+    def work():
+        for e in examples:
+            url = raw_url(e["path"])
+            if time.time() - _DATA.get(url, (0, b""))[0] < 600:
+                continue
+            try:
+                _DATA[url] = (time.time(), _get(url, 20))
+            except Exception:                      # noqa: BLE001 - «Apri» downloads it again and says why
+                pass
+    threading.Thread(target=work, daemon=True).start()
+
+
 def download(example: dict, timeout: float = 20, fetch=None) -> bytes:
-    return (fetch or _get)(raw_url(example["path"]), timeout)
+    url = raw_url(example["path"])
+    if fetch is None and time.time() - _DATA.get(url, (0, b""))[0] < 600:
+        return _DATA[url][1]
+    return (fetch or _get)(url, timeout)
 
 
 def label(e: dict, lang: str = "it") -> str:
@@ -114,6 +138,7 @@ def dialog(st, lang: str, on_open) -> None:
             with st.spinner(text("loading", lang)):
                 try:
                     S["_ex_list"] = list_examples()
+                    prefetch(S["_ex_list"])
                     S.pop("_ex_err", None)
                 except Exception as e:
                     S["_ex_err"] = str(e)

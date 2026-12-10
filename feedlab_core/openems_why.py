@@ -114,6 +114,105 @@ openEMS is free and the openEMS tab installs it with the guided procedure.
 }
 
 
+# FeedLab PRO: one box for both full-wave solvers (Ivan 10/12/2026: «perché openEMS è opzionale e Palace no?»)
+TEXTS_PRO = {
+    "title": {
+        "it": "🔬 openEMS e Palace sono opzionali: perché controllare il feed",
+        "en": "🔬 openEMS and Palace are optional: why check the feed",
+    },
+    "short": {
+        "it": "Questi valori vengono dal modello rapido (mode matching): servono a esplorare e confrontare. "
+              "openEMS e Palace sono opzionali: prima di costruire il feed, controllalo con una simulazione "
+              "full-wave (scheda Simulazione full-wave), che simula il pezzo vero.",
+        "en": "These values come from the fast model (mode matching): use them to explore and compare. "
+              "openEMS and Palace are optional: before you build the feed, check it with a full-wave simulation "
+              "(Full-wave simulation tab), which simulates the real part.",
+    },
+    "body": {
+        "it": """\
+**openEMS e Palace sono opzionali.** Il programma funziona tutto anche senza: progetto, disegni, 3D e file di \
+produzione vengono dal modello rapido. Le simulazioni full-wave aggiungono il controllo del pezzo vero, ed è quello \
+che conviene fare prima di costruire il feed.
+
+**Il modello rapido** (mode matching) calcola un feed in pochi secondi: per questo serve a esplorare, \
+confrontare i feed e scegliere le misure. Per essere così veloce semplifica il pezzo:
+
+- pareti perfettamente conduttrici, coni rappresentati come una scala di piccoli gradini;
+- bocca del feed trattata come l'ingresso in una guida molto più grande: bordi, spessore della parete e superficie \
+esterna non ci sono;
+- choke, anelli e coppe attorno alla bocca (VE4MA, Chaparral, coffee-can) sono solo approssimati;
+- la transizione dalla guida rettangolare WR alla guida circolare (piastrina λ/4) non fa parte del modello.
+
+**openEMS** (T-Solver, FDTD nel tempo, **100 celle per lunghezza d'onda**) e **Palace** (F-Solver, elementi \
+finiti in frequenza, tetraedri che seguono la forma vera) simulano il pezzo così come verrà costruito. Tengono \
+conto di tutto quello che il modello rapido semplifica:
+
+- le reattanze dei gradini e delle discontinuità, che spostano l'adattamento;
+- i bordi della bocca, la parete esterna, i choke e la flangia;
+- il lobo e l'efficienza sulla parabola calcolati dal campo vero.
+
+Con openEMS si simula anche l'insieme **guida WR + piastrina λ/4 + feed** con la porta TE10 reale, cioè l'S11 che \
+misurerai sul banco. Palace è una seconda opinione con un metodo diverso: se i due risultati coincidono, il \
+progetto è a posto.
+
+**Cosa cambia in pratica.** Una piastrina dimensionata con la formula adatta la WR a una guida circolare ideale, \
+ma dietro c'è il feed, che riflette per conto suo. Ottimizzando la piastrina *insieme* al feed con openEMS \
+l'S11 totale a f0 scende molto (esempi verificati a 100 celle/λ):
+
+| Feed | Piastrina della formula | Piastrina ottimizzata col feed |
+|---|---|---|
+| Pickett-Potter 24 GHz, WR-42 | −23,7 dB | −46,4 dB |
+| Skobelev 10 GHz, WR-90 | −22,5 dB | −42,2 dB |
+| VE4MA 10 GHz, WR-90 | −15,4 dB | −56,1 dB |
+
+**Quando usarli.** Usa il modello rapido per scegliere il feed e le misure; poi controlla il progetto finale con \
+openEMS (e, se vuoi, con Palace) prima di farlo costruire. Le simulazioni girano in background, sul PC o sui \
+server, e i risultati si confrontano in ④ Risultati.
+""",
+        "en": """\
+**openEMS and Palace are optional.** The program works fully without them: design, drawings, 3D and production \
+files come from the fast model. The full-wave simulations add the check of the real part, and that is the check \
+worth doing before you build the feed.
+
+**The fast model** (mode matching) computes a feed in a few seconds: that is why it is the tool to explore, \
+compare feeds and choose the dimensions. To be that fast it simplifies the part:
+
+- perfectly conducting walls, cones represented as a staircase of small steps;
+- the feed mouth treated as the entrance into a much larger waveguide: edges, wall thickness and outer surface \
+are not there;
+- chokes, rings and cups around the mouth (VE4MA, Chaparral, coffee-can) are only approximated;
+- the transition from the rectangular WR waveguide to the circular waveguide (λ/4 plate) is not part of the model.
+
+**openEMS** (T-Solver, FDTD in the time domain, **100 cells per wavelength**) and **Palace** (F-Solver, finite \
+elements in the frequency domain, tetrahedra that follow the true shape) simulate the part as it will be built. \
+They account for everything the fast model simplifies:
+
+- the reactances of steps and discontinuities, which shift the match;
+- the edges of the mouth, the outer wall, the chokes and the flange;
+- the pattern and the efficiency on the dish computed from the real field.
+
+With openEMS you can also simulate the whole **WR waveguide + λ/4 plate + feed** with the real TE10 port, i.e. the \
+S11 you will measure on the bench. Palace is a second opinion with a different method: if the two results agree, \
+the design is right.
+
+**What it changes in practice.** A plate sized with the formula matches the WR to an ideal circular waveguide, \
+but behind it there is the feed, which reflects on its own. Optimising the plate *together* with the feed in \
+openEMS brings the total S11 at f0 much lower (examples verified at 100 cells/λ):
+
+| Feed | Plate from the formula | Plate optimised with the feed |
+|---|---|---|
+| Pickett-Potter 24 GHz, WR-42 | −23.7 dB | −46.4 dB |
+| Skobelev 10 GHz, WR-90 | −22.5 dB | −42.2 dB |
+| VE4MA 10 GHz, WR-90 | −15.4 dB | −56.1 dB |
+
+**When to use them.** Use the fast model to choose the feed and its dimensions; then check the final design with \
+openEMS (and, if you like, with Palace) before having it made. The simulations run in the background, on the PC or \
+on the servers, and the results are compared in ④ Results.
+""",
+    },
+}
+
+
 def _lang(lang: str | None) -> str:
     if lang is None:
         from . import i18n
@@ -123,7 +222,8 @@ def _lang(lang: str | None) -> str:
 
 def text(part: str = "body", lang: str | None = None) -> str:
     """'title', 'short' or 'body' in Italian or English (default: the current interface language)."""
-    return TEXTS[part][_lang(lang)]
+    from . import product
+    return (TEXTS_PRO if product.EDITION else TEXTS)[part][_lang(lang)]
 
 
 def _raw(st):

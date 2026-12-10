@@ -259,7 +259,13 @@ def _card(S, s: dict, i: int, n: int) -> None:
     @_st.fragment(run_every=5)        # reads the last probe only: the network is in the background (servers.latest)
     def _live():
         p = servers.latest(s, wait=4)  # waits only the very first time, when nothing is known yet
+        drawn = S.get("srv_drawn_" + sid)
         S["srv_probe_" + sid] = p
+        if drawn is not None and drawn != bool(p.get("ok")):
+            # the buttons under the card (Installa/Rimuovi, «Controlla server») were drawn with the old state: draw the
+            # tab again (Ivan 10/12/2026: «perché è sparito il check dal server 1?»)
+            S["srv_drawn_" + sid] = None
+            _st.rerun()
         ip, where = servers.address(s)
         lab, col = WHERE_BADGE[where]
         host = s["host"] + ("" if ip in ("", s["host"]) else " · " + ip)
@@ -281,7 +287,8 @@ def _card(S, s: dict, i: int, n: int) -> None:
     with _st.container(border=True):
         _live()
         p = S.get("srv_probe_" + sid) or {}
-        b = [None] + st.columns([1.1, 1.1, 1, 0.5, 0.5, 0.9])
+        S["srv_drawn_" + sid] = bool(p.get("ok"))
+        b = [None] + st.columns([1.1, 1.1, 1.1, 0.7, 0.7, 0.9])
         show = False                   # «Controlla server» is the closed box under the card (Ivan 10/12/2026)
         if b[1].button("🖥️ Terminale", key="srv_term_" + sid):
             S["srv_term"] = None if S.get("srv_term") == sid else sid
@@ -293,10 +300,11 @@ def _card(S, s: dict, i: int, n: int) -> None:
         if b[3].button("⚙️ Configura server", key="srv_ren_" + sid):
             S["srv_ren"] = None if S.get("srv_ren") == sid else sid
             _st.rerun(scope="fragment")
-        if b[4].button("⬆️", key="srv_up_" + sid, disabled=i == 0, help="Più in alto: riceve le simulazioni prima"):
+        if b[4].button("⬆️ " + i18n.tr("Su"), key="srv_up_" + sid, disabled=i == 0, help="Più in alto: riceve le simulazioni prima"):
             servers.move(sid, up=True)
             _st.rerun(scope="fragment")
-        if b[5].button("⬇️", key="srv_dn_" + sid, disabled=i == n - 1):
+        if b[5].button("⬇️ " + i18n.tr("Giù"), key="srv_dn_" + sid, disabled=i == n - 1,
+                       help="Più in basso: riceve le simulazioni dopo"):
             servers.move(sid, up=False)
             _st.rerun(scope="fragment")
         if b[6].button("🗑️ Rimuovi", key="srv_rm_" + sid):
@@ -528,10 +536,13 @@ def summary(S, solver: str) -> bool:
     tab. True when at least one enabled server can run this solver."""
     nm = SOLVER_NAME.get(solver, solver)
     # last known state, never waiting for the network except the very first time (at most 4 s)
-    ok = any(servers.ready_for(servers.latest(s, max_age=30, wait=4), solver)
-             for s in servers.all_servers() if s["enabled"])
+    probes = [servers.latest(s, max_age=30, wait=4) for s in servers.all_servers() if s["enabled"]]
+    ok = any(servers.ready_for(p, solver) for p in probes)
     if ok:
         st.success(i18n.tr("✅ {s} pronto sui server: ogni simulazione va al primo server libero.").format(s=nm))
+    elif probes and all(p.get("ok") is False for p in probes):
+        st.warning(i18n.tr("Nessun server risponde in questo momento: controlla nella scheda «🗄️ Server» che siano "
+                           "accesi e raggiungibili."))
     else:
         st.warning(i18n.tr("Nessun server pronto per {s}: aggiungilo o installalo nella scheda «🗄️ Server».").format(s=nm))
     running_line()

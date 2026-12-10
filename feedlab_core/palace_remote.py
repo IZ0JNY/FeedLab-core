@@ -178,7 +178,7 @@ def connect(cfg: dict | None = None, password: str | None = None, timeout: float
     except (socket.timeout, TimeoutError) as e:
         raise RemoteError("%s non risponde (acceso? indirizzo giusto? SSH attivo?)" % cfg["host"]) from e
     except (socket.gaierror, OSError) as e:
-        raise RemoteError("non raggiungo %s: %s" % (cfg["host"], e)) from e
+        raise RemoteError("non raggiungo %s: %s" % (cfg["host"], str(e).replace("[Errno None] ", ""))) from e
     except paramiko.SSHException as e:
         raise RemoteError("SSH: %s" % e) from e
     return c
@@ -781,8 +781,8 @@ def submit_palace(jd: str | Path, np_: int = 0, threads: int = 0, c=None, cfg: d
         w = out.split()
         cores = int(w[0])
         n, t = layout(cores, w[1] if len(w) > 1 else "", np_, threads)
-        return submit_job(jd, list(INPUTS), palace_run_sh(root, n, t), {"np": n, "threads": t, "cores": cores}, c=c,
-                          cfg=cfg)
+        return submit_job(jd, list(INPUTS) + [(jd / "job.json", "fl_job.json")], palace_run_sh(root, n, t),
+                          {"np": n, "threads": t, "cores": cores}, c=c, cfg=cfg)
     finally:
         if own:
             c.close()
@@ -860,6 +860,115 @@ def _kill(c, rj: str) -> None:
         pass
 
 
+def orphans(cfg: dict) -> list[dict]:
+    """Jobs in the queue folder of a server that this PC has no folder for any more (a line deleted from the
+    list, another installation): [{"name", "dir", "done", "web"}]. Not those stopped (STOP)."""
+    c = connect(cfg, timeout=8)
+    try:
+        _, home = run(c, "echo $HOME", timeout=20)
+        jobs = posixpath.join(home.strip(), REMOTE_JOBS)
+        _forget_deleted(c, jobs)
+        _, out = run(c, "cd %s 2>/dev/null && for d in */; do d=${d%%/}; [ -f \"$d/run.sh\" ] || continue; "
+                        "[ -f \"$d/STOP\" ] && continue; r=0; { [ -f \"$d/rc\" ] || [ -f \"$d/palace.rc\" ]; } && r=1; "
+                        "echo \"@@J $d $r $(head -c 2000 $d/web.json 2>/dev/null | tr -d '\\n')\"; done" % shlex.quote(jobs),
+                     timeout=30)
+    finally:
+        c.close()
+    wd = oel.work_dir()
+    out_l = []
+    for m in re.finditer(r"^@@J (\S+) (\d) ?(.*)$", out, re.M):
+        name = m.group(1)
+        if (wd / name).exists():
+            continue
+        try:
+            web = json.loads(m.group(3) or "{}")
+        except ValueError:
+            web = {}
+        out_l.append({"name": name, "dir": posixpath.join(jobs, name), "done": m.group(2) == "1", "web": web})
+    return out_l
+
+
+def _forget_deleted(c, jobs: str) -> None:
+    """Jobs deleted on this PC while their server did not answer (openems_local.delete_job): deleted over there now,
+    so they never come back as «orphans»."""
+    path = oel.work_dir() / oel.DELETED_ON_SERVER
+    with oel._DEL_LOCK:
+        gone = oel.read_json(path, tries=1).get("dirs") or [] if path.exists() else []
+        mine = [d for d in gone if posixpath.dirname(d.rstrip("/")) == jobs]
+        if not mine:
+            return
+        for d in mine:
+            try:
+                _kill(c, d)
+                run(c, "rm -rf %s" % shlex.quote(d), timeout=60)
+                gone.remove(d)
+            except Exception:                          # noqa: BLE001 - tried again at the next check
+                pass
+        path.write_text(json.dumps({"dirs": gone}))
+
+
+def adopt(cfg: dict, o: dict) -> Path:
+    """Takes a server job back in the list of this PC (orphans): its folder here again, then its follower brings
+    the results back like for any other job. Returns the job folder."""
+    jd = oel.work_dir() / o["name"]
+    jd.mkdir(parents=True, exist_ok=False)
+    c = connect(cfg, timeout=10)
+    try:
+        sf = c.open_sftp()
+        try:
+            there = set(sf.listdir(o["dir"]))         # sftp.get of a missing file leaves an empty one here
+            for f in ("job.json", "fl_job.json", "feed.json", "palace.json", "mesh_info.json", "web.json",
+                      "notify.json"):
+                if f in there:
+                    sf.get(posixpath.join(o["dir"], f), str(jd / f))
+            if o.get("web", {}).get("solver", "openems") == "openems":   # its scripts, to analyse the results here
+                for a in sf.listdir_attr(o["dir"]):
+                    if a.filename.endswith(".py") and not (jd / a.filename).exists():
+                        try:
+                            sf.get(posixpath.join(o["dir"], a.filename), str(jd / a.filename))
+                        except IOError:
+                            pass
+        finally:
+            sf.close()
+    finally:
+        c.close()
+    web = oel.read_json(jd / "web.json")
+    if (jd / "fl_job.json").exists():              # 0.9.6 on: the PC's own job.json, sent with the job
+        (jd / "fl_job.json").replace(jd / "job.json")
+    if not (jd / "job.json").exists():             # Palace before 0.9.6: rebuilt from the name and web.json
+        note = oel.read_json(jd / "notify.json")
+        m = re.match(r"\d{8}-\d{6}_palace_(.+?)_([\d.]+)GHz", o["name"])
+        kind = m.group(1) if m else ""
+        f0 = float(note.get("f0") or (m.group(2) if m else 0) or 0)
+        from . import palace_sim
+        app = str(Path(__file__).resolve().parents[1])
+        (jd / "palace_run.py").write_text(palace_sim.JOB_SCRIPT.replace("@@APP@@", app))
+        meta = {"label": web.get("label") or kind, "study": "Palace", "kind": kind, "f_ghz": f0,
+                "created": float(web.get("submitted") or time.time()), "script": "palace_run.py", "solver": "palace",
+                "params": {}, "cells_per_lambda": None, "quality": web.get("quality", ""), "project": {},
+                "est_time_s": web.get("est_time_s"), "mesh": {}}
+        (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
+    elif web.get("solver") == "palace" and not (jd / "palace_run.py").exists():
+        from . import palace_sim
+        app = str(Path(__file__).resolve().parents[1])
+        (jd / "palace_run.py").write_text(palace_sim.JOB_SCRIPT.replace("@@APP@@", app))
+    meta = oel.read_json(jd / "job.json")
+    if meta.get("solver", "openems") == "openems":  # the follower of openEMS jobs on a server, with this PC's paths
+        from . import openems_remote
+        app = str(Path(__file__).resolve().parents[1])
+        (jd / openems_remote.FOLLOW).write_text(openems_remote.FOLLOW_SCRIPT.replace("@@APP@@", app))
+        meta["script"], meta["where"] = openems_remote.FOLLOW, "remote"
+        (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
+    (jd / "palace_remote.json").write_text(json.dumps({"host": cfg["host"], "user": cfg["user"],
+                                                       "port": int(cfg.get("port") or 22), "sid": cfg.get("id", ""),
+                                                       "dir": o["dir"], "submitted": float(web.get("submitted") or 0),
+                                                       "adopted": time.time(),
+                                                       **({"solver": "openems"} if meta.get("solver", "openems") == "openems" else {})}))
+    (jd / "resumed.json").write_text(json.dumps({"at": time.time()}))
+    oel.start_batch([jd], oel.own_python() or sys.executable, oel.OpenEMSInstall(), wait_others=False)
+    return jd
+
+
 def stop_remote(jd: str | Path) -> None:
     """The stop button for a Palace job on the other machine: its run there is stopped and its folder deleted."""
     info = json.loads((Path(jd) / "palace_remote.json").read_text())
@@ -893,7 +1002,10 @@ def _reap_one(cfg: dict) -> int:
                       % shlex.quote(jobs), timeout=30)
         wd = oel.work_dir()
         for name in out.split():
-            if (wd / name / "STOP").exists() or not (wd / name).exists():
+            # only jobs stopped here. A job whose folder is gone from the PC (deleted from the list) is left alone
+            # over there: it ends and can be taken back (orphans/adopt). Before 0.9.6 it was killed and deleted
+            # (Ivan 10/12/2026 deleted two lines and launched Palace again)
+            if (wd / name / "STOP").exists():
                 _kill(c, posixpath.join(jobs, name))
                 run(c, "rm -rf %s" % shlex.quote(posixpath.join(jobs, name)), timeout=60)
                 n += 1
