@@ -180,6 +180,11 @@ def mesh_from_geometry(geo, out: str | Path, f0_ghz: float | None = None, div_ai
                  threads=threads)
     info = {"source": "geometry", "kind": geo.kind, "f0_ghz": f0, "lam_mm": lam, "Rs": Rs, "zc": zc, "z_port": z0,
             "z_ref": float(geo.z_aperture), "ports": ports, "div_air": div_air, "div_metal": div_metal}
+    try:                     # the feed's profile, for FeedLab's mode-matching curve in the results (Ivan 10/12)
+        from .openems_sim import geometry_payload
+        info["geometry"] = geometry_payload(geo)
+    except Exception:        # noqa: BLE001
+        pass
     return _finish(gmsh, out, info)
 
 # ------------------------------------------------------------------ mesh in a separate process
@@ -344,7 +349,8 @@ def post(jd: str | Path) -> dict:
                **({"s21_re": _l(s21.real), "s21_im": _l(s21.imag)} if s21 is not None else {}),
                ff=[cut0], sphere=None, phase_ref="z = %.1f mm" % float(info.get("z_ref", 0.0)),
                theta=cut0["theta"], phis=PHIS, Et_re=cut0["Et_re"], Et_im=cut0["Et_im"],
-               Ep_re=cut0["Ep_re"], Ep_im=cut0["Ep_im"], Dmax_dbi=Dmax, Prad=1.0, cells_per_lambda=None)
+               Ep_re=cut0["Ep_re"], Ep_im=cut0["Ep_im"], Dmax_dbi=Dmax, Prad=1.0, cells_per_lambda=None,
+               geometry=info.get("geometry") or {})
     (jd / "results.json").write_text(json.dumps(out))
     i0 = int(np.argmin(np.abs(freq - f0)))
     return {"s11_f0_db": float(20 * np.log10(abs(s11[i0]) + 1e-15)), "Dmax_dbi": float(Dmax),

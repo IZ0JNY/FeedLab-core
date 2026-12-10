@@ -204,3 +204,32 @@ def test_chosen_server_gets_the_job(cfgdir, monkeypatch):
     monkeypatch.setattr(servers, "cached", lambda s, max_age=30: {"ok": False, "error": "timeout"})
     with pytest.raises(pr.RemoteError, match="Server 2"):
         servers.pick("palace")
+
+
+def test_server_config_changes_address(cfgdir):
+    from feedlab_core import servers, palace_remote as pr
+    a = servers.add("192.168.1.50", "ivan", label="casa")
+    servers.update(a["id"], host="10.0.0.9", port=2222, user="root", label="Contabo")
+    s = servers.get(a["id"])
+    assert (s["host"], s["port"], s["user"]) == ("10.0.0.9", 2222, "root") and servers.name(s) == "Server 1 · Contabo"
+    assert pr.config()["host"] == "10.0.0.9"
+
+
+def test_uninstall_keeps_linked_folder_and_jobs(tmp_path):
+    import os
+    import subprocess
+    from feedlab_core import servers
+    h = tmp_path
+    (h / ".local/share/FeedLab-Palace/palace/bin").mkdir(parents=True)
+    (h / ".local/share/FeedLab-Palace/palace/bin/palace-x86_64.bin").write_text("x")
+    (h / "data/oe/bin").mkdir(parents=True)
+    (h / "data/oe/bin/openEMS").write_text("x")
+    os.symlink(h / "data/oe", h / ".local/share/FeedLab-openEMS")
+    (h / "FeedLab-Palace/jobs/j1").mkdir(parents=True)
+    env = dict(os.environ, HOME=str(h))
+    for w in ("palace", "openems"):
+        out = subprocess.run(["sh", "-c", servers.uninstall_cmd(w)], env=env, capture_output=True, text=True).stdout
+        assert "REMOVED" in out
+    assert not (h / ".local/share/FeedLab-Palace/palace").exists()
+    assert (h / ".local/share/FeedLab-openEMS").is_symlink() and not any((h / "data/oe").iterdir())
+    assert (h / "FeedLab-Palace/jobs/j1").is_dir()

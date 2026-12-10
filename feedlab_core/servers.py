@@ -100,7 +100,7 @@ def update(sid: str, **kw) -> None:
     lst = all_servers()
     for s in lst:
         if s["id"] == sid:
-            s.update({k: v for k, v in kw.items() if k in ("label", "kind", "enabled")})
+            s.update({k: v for k, v in kw.items() if k in ("label", "kind", "enabled", "host", "user", "port")})
     _save(lst)
 
 
@@ -370,6 +370,42 @@ def pick(solver: str, extra_load: dict | None = None, max_age: float = 20) -> di
         return best
     raise pr.RemoteError("nessun server pronto per %s (%s)" % ({"palace": "Palace"}.get(solver, "openEMS"),
                                                                "; ".join(seen) or "nessun server impostato"))
+
+
+# ------------------------------------------------------------------ remove Palace or openEMS (Ivan 10/12/2026)
+UNINSTALL_BUSY = "Su {n} c'è un'installazione o una simulazione di {w} in corso: aspetta che finisca."
+
+
+def uninstall_cmd(w: str) -> str:
+    """Shell command that removes FeedLab's own Palace (or openEMS) and its build folder from the server.
+    A folder that is a link (e.g. to a bigger disk) is emptied, not deleted. Packages (OpenMPI…) stay.
+    Prints BUSY and touches nothing while a build or a simulation of that solver runs."""
+    from . import openems_remote, palace_remote
+    if w == "palace":
+        dirs, build, run = (palace_remote.REMOTE_ROOT, palace_remote.BUILD_DIR), palace_remote.BUILD_DIR, r"palace-x86_64\.bin"
+    else:
+        dirs, build, run = (openems_remote.REMOTE_ROOT, openems_remote.BUILD_DIR), openems_remote.BUILD_DIR, r"bin/openEMS( |$)"
+    q = " ".join('"$HOME/%s"' % d for d in dirs)
+    busy = "[%s]%s/build\\.sh|[%s]%s" % (build[0], build[1:], run[0], run[1:])   # [x]… so pgrep skips this shell
+    return ('if pgrep -f %s >/dev/null; then echo BUSY; exit 0; fi; '
+            'for d in %s; do [ -e "$d" ] || continue; find "$d/" -mindepth 1 -delete; [ -L "$d" ] || rmdir "$d"; done; '
+            'echo REMOVED' % (shlex.quote(busy), q))
+
+
+def uninstall(s: dict, w: str) -> str:
+    """Remove Palace or openEMS from server s; returns the message to show."""
+    from . import i18n, palace_remote
+    c = palace_remote.connect(s, timeout=15)
+    try:
+        _, out = palace_remote.run(c, uninstall_cmd(w), timeout=600)
+    finally:
+        c.close()
+    sw = "Palace" if w == "palace" else "openEMS"
+    if "BUSY" in out:
+        raise RuntimeError(i18n.tr(UNINSTALL_BUSY).format(n=name(s), w=sw))
+    if "REMOVED" not in out:
+        raise RuntimeError(out.strip()[-300:] or "?")
+    return i18n.tr("{w} rimosso da {n}.").format(w=sw, n=name(s))
 
 
 # ------------------------------------------------------------------ install script for what is missing

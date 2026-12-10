@@ -188,6 +188,42 @@ def _terminal(s: dict, p: dict, sid: str) -> None:
             st.error(str(e))
 
 
+SOLVER_NAME = {"palace": "Palace", "openems": "openEMS"}
+REMOVE_LABEL = {"palace": "🗑️ Rimuovi Palace", "openems": "🗑️ Rimuovi openEMS"}
+INSTALL_LABEL = {"palace": "⬇️ Installa Palace + OpenMPI (30–60 min)", "openems": "⬇️ Installa openEMS (10–20 min)"}
+
+
+def _install(S, s: dict, sid: str, w: str) -> None:
+    try:
+        r = palace_remote.start_build(cfg=s) if w == "palace" else openems_remote.start_build(cfg=s)
+        st.info("⏳ " + i18n.tr(r["message"]))
+        S["srv_term"] = sid
+    except Exception as e:     # noqa: BLE001
+        st.error(i18n.tr("Installazione non riuscita: {e}").format(e=i18n.tr(str(e))))
+
+
+# Ubuntu and Debian marks next to each server (Ivan 10/12/2026): Simple Icons paths (CC0), brand colours
+DISTRO_ICON = {
+    "ubuntu": ("#E95420", "M17.61.455a3.41 3.41 0 0 0-3.41 3.41 3.41 3.41 0 0 0 3.41 3.41 3.41 3.41 0 0 0 3.41-3.41 3.41 3.41 0 0 0-3.41-3.41zM12.92.8C8.923.777 5.137 2.941 3.148 6.451a4.5 4.5 0 0 1 .26-.007 4.92 4.92 0 0 1 2.585.737A8.316 8.316 0 0 1 12.688 3.6 4.944 4.944 0 0 1 13.723.834 11.008 11.008 0 0 0 12.92.8zm9.226 4.994a4.915 4.915 0 0 1-1.918 2.246 8.36 8.36 0 0 1-.273 8.303 4.89 4.89 0 0 1 1.632 2.54 11.156 11.156 0 0 0 .559-13.089zM3.41 7.932A3.41 3.41 0 0 0 0 11.342a3.41 3.41 0 0 0 3.41 3.409 3.41 3.41 0 0 0 3.41-3.41 3.41 3.41 0 0 0-3.41-3.41zm2.027 7.866a4.908 4.908 0 0 1-2.915.358 11.1 11.1 0 0 0 7.991 6.698 11.234 11.234 0 0 0 2.422.249 4.879 4.879 0 0 1-.999-2.85 8.484 8.484 0 0 1-.836-.136 8.304 8.304 0 0 1-5.663-4.32zm11.405.928a3.41 3.41 0 0 0-3.41 3.41 3.41 3.41 0 0 0 3.41 3.41 3.41 3.41 0 0 0 3.41-3.41 3.41 3.41 0 0 0-3.41-3.41z"),
+    "debian": ("#A81D33", "M13.88 12.685c-.4 0 .08.2.601.28.14-.1.27-.22.39-.33a3.001 3.001 0 01-.99.05m2.14-.53c.23-.33.4-.69.47-1.06-.06.27-.2.5-.33.73-.75.47-.07-.27 0-.56-.8 1.01-.11.6-.14.89m.781-2.05c.05-.721-.14-.501-.2-.221.07.04.13.5.2.22M12.38.31c.2.04.45.07.42.12.23-.05.28-.1-.43-.12m.43.12l-.15.03.14-.01V.43m6.633 9.944c.02.64-.2.95-.38 1.5l-.35.181c-.28.54.03.35-.17.78-.44.39-1.34 1.22-1.62 1.301-.201 0 .14-.25.19-.34-.591.4-.481.6-1.371.85l-.03-.06c-2.221 1.04-5.303-1.02-5.253-3.842-.03.17-.07.13-.12.2a3.551 3.552 0 012.001-3.501 3.361 3.362 0 013.732.48 3.341 3.342 0 00-2.721-1.3c-1.18.01-2.281.76-2.651 1.57-.6.38-.67 1.47-.93 1.661-.361 2.601.66 3.722 2.38 5.042.27.19.08.21.12.35a4.702 4.702 0 01-1.53-1.16c.23.33.47.66.8.91-.55-.18-1.27-1.3-1.48-1.35.93 1.66 3.78 2.921 5.261 2.3a6.203 6.203 0 01-2.33-.28c-.33-.16-.77-.51-.7-.57a5.802 5.803 0 005.902-.84c.44-.35.93-.94 1.07-.95-.2.32.04.16-.12.44.44-.72-.2-.3.46-1.24l.24.33c-.09-.6.74-1.321.66-2.262.19-.3.2.3 0 .97.29-.74.08-.85.15-1.46.08.2.18.42.23.63-.18-.7.2-1.2.28-1.6-.09-.05-.28.3-.32-.53 0-.37.1-.2.14-.28-.08-.05-.26-.32-.38-.861.08-.13.22.33.34.34-.08-.42-.2-.75-.2-1.08-.34-.68-.12.1-.4-.3-.34-1.091.3-.25.34-.74.54.77.84 1.96.981 2.46-.1-.6-.28-1.2-.49-1.76.16.07-.26-1.241.21-.37A7.823 7.824 0 0017.702 1.6c.18.17.42.39.33.42-.75-.45-.62-.48-.73-.67-.61-.25-.65.02-1.06 0C15.082.73 14.862.8 13.8.4l.05.23c-.77-.25-.9.1-1.73 0-.05-.04.27-.14.53-.18-.741.1-.701-.14-1.431.03.17-.13.36-.21.55-.32-.6.04-1.44.35-1.18.07C9.6.68 7.847 1.3 6.867 2.22L6.838 2c-.45.54-1.96 1.611-2.08 2.311l-.131.03c-.23.4-.38.85-.57 1.261-.3.52-.45.2-.4.28-.6 1.22-.9 2.251-1.16 3.102.18.27 0 1.65.07 2.76-.3 5.463 3.84 10.776 8.363 12.006.67.23 1.65.23 2.49.25-.99-.28-1.12-.15-2.08-.49-.7-.32-.85-.7-1.34-1.13l.2.35c-.971-.34-.57-.42-1.361-.67l.21-.27c-.31-.03-.83-.53-.97-.81l-.34.01c-.41-.501-.63-.871-.61-1.161l-.111.2c-.13-.21-1.52-1.901-.8-1.511-.13-.12-.31-.2-.5-.55l.14-.17c-.35-.44-.64-1.02-.62-1.2.2.24.32.3.45.33-.88-2.172-.93-.12-1.601-2.202l.15-.02c-.1-.16-.18-.34-.26-.51l.06-.6c-.63-.74-.18-3.102-.09-4.402.07-.54.53-1.1.88-1.981l-.21-.04c.4-.71 2.341-2.872 3.241-2.761.43-.55-.09 0-.18-.14.96-.991 1.26-.7 1.901-.88.7-.401-.6.16-.27-.151 1.2-.3.85-.7 2.421-.85.16.1-.39.14-.52.26 1-.49 3.151-.37 4.562.27 1.63.77 3.461 3.011 3.531 5.132l.08.02c-.04.85.13 1.821-.17 2.711l.2-.42M9.54 13.236l-.05.28c.26.35.47.73.8 1.01-.24-.47-.42-.66-.75-1.3m.62-.02c-.14-.15-.22-.34-.31-.52.08.32.26.6.43.88l-.12-.36m10.945-2.382l-.07.15c-.1.76-.34 1.511-.69 2.212.4-.73.65-1.541.75-2.362M12.45.12c.27-.1.66-.05.95-.12-.37.03-.74.05-1.1.1l.15.02M3.006 5.142c.07.57-.43.8.11.42.3-.66-.11-.18-.1-.42m-.64 2.661c.12-.39.15-.62.2-.84-.35.44-.17.53-.2.83"),
+}
+
+
+# Ubuntu / Debian logo on each server card (Ivan 10/12/2026: big, no server icon)
+def _distro_icon(p: dict) -> str:
+    """Official-looking Ubuntu (white Circle of Friends on orange) or Debian (red swirl on white) badge, 52 px."""
+    d = (p or {}).get("distro") or ""
+    if d not in DISTRO_ICON:
+        return ""
+    col, path = DISTRO_ICON[d]
+    if d == "ubuntu":
+        return ("<svg viewBox='0 0 64 64' width='52' height='52'><circle cx='32' cy='32' r='31' fill='%s'/>"
+                "<g transform='translate(14 14) scale(1.5)'><path fill='#fff' d='%s'/></g></svg>" % (col, path))
+    return ("<svg viewBox='0 0 64 64' width='52' height='52'><circle cx='32' cy='32' r='30' fill='#fff' "
+            "stroke='#e3e3e3' stroke-width='2'/><g transform='translate(12 10) scale(1.75)'><path fill='%s' d='%s'/>"
+            "</g></svg>" % (col, path))
+
+
 def _card(S, s: dict, i: int, n: int) -> None:
     sid = s["id"]
     title = servers.name(s)
@@ -199,11 +235,12 @@ def _card(S, s: dict, i: int, n: int) -> None:
         ip, where = servers.address(s)
         lab, col = WHERE_BADGE[where]
         host = s["host"] + ("" if ip in ("", s["host"]) else " · " + ip)
-        _st.markdown(f"<div style='font-size:1.05rem'><b>{title}</b> &nbsp;"
+        _st.markdown(f"<div style='display:flex;align-items:center;gap:14px;margin-bottom:4px'>"
+                     f"{_distro_icon(p)}<div><div style='font-size:1.35rem;font-weight:700'>{title}</div>"
                      f"<code>{s['user']}@{host}" + (f":{s['port']}" if s["port"] != 22 else "") + "</code> &nbsp;"
                      f"<span style='border:1.5px solid {col};color:{col};border-radius:6px;padding:1px 8px;"
                      f"font-size:.85rem;font-weight:700'>{i18n.tr(lab)}</span>" +
-                     (" &nbsp;⏸️ " + i18n.tr("disattivato") if not s["enabled"] else "") + "</div>",
+                     (" &nbsp;⏸️ " + i18n.tr("disattivato") if not s["enabled"] else "") + "</div></div>",
                      unsafe_allow_html=True)
         if p.get("ok"):
             _st.markdown(_state_html(p), unsafe_allow_html=True)
@@ -226,7 +263,7 @@ def _card(S, s: dict, i: int, n: int) -> None:
                        help="Un server disattivato resta nell'elenco ma non riceve nuove simulazioni"):
             servers.update(sid, enabled=not s["enabled"])
             st.rerun()
-        if b[3].button("✏️ Rinomina", key="srv_ren_" + sid):
+        if b[3].button("⚙️ Configura server", key="srv_ren_" + sid):
             S["srv_ren"] = None if S.get("srv_ren") == sid else sid
             st.rerun()
         if b[4].button("⬆️", key="srv_up_" + sid, disabled=i == 0, help="Più in alto: riceve le simulazioni prima"):
@@ -237,18 +274,57 @@ def _card(S, s: dict, i: int, n: int) -> None:
             st.rerun()
         if b[6].button("🗑️ Rimuovi", key="srv_rm_" + sid):
             S["srv_rm"] = sid
-        if S.get("srv_ren") == sid:
-            c = st.columns([3, 1, 1], vertical_alignment="bottom")
-            lab = c[0].text_input("Nome del server", value=s.get("label", ""), key="srv_renv_" + sid,
-                                  placeholder=i18n.tr("es. casa, ufficio"),
-                                  help="Compare accanto al numero: «Server 1 · Contabo»")
-            if c[1].button("Salva", key="srv_rens_" + sid, type="primary"):
-                servers.update(sid, label=lab.strip())
-                S["srv_ren"] = None
+        if p.get("ok"):                # Ivan 10/12: Installa if missing, Rimuovi if there, right on the card
+            can = p.get("sudo") in ("root", "yes")
+            c = st.columns(4)
+            for k, w in enumerate(("palace", "openems")):
+                if p.get(w + "_build") == "running":
+                    c[k].caption("⏳ " + i18n.tr("{w}: installazione in corso").format(w=SOLVER_NAME[w]))
+                elif not p.get(w):
+                    if c[k].button(INSTALL_LABEL[w], key="srv_inst_%s_%s" % (w, sid), disabled=not can,
+                                   type="primary", use_container_width=True,
+                                   help=None if can else "Questo utente non può installare pacchetti: usa lo script "
+                                                         "di installazione in «Controlla server»"):
+                        _install(S, s, sid, w)
+                elif c[k].button(REMOVE_LABEL[w], key="srv_unin_%s_%s" % (w, sid), use_container_width=True):
+                    S["srv_unin"] = (sid, w)
+                    st.rerun()
+        if S.get("srv_unin") and S["srv_unin"][0] == sid:
+            w = S["srv_unin"][1]
+            st.warning(i18n.tr("Cancello {w} da {n}? Per riaverlo va reinstallato.").format(w=SOLVER_NAME[w], n=title))
+            c = st.columns(4)
+            if c[0].button("Sì, cancella", key="srv_uniny_" + sid, type="primary"):
+                try:
+                    with st.spinner(i18n.tr("Cancello…")):
+                        msg = servers.uninstall(s, w)
+                    S["srv_unin"] = None
+                    st.success(msg)
+                except Exception as e:     # noqa: BLE001
+                    st.error(i18n.tr(str(e)))
+            if c[1].button("Annulla", key="srv_uninn_" + sid):
+                S["srv_unin"] = None
                 st.rerun()
-            if c[2].button("Annulla", key="srv_renn_" + sid):
-                S["srv_ren"] = None
-                st.rerun()
+        if S.get("srv_ren") == sid:    # Ivan 10/12: name, address (also a new IP) and user of the server
+            with st.container(border=True):
+                c = st.columns([2, 2, 1.4], vertical_alignment="bottom")
+                lab = c[0].text_input("Nome del server", value=s.get("label", ""), key="srv_renv_" + sid,
+                                      placeholder=i18n.tr("es. casa, ufficio"),
+                                      help="Compare accanto al numero: «Server 1 · Contabo»")
+                addr = c[1].text_input("Indirizzo", value=s["host"] + (":%d" % s["port"] if s["port"] != 22 else ""),
+                                       key="srv_rena_" + sid, help="Indirizzo IP o nome; porta diversa da 22 con «:porta»")
+                usr = c[2].text_input("Utente", value=s["user"], key="srv_renu_" + sid)
+                c = st.columns([1, 1, 4])
+                if c[0].button("Salva", key="srv_rens_" + sid, type="primary"):
+                    _u, host, port = palace_remote.parse_address(addr)
+                    if not host or not (usr or _u).strip():
+                        st.error(i18n.tr("Scrivi indirizzo e utente."))
+                    else:
+                        servers.update(sid, label=lab.strip(), host=host, port=port, user=(usr or _u).strip())
+                        S["srv_ren"] = None
+                        st.rerun()
+                if c[1].button("Annulla", key="srv_renn_" + sid):
+                    S["srv_ren"] = None
+                    st.rerun()
         if S.get("srv_rm") == sid:
             st.warning(i18n.tr("Rimuovo {n} dall'elenco? Sul server non si cancella niente.").format(n=title))
             c = st.columns(4)
@@ -271,14 +347,8 @@ def _card(S, s: dict, i: int, n: int) -> None:
                 c = st.columns(3)
                 for k, w in enumerate(miss):
                     lab = {"palace": "⬇️ Installa Palace (30–60 min)", "openems": "⬇️ Installa openEMS (10–20 min)"}[w]
-                    if c[k].button(lab, key="srv_inst_%s_%s" % (w, sid), disabled=not can, type="primary"):
-                        try:
-                            r = (palace_remote.start_build(cfg=s) if w == "palace" else
-                                 openems_remote.start_build(cfg=s))
-                            st.info("⏳ " + i18n.tr(r["message"]))
-                            S["srv_term"] = sid
-                        except Exception as e:     # noqa: BLE001
-                            st.error(i18n.tr("Installazione non riuscita: {e}").format(e=i18n.tr(str(e))))
+                    if c[k].button(lab, key="srv_inst2_%s_%s" % (w, sid), disabled=not can, type="primary"):
+                        _install(S, s, sid, w)
                 script = servers.install_script(p, miss)
                 c[2].download_button("📜 Script di installazione", script.encode(),
                                      file_name="feedlab-install-%s%s.sh" % (p.get("distro") or "linux",
