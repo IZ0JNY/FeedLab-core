@@ -758,7 +758,10 @@ def _finish_impl(kind, f, params, profile, t, extra_polys=None, notes=None, desi
                 notes = list(notes or []) + [f"base quadrata {side:.2f} × {side:.2f} mm come la flangia {wg_name}"]
             fl_r = side / 2
     if mnt is not None:
-        notes = list(notes or []) + [f"flangia forata per {mnt.flange.wg} {mnt.flange.name}: {mnt.screw}, "
+        notes = list(notes or []) + [f"flangia forata per {mnt.flange.wg} {mnt.flange.name}: "
+                                     # the screws of the waveguide go into the threaded base: name that thread
+                                     # (4-40 UNC also with metric screws, Ivan 2026-12-11), not the default screw
+                                     f"{(mnt.thread or mnt.screw) if mnt.base_holes == 'tap' else mnt.screw}, "
                                      f"{sum(h.kind == 'dowel' for h in mnt.feed_holes)} fori spina"] + mnt.warnings
     # CNC option 1: when the solid cylinder is as wide as the base, the base is the bottom of the cylinder (round,
     # same Ø, like IZ0JNY's 24 GHz W2IMU: Ø27.86 cylinder, square plate 27.86 mm); a smaller square base would leave
