@@ -3549,4 +3549,11 @@ ENTRIES = [
     ('Co/cross-polare (Ludwig-3) φ=45° a f0', 'Co/cross-polar (Ludwig-3) φ=45° at f0'),
     ('Per lobo 3D, fase e curva di efficienza di una simulazione: premi il suo «📊 Risultati» in ③.', 'For the 3D lobe, phase and efficiency curve of one simulation: press its «📊 Results» in ③.'),
     ("📤 Carica un results.json da un altro PC", "📤 Upload a results.json from another PC"),
+    ('Palace è terminato con codice {0} (vedi run.log / palace.log)', 'Palace ended with code {0} (see run.log / palace.log)'),
+    ("la maglia di tetraedri non si riesce a fare per questo feed ({0}). Prova un'altra maglia o usa openEMS.", 'the tetrahedral mesh cannot be made for this feed ({0}). Try another mesh or use openEMS.'),
+    ('openEMS non è installato su {0}', 'openEMS is not installed on {0}'),
+    ('Palace non è installato su {0}', 'Palace is not installed on {0}'),
+    ('Gmsh si è chiuso di colpo (codice {0})', 'Gmsh closed suddenly (code {0})'),
+    ('Questa simulazione non ha la parabola salvata: η, guadagno e G/T dipendono dalla parabola scelta qui sotto. Metti la tua parabola e premi «💾 Salva la parabola con la simulazione».', 'This simulation has no saved dish: η, gain and G/T depend on the dish chosen below. Enter your dish and press «💾 Save the dish with the simulation».'),
+    ('💾 Salva la parabola con la simulazione', '💾 Save the dish with the simulation'),
 ]
