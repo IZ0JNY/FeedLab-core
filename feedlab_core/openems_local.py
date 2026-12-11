@@ -1126,6 +1126,14 @@ def follower_killed(rc) -> bool:
         return False
 
 
+def _user_stopped(jd: Path, run: dict) -> bool:
+    """Stopped by the user: the job itself, or its queue (⏹️ on the queue writes only STOP_<queue>). Such a job is
+    never followed again on the server (Ivan 11/12/2026: «47G offset07 cand1», stopped on 10/12, would have been
+    picked up every 2 minutes by FeedLab PRO 1.0 as «on the server, reconnecting»)."""
+    q = run.get("queue")
+    return (jd / "STOP").exists() or bool(q and (jd.parent / f"STOP_{q}").exists())
+
+
 def job_state(jd: str | Path) -> dict:
     jd = Path(jd)
     meta = read_json(jd / "job.json")
@@ -1142,12 +1150,12 @@ def job_state(jd: str | Path) -> dict:
     elif stt.get("stage") == "error":
         state = "error"
     elif state == "error" and follower_killed(run.get("rc")) and (jd / "palace_remote.json").exists() \
-            and not (jd / "STOP").exists():
+            and not _user_stopped(jd, run):
         state = "reconnect"                        # marked «error» by FeedLab PRO 0.9.8 and older (Ivan 11/12/2026)
     elif state in ("running", "queued"):
         alive = pid_alive(run.get("pid")) or pid_alive(run.get("runner_pid")) or recently_active(jd)
         if not alive:
-            state = "stopped" if (jd / "STOP").exists() else "interrotto"
+            state = "stopped" if _user_stopped(jd, run) else "interrotto"
             if state == "interrotto" and (jd / "palace_remote.json").exists():
                 # on a server: only the follower here is gone (FeedLab closed or updated), the job goes on over there
                 # and the follower is started again (palace_local.resume_interrupted). Never a failed one (Ivan
@@ -1194,7 +1202,7 @@ def job_state(jd: str | Path) -> dict:
             "elapsed_s": elapsed, "eta_s": eta, "eta_rough": eta_rough, "waiting_before": stt.get("waiting_before"), "error": stt.get("error", ""), "summary": stt,
             "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:],
             "queue": run.get("queue"), "start_at": run.get("start_at"), "est_s": est,
-            "started": start, "ended": run.get("end") or (_mtime(jd / "results.json") if state == "done" else None),
+            "started": start, "ended": _ended(run, stt, start, jd, state),
             "where": "remote" if (meta.get("where") == "remote" or (jd / "palace_remote.json").exists()) else "pc",
             "server": _server_name(jd), "project": meta.get("project") or {}}
 
@@ -1233,6 +1241,20 @@ def run_name(j: dict, solver: bool = True) -> str:
         cl = f"{c} " + i18n.tr("celle/λ") if c else ""
         parts.append(" ".join(x for x in ("openEMS" if solver else "", cl) if x))
     return " · ".join(x for x in parts if x)
+
+
+def _ended(run: dict, stt: dict, start, jd: Path, state: str):
+    """When the run ended. runner.json keeps the end of an earlier follower when a server run is followed again
+    (Ivan 11/12/2026: Palace «finale band» started 23:35 with its end at 22:44 and no end shown): then the time of
+    the last status (the results written) is the end."""
+    end = run.get("end")
+    if end and start and end < start:
+        end = None
+    if not end and state in ("done", "error", "stopped", "interrotto"):
+        end = stt.get("t") or (_mtime(jd / "results.json") if state == "done" else None)
+        if end and start and end < start:
+            end = None
+    return end
 
 
 def _server_name(jd: Path) -> str:

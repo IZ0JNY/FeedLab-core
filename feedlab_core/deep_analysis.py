@@ -196,6 +196,14 @@ def s11_metrics(r: DeepResult) -> dict:
     out = {"s11_f0_db": 20 * math.log10(g + 1e-15), "rl_f0_db": -20 * math.log10(g + 1e-15),
            "vswr_f0": (1 + g) / (1 - g) if g < 1 else float("inf"), "s11_min_db": float(db[i]), "f_min_ghz": float(f[i]),
            "s11_max_band_db": float(db.max()), "mismatch_loss_f0_db": -10 * math.log10(max(1 - g * g, 1e-12))}
+    # the worst S11 over the band of use, not over the whole sweep (Ivan 11/12/2026: «Worst S11» over 42–52 GHz):
+    # the amateur band holding f0, else f0 ± 1 %
+    from .geometry import _BANDS
+    lo, hi = next(((a, b) for a, b, _ in _BANDS if a <= f0 <= b), (0.99 * f0, 1.01 * f0))
+    lo, hi = max(lo, float(f.min())), min(hi, float(f.max()))
+    sel = (f >= lo) & (f <= hi)
+    out["work_band"] = (lo, hi)
+    out["s11_max_band_db"] = float(db[sel].max()) if sel.any() else out["s11_f0_db"]
     for lvl in (15, 20):
         bw = _band_around(f, db <= -lvl, f0)
         out[f"bw{lvl}"] = None if bw is None else {"f_lo": bw[0], "f_hi": bw[1], "pct": 100 * (bw[1] - bw[0]) / f0,
@@ -364,6 +372,7 @@ def compare(results: list[tuple[str, DeepResult]], dish: DishSpec) -> list[dict]
                      "cells_per_lambda": r.config.get("cells_per_lambda"),
                      "cells_M": (r.mesh.get("cells") or 0) / 1e6, "time_min": (r.timing.get("total_s") or 0) / 60,
                      "s11_f0_db": a["s11"]["s11_f0_db"], "s11_max_band_db": a["s11"]["s11_max_band_db"],
+                     "work_band": a["s11"].get("work_band"),
                      "D_dbi": (a.get("sphere") or {}).get("D_dbi", f0["D_bor_dbi"]), "eta": f0["eta_total"],
                      "pc_mm": f0["pc_mm"], "xpol_db": f0["xpol_peak_db"], "bw10_E": f0["bw10_E"], "bw10_H": f0["bw10_H"],
                      "gain_dbi": f0["gain_dbi"], "g_over_t_db": f0["g_over_t_db"], "params": r.meta.get("params", {})})
@@ -597,7 +606,7 @@ td,th{{border:1px solid #ccc;padding:4px 8px;text-align:right}}th{{background:#f
 <h2>Avvisi</h2><ul>{warn}</ul>
 <h2>Adattamento</h2><img src="data:image/png;base64,{figs['s11']}">
 <table><tr><th class=k>S11 a f0</th><td>{f(s['s11_f0_db'], 1)} dB</td><th class=k>VSWR</th><td>{f(s['vswr_f0'])}</td></tr>
-<tr><th class=k>S11 minimo</th><td>{f(s['s11_min_db'], 1)} dB a {s['f_min_ghz']:.3f} GHz</td><th class=k>S11 peggiore in banda</th><td>{f(s['s11_max_band_db'], 1)} dB</td></tr>
+<tr><th class=k>S11 minimo</th><td>{f(s['s11_min_db'], 1)} dB a {s['f_min_ghz']:.3f} GHz</td><th class=k>S11 peggiore {s['work_band'][0]:.3f}–{s['work_band'][1]:.3f} GHz</th><td>{f(s['s11_max_band_db'], 1)} dB</td></tr>
 <tr><th class=k>Banda S11 &lt; −15 dB</th><td>{bw(s['bw15'])}</td><th class=k>Banda S11 &lt; −20 dB</th><td>{bw(s['bw20'])}</td></tr></table>
 <h2>Lobo e fase</h2><img src="data:image/png;base64,{figs['pattern']}">
 <table><tr><th>GHz</th><th>−10 dB E (°)</th><th>−10 dB H (°)</th><th>X-pol picco (dB)</th><th>D BOR (dBi)</th>

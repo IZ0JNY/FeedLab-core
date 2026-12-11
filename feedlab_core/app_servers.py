@@ -303,7 +303,7 @@ def _card(S, s: dict, i: int, n: int) -> None:
         p = S.get("srv_probe_" + sid) or {}
         S["srv_drawn_" + sid] = bool(p.get("ok"))
         # «Rimuovi Palace/openEMS» small, on this same row (Ivan 11/12/2026); «Installa» stays big, below
-        b = [None] + st.columns([1.1, 1.1, 1.1, 0.7, 0.7, 0.9, 1.25, 1.25])
+        b = [None] + st.columns([1.1, 1.1, 1.3, 0.85, 0.95, 1.0, 1.4, 1.5])
         show = False                   # «Controlla server» is the closed box under the card (Ivan 10/12/2026)
         if b[1].button("🖥️ Terminale", key="srv_term_" + sid):
             S["srv_term"] = None if S.get("srv_term") == sid else sid
@@ -486,7 +486,7 @@ def _render(S) -> None:
     st.caption("I PC Linux e i server dove girano le simulazioni full-wave, nella rete di casa o fuori. Ogni nuova "
                "simulazione va al primo server libero dell'elenco; se sono tutti occupati, a quello con la coda più "
                "corta. Ogni server ha la sua coda: lanci la sera, trovi i risultati la mattina, anche con FeedLab "
-               "chiuso e il PC spento.")
+               "chiuso e il PC spento: alla riapertura FeedLab si ricollega e scarica i risultati.")
     lst = servers.all_servers()
     if not lst:
         st.info(i18n.tr("Nessun server ancora: aggiungine uno qui sotto."))

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import streamlit as _st
 
-from . import i18n, palace_local, palace_remote, palace_sim
+from . import i18n, palace_local, palace_remote, palace_sim, project
 from . import openems_local as oel
 
 st = i18n.wrap(_st)
@@ -700,7 +700,8 @@ def _project(S) -> dict:
     try:
         d = S.get("dish")
         return {"dish": {"kind": d.kind, "D_mm": float(d.D_mm), "fD": float(d.fD)} if d is not None else None,
-                "material": S.get("material")}
+                "material": S.get("material"),
+                "scenario": {**project.default_scenario(float(S.get("f_ghz") or 10.0)), **(S.get("lab_scenario") or {})}}
     except Exception:                              # noqa: BLE001 - only a name
         return {}
 

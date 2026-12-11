@@ -143,3 +143,37 @@ def test_run_name_says_feed_dish_and_solver():
     assert run_name(j).startswith("Free-profile feed 47.088 GHz · ")
     assert run_name(p) == "Dual-Flare, IZ0JNY 24.048 GHz · Palace mesh Good"
     i18n.set_lang("it")
+
+
+def test_a_job_of_a_stopped_queue_is_never_followed_again(home, monkeypatch):
+    """Ivan's «47G offset07 cand1» (10/12/2026): queued on a server, its queue stopped (only STOP_<queue> written),
+    the files untouched since. It is «stopped», and FeedLab PRO 1.0 does not pick it up again every 2 minutes."""
+    from feedlab_core import openems_local as oel, palace_local
+    wd = oel.work_dir()
+    jd = _job(wd, "cand1", {"state": "queued", "queue": "20261210195412", "start_at": None})
+    other = _job(wd, "other", {"state": "queued", "queue": "20261210195999", "start_at": None})
+    old = time.time() - 3600
+    for d in (jd, other):
+        for f in d.iterdir():
+            os.utime(f, (old, old))
+    (wd / "STOP_20261210195412").write_text("stop")
+    assert job_state_of(jd) == "stopped" and job_state_of(other) == "reconnect"
+    sent = []
+    monkeypatch.setattr(oel, "start_batch", lambda jobs, *a, **k: sent.append([Path(j).name for j in jobs]))
+    assert palace_local.resume_interrupted() == ["other"]
+
+
+def job_state_of(jd):
+    from feedlab_core.openems_local import job_state
+    return job_state(jd)["state"]
+
+
+def test_end_of_a_run_followed_again_is_its_last_status(home):
+    """Ivan's Palace «finale band»: runner.json kept the end of an earlier follower (before its start); the end shown
+    is the time of its last status, not an end before the start."""
+    from feedlab_core.openems_local import job_state
+    jd = _job(home, "fb", {"state": "done", "start": 1796942120.0, "end": 1796939089.8, "rc": 0},
+              status={"stage": "done", "t": 1796976252.4, "total_s": 192.4})
+    (jd / "results.json").write_text("{}")
+    s = job_state(jd)
+    assert s["started"] == 1796942120.0 and s["ended"] == pytest.approx(1796976252.4)
