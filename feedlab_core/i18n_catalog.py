@@ -2326,6 +2326,8 @@ ENTRIES = [
     ('viti, teste e lamature si vedono dentro flangia, piastrina e base del feed', 'screws, heads and counterbores show inside waveguide flange, plate and feed base'),
     ('Pezzi separati (esploso, mm)', 'Parts apart (exploded, mm)'),
     ('Nessun foro da confrontare: scegli uno schema di montaggio con i fori.', 'No holes to compare: choose an assembly scheme with holes.'),
+    ('Feed importato da file STEP: la base del feed resta quella del file, quindi qui non ci sono fori della base da confrontare. I fori della piastrina sono nella scheda 🔲 Piastrina WR.',
+     'Feed imported from a STEP file: the feed base stays as in the file, so there are no base holes to compare here. The plate holes are in the 🔲 WR plate tab.'),
     ('Fori da controllare: {p}.', 'Holes to check: {p}.'),
     ('I {n} fori coincidono in flangia della guida, piastrina e base del feed (scarto massimo {d:.3f} mm) e ogni vite passa nei fori passanti.',
      'The {n} holes line up in waveguide flange, plate and feed base (largest offset {d:.3f} mm) and every screw fits its through holes.'),
