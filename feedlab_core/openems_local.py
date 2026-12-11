@@ -731,6 +731,11 @@ for jd in q["jobs"]:
     rc = p.wait(); log.close()
     ok = rc == 0 and os.path.exists(os.path.join(jd, "results.json"))
     stopped_ = os.path.exists(os.path.join(jd, "STOP"))
+    if not ok and not stopped_ and not (0 <= rc <= 255) and os.path.exists(os.path.join(jd, "palace_remote.json")):
+        # the follower of a job on a server was killed here (PC switched off or restarted: Windows gives
+        # 1073807364): the job goes on over there and FeedLab follows it again at its next start
+        put(jd, state="reconnect", rc=rc)
+        continue
     put(jd, state="done" if ok else ("stopped" if stopped_ else "error"), rc=rc, end=time.time())
     if ok:
         ntfy(jd, "\u2705 finita in " + mins(time.time() - t0))
@@ -1112,6 +1117,15 @@ def _mtime(p: Path):
         return None
 
 
+def follower_killed(rc) -> bool:
+    """Exit code of a process killed from outside (Windows shutdown or restart 1073807364 = 0x40010004, Ctrl+C
+    0xC000013A, a POSIX signal < 0), not of a simulation that ended: exit codes of the job itself are 0-255."""
+    try:
+        return not (0 <= int(rc) <= 255)
+    except (TypeError, ValueError):
+        return False
+
+
 def job_state(jd: str | Path) -> dict:
     jd = Path(jd)
     meta = read_json(jd / "job.json")
@@ -1127,6 +1141,9 @@ def job_state(jd: str | Path) -> dict:
         state = "done"
     elif stt.get("stage") == "error":
         state = "error"
+    elif state == "error" and follower_killed(run.get("rc")) and (jd / "palace_remote.json").exists() \
+            and not (jd / "STOP").exists():
+        state = "reconnect"                        # marked «error» by FeedLab PRO 0.9.8 and older (Ivan 11/12/2026)
     elif state in ("running", "queued"):
         alive = pid_alive(run.get("pid")) or pid_alive(run.get("runner_pid")) or recently_active(jd)
         if not alive:
@@ -1179,7 +1196,43 @@ def job_state(jd: str | Path) -> dict:
             "queue": run.get("queue"), "start_at": run.get("start_at"), "est_s": est,
             "started": start, "ended": run.get("end") or (_mtime(jd / "results.json") if state == "done" else None),
             "where": "remote" if (meta.get("where") == "remote" or (jd / "palace_remote.json").exists()) else "pc",
-            "server": _server_name(jd)}
+            "server": _server_name(jd), "project": meta.get("project") or {}}
+
+
+def dish_text(project: dict | None) -> str:
+    """«offset Ø 240 cm f/D 0.69» from the dish saved with a run ("" when the run kept none)."""
+    d = (project or {}).get("dish") or {}
+    try:
+        D, fD = float(d["D_mm"]), float(d["fD"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    kind = "offset" if d.get("kind") == "offset" else "prime focus"
+    return f"{kind} Ø {D / 10:g} cm f/D {fD:.2f}"
+
+
+def run_name(j: dict, solver: bool = True) -> str:
+    """The name of a simulation everywhere (③, ④, Servers, legends): feed and frequency, its own label, the dish it
+    was made for, solver with cells/λ or mesh (Ivan 11/12/2026: «più specifici coi nomi delle simulazioni, mettiamoci
+    f/D, etc.»). `j` is a job of list_jobs() or a job.json."""
+    from . import i18n
+    from .geometry import feed_name
+    kind = j.get("kind") or ""
+    feed = i18n.tr(feed_name(kind))
+    parts = [f"{feed} {float(j.get('f_ghz') or 0):g} GHz"]
+    lab = (j.get("label") or "").strip()
+    if lab and lab not in (kind, feed_name(kind), feed, "Palace") and lab.lower() not in feed.lower():
+        parts.append(lab)
+    dt = dish_text(j.get("project"))
+    if dt:
+        parts.append(dt)
+    if (j.get("solver") or "openems") == "palace":
+        q = i18n.tr("maglia {q}").format(q=i18n.tr(j.get("quality") or "Buona"))
+        parts.append(f"Palace {q}" if solver else q)
+    else:
+        c = j.get("cells_per_lambda")
+        cl = f"{c} " + i18n.tr("celle/λ") if c else ""
+        parts.append(" ".join(x for x in ("openEMS" if solver else "", cl) if x))
+    return " · ".join(x for x in parts if x)
 
 
 def _server_name(jd: Path) -> str:
@@ -1360,6 +1413,21 @@ if __name__ == "__main__":
     sys.exit(main())
 
 
+EARLY_PROGRESS = 0.3       # below it the time left of a running openEMS comes from the calibrated estimate
+
+
+def _queue_k(jobs: list[dict], key: str) -> float:
+    """Real / estimated time of the openEMS runs that ended where `key` runs ("pc" or "srv:<name>"); those of every
+    place if that one has none yet; 1 without any."""
+    def mine(j):
+        k_ = ("srv:" + (j.get("server") or "?")) if j.get("where") == "remote" else "pc"
+        return (j.get("solver") or "openems") == "openems" and k_ == key
+    k, n = time_calibration([j for j in jobs if mine(j)])
+    if not n:
+        k, n = time_calibration([j for j in jobs if (j.get("solver") or "openems") == "openems"])
+    return k, n
+
+
 def queue_times(jobs: list[dict], now: float | None = None) -> None:
     """Adds "start_in_s" / "end_in_s" (seconds from now, "times_rough" when guessed) to the jobs still waiting:
     after the ones ahead of them on the same server (its queue runs one at a time; waiting_before counts the
@@ -1388,7 +1456,16 @@ def queue_times(jobs: list[dict], now: float | None = None) -> None:
         else:
             wait = sorted((j for j in g if j.get("stage") == "server_queue"),
                           key=lambda j: (int(j.get("waiting_before") or 0), j["name"]))
-        ests = sorted(float(j["est_s"]) for j in g if j.get("est_s"))
+        k, n_k = _queue_k(jobs, key)
+        for j in g:                                # the estimate made at the start (100 MCells/s, every time step) is
+            if j.get("est_s") and (j.get("solver") or "openems") == "openems" and not j.get("_k"):
+                j["est_s"], j["_k"] = float(j["est_s"]) * k, k     # far too long on a server (Ivan 11/12/2026: 15 h
+                if n_k and j in run_ and float(j.get("progress") or 0) < EARLY_PROGRESS:
+                    # the first part of a run: the energy still grows and the time steps are a far cap, so the
+                    # measured rate says nothing yet (Ivan 11/12/2026: «42.9 h left» 20 minutes after the start)
+                    j["eta_s"] = max(60.0, j["est_s"] - float(j.get("elapsed_s") or 0))
+                    j["eta_rough"] = True
+        ests = sorted(float(j["est_s"]) for j in g if j.get("est_s"))   # said for 94 M cells, about 1 h for real)
         typical = ests[len(ests) // 2] if ests else None
         t, rough = 0.0, False
         for j in run_:

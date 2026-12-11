@@ -23,6 +23,19 @@ WHERE_BADGE = {"lan": ("🏠 LAN di casa", "#2e9d4f"), "internet": ("🌍 Intern
 DISTRO = {"ubuntu": "Ubuntu", "debian": "Debian"}
 
 
+def _title(r: dict) -> str:
+    """The name of a simulation on a server: as in ③ when its folder is on this PC (feed, label, dish and f/D,
+    cells/λ or mesh; Ivan 11/12/2026), otherwise the one it was sent with."""
+    try:
+        from . import openems_local as oel
+        meta = oel.read_json(oel.work_dir() / str(r.get("job") or "") / "job.json", tries=1)
+        if meta.get("kind"):
+            return oel.run_name(meta, solver=False)
+    except Exception:                              # noqa: BLE001 - only a name
+        pass
+    return r.get("title") or r.get("job") or ""
+
+
 def _fmt_dur(s: float) -> str:
     m = int(max(0, s) // 60)
     return "%d min" % m if m < 60 else "%d h %02d min" % (m // 60, m % 60)
@@ -33,7 +46,7 @@ def _state_line(p: dict) -> str:
         return "🔴 " + i18n.tr("non risponde")
     if p["running"]:
         r = p["running"][0]
-        what = r["title"] or r["job"]
+        what = _title(r)
         sol = "Palace" if r["solver"] == "palace" else "openEMS"
         line = "🔵 " + i18n.tr("in calcolo: {w} ({s}, da {t})").format(
             w=what, s=sol, t=_fmt_dur(time.time() - r["started"]) if r["started"] else "?")
@@ -88,7 +101,7 @@ def _state_html(p: dict, only: str = "") -> str:
                       + "</span>")
             if p["waiting"]:
                 out += row("⏳ " + i18n.tr("In coda ({n})").format(n=len(p["waiting"])),
-                           "".join(_pill(only, "· " + (w["title"] or w["job"])) for w in p["waiting"]))
+                           "".join(_pill(only, "· " + (_title(w))) for w in p["waiting"]))
             return "<div style='margin:4px 0 6px 0'>" + out + "</div>"
     if p["running"]:
         r = p["running"][0]
@@ -97,12 +110,12 @@ def _state_html(p: dict, only: str = "") -> str:
         use = (" · " + i18n.tr("{c:.0f} core · {r:.1f} GB RAM").format(c=max(1, round(r["cores_used"])), r=r["rss_gb"])
                if r.get("rss_gb") else "")
         out = row("🔵 " + i18n.tr("In calcolo"),
-                  _pill(sol, "· %s · %s%s" % (r["title"] or r["job"], i18n.tr("da {t}").format(t=took), use)))
+                  _pill(sol, "· %s · %s%s" % (_title(r), i18n.tr("da {t}").format(t=took), use)))
     else:
         out = row("🟢 " + i18n.tr("Libero"), "")
     if p["waiting"]:
         out += row("⏳ " + i18n.tr("In coda ({n})").format(n=len(p["waiting"])),
-                   "".join(_pill(w["solver"] if w["solver"] in SOLVER_COLOR else "openems", "· " + (w["title"] or w["job"]))
+                   "".join(_pill(w["solver"] if w["solver"] in SOLVER_COLOR else "openems", "· " + (_title(w)))
                            for w in p["waiting"]))
     return "<div style='margin:4px 0 6px 0'>" + out + "</div>"
 
@@ -289,7 +302,8 @@ def _card(S, s: dict, i: int, n: int) -> None:
         _live()
         p = S.get("srv_probe_" + sid) or {}
         S["srv_drawn_" + sid] = bool(p.get("ok"))
-        b = [None] + st.columns([1.1, 1.1, 1.1, 0.7, 0.7, 0.9])
+        # «Rimuovi Palace/openEMS» small, on this same row (Ivan 11/12/2026); «Installa» stays big, below
+        b = [None] + st.columns([1.1, 1.1, 1.1, 0.7, 0.7, 0.9, 1.25, 1.25])
         show = False                   # «Controlla server» is the closed box under the card (Ivan 10/12/2026)
         if b[1].button("🖥️ Terminale", key="srv_term_" + sid):
             S["srv_term"] = None if S.get("srv_term") == sid else sid
@@ -312,19 +326,21 @@ def _card(S, s: dict, i: int, n: int) -> None:
             S["srv_rm"] = sid
         if p.get("ok"):                # Ivan 10/12: Installa if missing, Rimuovi if there, right on the card
             can = p.get("sudo") in ("root", "yes")
-            c = st.columns(4)
             for k, w in enumerate(("palace", "openems")):
-                if p.get(w + "_build") == "running":
-                    c[k].caption("⏳ " + i18n.tr("{w}: installazione in corso").format(w=SOLVER_NAME[w]))
-                elif not p.get(w):
-                    if c[k].button(INSTALL_LABEL[w], key="srv_inst_%s_%s" % (w, sid), disabled=not can,
-                                   type="primary", use_container_width=True,
-                                   help=None if can else "Questo utente non può installare pacchetti: usa lo script "
-                                                         "di installazione in «Controlla server»"):
-                        _install(S, s, sid, w)
-                elif c[k].button(REMOVE_LABEL[w], key="srv_unin_%s_%s" % (w, sid), use_container_width=True):
+                if p.get(w) and p.get(w + "_build") != "running" and \
+                        b[7 + k].button(REMOVE_LABEL[w], key="srv_unin_%s_%s" % (w, sid)):
                     S["srv_unin"] = (sid, w)
                     _st.rerun(scope="fragment")
+            todo = [w for w in ("palace", "openems") if p.get(w + "_build") == "running" or not p.get(w)]
+            c = st.columns(4) if todo else []
+            for k, w in enumerate(todo):
+                if p.get(w + "_build") == "running":
+                    c[k].caption("⏳ " + i18n.tr("{w}: installazione in corso").format(w=SOLVER_NAME[w]))
+                elif c[k].button(INSTALL_LABEL[w], key="srv_inst_%s_%s" % (w, sid), disabled=not can,
+                                 type="primary", use_container_width=True,
+                                 help=None if can else "Questo utente non può installare pacchetti: usa lo script "
+                                                       "di installazione in «Controlla server»"):
+                    _install(S, s, sid, w)
         if S.get("srv_unin") and S["srv_unin"][0] == sid:
             w = S["srv_unin"][1]
             st.warning(i18n.tr("Cancello {w} da {n}? Per riaverlo va reinstallato.").format(w=SOLVER_NAME[w], n=title))

@@ -436,6 +436,42 @@ def _sections_from_polys(g: dict) -> list[tuple[float, float]]:
     return secs
 
 
+class SavedFeed:
+    """The feed as it was simulated, from the geometry saved with its results (results.json): what ④ Risultati needs
+    to analyse a run with no feed open, also a feed with a free profile or imported from STEP (Ivan 11/12/2026)."""
+
+    def __init__(self, g: dict, f0: float | None = None):
+        self.g = g
+        self.kind = g.get("kind", "")
+        self.f_ghz = float(g.get("f0_ghz") or f0)
+        self.params = dict(g.get("params") or {})
+        self.outer_radius = float(g.get("outer_radius") or 0.0)
+        self.r_input = float(g.get("r_input") or 0.0)
+        self.r_aperture = float(g.get("r_aperture") or 0.0)
+        self.z_aperture = float(g.get("z_aperture") or 0.0)
+
+    @property
+    def length(self) -> float:
+        return self.z_aperture
+
+    def staircase(self, max_step_mm: float | None = None) -> list[tuple[float, float]]:
+        return _sections_from_polys(self.g)
+
+    def blockage_diameter(self) -> float:
+        return 2 * self.outer_radius
+
+
+def saved_feed(r: DeepResult) -> SavedFeed | None:
+    """SavedFeed of a result, None when the run kept no geometry (Palace before 0.9.2)."""
+    g = getattr(r, "geometry", None) or {}
+    if not g.get("polys"):
+        return None
+    try:
+        return SavedFeed(g, float(r.f0))
+    except (TypeError, ValueError):
+        return None
+
+
 # ------------------------------------------------------------------ exports
 def export_csv(r: DeepResult, folder: str | Path) -> list[Path]:
     folder = Path(folder)

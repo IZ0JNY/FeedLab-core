@@ -21,6 +21,7 @@ and a user. Needs the paramiko package (in the PRO builds).
 from __future__ import annotations
 
 import json
+import sys
 import os
 import posixpath
 import re
@@ -635,9 +636,7 @@ def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = No
                 sf.put(str(loc), posixpath.join(rj, name))
             meta = oel.read_json(jd / "job.json", tries=3)
             try:                                   # for the status page on the server (web_status, PRO)
-                from .geometry import feed_name
-                from . import i18n
-                title = "%s %g GHz" % (i18n.tr(feed_name(meta.get("kind", ""))), float(meta.get("f_ghz") or 0))
+                title = oel.run_name(meta, solver=False)     # the same name as in ③ (Ivan 11/12/2026)
             except Exception:                      # noqa: BLE001
                 title = str(meta.get("kind", ""))
             with sf.open(posixpath.join(rj, "web.json"), "w") as fh:

@@ -539,7 +539,7 @@ def render_new(S, geo) -> None:
         with st.spinner(i18n.tr("Maglia di tetraedri (Gmsh)...")):
             from .geometry import feed_name
             jd = palace_local.create_job(i18n.tr(feed_name(geo.kind)), lambda d: palace_sim.mesh_isolated(
-                geo, d, div_air=da, div_metal=dm), f0, band=band, kind=geo.kind, quality=q)
+                geo, d, div_air=da, div_metal=dm), f0, band=band, kind=geo.kind, quality=q, project=_project(S))
         m = json.loads((jd / "job.json").read_text(encoding="utf-8"))["mesh"]
         if palace_local.where() == "remote":
             palace_remote.reap()
@@ -694,16 +694,25 @@ def _solver_logos_css() -> str:
 
 
 # ------------------------------------------------------------------ openEMS vs Palace on the same feed
+def _project(S) -> dict:
+    """The dish and material of the open project, kept with a Palace run as with an openEMS one: its name in ③ and
+    ④ says the dish and f/D (Ivan 11/12/2026)."""
+    try:
+        d = S.get("dish")
+        return {"dish": {"kind": d.kind, "D_mm": float(d.D_mm), "fD": float(d.fD)} if d is not None else None,
+                "material": S.get("material")}
+    except Exception:                              # noqa: BLE001 - only a name
+        return {}
+
+
 def render_solver_diff(results: list, rows: list) -> None:
     """When the compared runs include both solvers: Palace minus openEMS on the main figures, and the E/H-plane
-    patterns of the two overlaid. `results` = [(label, DeepResult)], `rows` = deep_analysis.compare(...)."""
-    import numpy as np
-    import plotly.graph_objects as go
+    patterns are in the comparison view. `results` = [(label, DeepResult)], `rows` = deep_analysis.compare(...)."""
     oe = [(r, res) for r, (_, res) in zip(rows, results) if r.get("solver", "openems") == "openems"]
     pa = [(r, res) for r, (_, res) in zip(rows, results) if r.get("solver") == "palace"]
     if not oe or not pa:
         return
-    (ro, Ro), (rp, Rp) = oe[0], pa[0]
+    ro, rp = oe[0][0], pa[0][0]
     st.markdown("#### " + i18n.tr("T-Solver (openEMS) e F-Solver (Palace) a confronto"))
     fig_rows = [("S11 a f0 (dB)", "s11_f0_db", 1, 1.0), ("Direttività (dBi)", "D_dbi", 2, 1.0),
                 ("Efficienza η (%)", "eta", 1, 100.0), ("Cross-pol (dB)", "xpol_db", 1, 1.0),
@@ -723,17 +732,4 @@ def render_solver_diff(results: list, rows: list) -> None:
     else:
         st.warning(i18n.tr("Differenza sensibile (direttività {d:.2f} dB, efficienza {e:.1f} %): prova una maglia più "
                            "fine in tutti e due, poi confronta di nuovo.").format(d=dD, e=deta))
-    f0 = Rp.f0
-    fig = go.Figure()
-    for lab, R, dash in (("openEMS", Ro, "solid"), ("Palace", Rp, "dash")):
-        ff = R.ff_at(f0)
-        for phi, plane in ((0.0, "E"), (90.0, "H")):
-            j = int(np.argmin(np.abs(np.asarray(ff.phis) - phi)))
-            E = np.abs(ff.Et[:, j]) ** 2 + np.abs(ff.Ep[:, j]) ** 2
-            fig.add_trace(go.Scatter(x=ff.theta, y=10 * np.log10(E / E.max() + 1e-12), name=f"{lab} {plane}",
-                                     line=dict(dash=dash)))
-    fig.update_layout(title=i18n.tr("Diagramma normalizzato a {f:g} GHz (piani E e H)").format(f=round(f0, 4)),
-                      xaxis_title="θ (°)", yaxis_title="dB", yaxis_range=[-40, 1], xaxis_range=[0, 180], height=380)
-    st.plotly_chart(fig, width="stretch")
-    from . import fig_pdf
-    fig_pdf.collect(str(fig.layout.title.text or "Palace / openEMS"), fig)
+    # the E/H patterns of every compared run are drawn by the comparison view, in boxes (FeedLab PRO 0.9.9)

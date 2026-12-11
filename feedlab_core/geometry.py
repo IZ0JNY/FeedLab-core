@@ -36,11 +36,14 @@ FEED_TYPES = {
 # a feed imported from a STEP file (step_import.py): not designed by FeedLab, so it is not in FEED_TYPES (wizard,
 # tests and design rules go through FEED_TYPES), but it is offered at the end of the feed type list
 IMPORTED_FEED_TYPES = {"step_import": "Feed importato da file STEP"}
+# feeds made outside the feed list (synth: a free profile), only named: «eme_profiled 47 GHz» in ③ (Ivan 11/12/2026)
+OTHER_FEED_NAMES = {"eme_profiled": "Feed a profilo libero"}
 
 
 def feed_name(kind: str) -> str:
     """Italian name of a feed type (i18n key), the imported and the retired ones too."""
-    return FEED_TYPES.get(kind) or IMPORTED_FEED_TYPES.get(kind) or RETIRED_FEED_TYPES.get(kind) or str(kind)
+    return FEED_TYPES.get(kind) or IMPORTED_FEED_TYPES.get(kind) or RETIRED_FEED_TYPES.get(kind) \
+        or OTHER_FEED_NAMES.get(kind) or str(kind)
 
 
 # simple horns taken out of the feed list (1.0.3, Ivan): their builders stay, but they are no longer offered in
