@@ -464,14 +464,22 @@ def clear_hole(wg: str, system: str = "metric") -> float:
 
 def base_thread_options(wg: str, f_ghz: float | None, system: str = "metric") -> list[str]:
     """Threads offered for the feed-base holes: 10 GHz M4/M3, 24 GHz M3/M2.5/M2 (or the UNC equivalents);
-    round MIL flanges: 4-40 UNC, or M2.5 with metric screws (the flange holes stay the standard Ø3.05 mm)."""
+    round MIL flanges: 4-40 UNC, or M2.5 with metric screws (the flange holes stay the standard Ø3.05 mm).
+    The flange's own UNC screw (4-40, 6-32, 8-32) is always in the list."""
     if FLANGES[wg].shape == "round":
         # the standard screw first; smaller threads also pass the Ø3.05 flange holes (Ivan, 2026-12-03: M2 too)
         small = ["3-48 UNC", "2-56 UNC"] if system == "imperial" else ["M2"]
         std = screw_for(wg, system)
-        return [std] + [x for x in small if x != std and SCREWS[x][0] < SCREWS[std][0]]
-    met = BASE_THREADS_10GHZ if f_ghz is not None and f_ghz < TEN_GHZ_MAX else BASE_THREADS_HIGH
-    return [s for s in (plate_screw_name(x, system) for x in met) if _passes(s, wg)]   # through the flange holes
+        opts = [std] + [x for x in small if x != std and SCREWS[x][0] < SCREWS[std][0]]
+    else:
+        met = BASE_THREADS_10GHZ if f_ghz is not None and f_ghz < TEN_GHZ_MAX else BASE_THREADS_HIGH
+        opts = [s for s in (plate_screw_name(x, system) for x in met) if _passes(s, wg)]   # through the flange holes
+    # the flange's own UNC screw is always offered (Ivan, 2026-12-11: WR-22/UG-383 with metric screws offered only
+    # M2.5/M2, no 4-40): the first choice with inch screws, the last one with metric screws
+    std_unc = FLANGES[wg].imperial
+    if std_unc not in opts:
+        opts = [std_unc] + opts if system == "imperial" else opts + [std_unc]
+    return opts
 
 
 def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_diam: float = 0.0,
@@ -549,7 +557,7 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
         opts = base_thread_options(wg, f_ghz, system)
         thread = thread if thread in opts else opts[0]
         m.thread = thread
-        if thread != opts[0] and fl.shape == "round":
+        if thread != opts[0] and fl.shape == "round" and SCREWS[thread][0] < SCREWS[opts[0]][0]:
             from . import i18n
             m.warnings.append(i18n.tr("filetto {th} più piccolo della vite standard {std} della flangia: usa viti {th} "
                                       "(più gioco nei fori della flangia, serraggio più debole)")
