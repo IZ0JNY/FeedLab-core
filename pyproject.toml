@@ -13,6 +13,7 @@ dependencies = ["numpy>=1.24", "scipy>=1.10", "matplotlib>=3.7", "plotly>=5.18",
 
 [project.optional-dependencies]
 test = ["pytest"]
+palace = ["gmsh>=4.13"]           # Palace (FEM in frequenza): the tetrahedral mesh
 
 [tool.setuptools]
 packages = ["feedlab_core"]

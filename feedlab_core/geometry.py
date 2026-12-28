@@ -36,11 +36,14 @@ FEED_TYPES = {
 # a feed imported from a STEP file (step_import.py): not designed by FeedLab, so it is not in FEED_TYPES (wizard,
 # tests and design rules go through FEED_TYPES), but it is offered at the end of the feed type list
 IMPORTED_FEED_TYPES = {"step_import": "Feed importato da file STEP"}
+# feeds made outside the feed list (synth: a free profile), only named: «eme_profiled 47 GHz» in ③ (Ivan 11/12/2026)
+OTHER_FEED_NAMES = {"eme_profiled": "Feed a profilo libero"}
 
 
 def feed_name(kind: str) -> str:
     """Italian name of a feed type (i18n key), the imported and the retired ones too."""
-    return FEED_TYPES.get(kind) or IMPORTED_FEED_TYPES.get(kind) or RETIRED_FEED_TYPES.get(kind) or str(kind)
+    return FEED_TYPES.get(kind) or IMPORTED_FEED_TYPES.get(kind) or RETIRED_FEED_TYPES.get(kind) \
+        or OTHER_FEED_NAMES.get(kind) or str(kind)
 
 
 # simple horns taken out of the feed list (1.0.3, Ivan): their builders stay, but they are no longer offered in
@@ -420,6 +423,9 @@ COLLAR = {"diam": None, "length": 25.0, "z0": 3.0}    # set COLLAR["diam"] = 40 
 MOUNT = {"wg": None, "system": "metric", "pol": "V", "plate_screw": None, "plate_t": None}
 # base of the feed: "round" (disc) or "square" = same size as the square flange of BASE["wg"] (WR-90, WR-75, WR-42…)
 BASE = {"shape": "round", "wg": None, "thickness": None}     # thickness None = automatic
+# circular guide Ø of the feed and of the λ/4 plate shown now: feed and plate place the plate → feed screws around
+# the larger of the two, so the holes coincide when the plate has its own Ø (flanges.mount, check 0.9.7)
+GUIDE_DIAMS = {"feed": None, "plate": None}
 
 
 def square_base_side() -> float | None:
@@ -577,7 +583,8 @@ def _finish_impl(kind, f, params, profile, t, extra_polys=None, notes=None, desi
                     MOUNT.get("hole_dia"), MOUNT.get("thread"), bool(MOUNT.get("cbore")),
                     MOUNT.get("cb_depth"), MOUNT.get("cb_dia"), MOUNT.get("pins", True),
                     MOUNT.get("plate_head") or "allen", bool(MOUNT.get("plate_tap")), MOUNT.get("plate_hole_dia"),
-                    MOUNT.get("plate_cb_dia"), MOUNT.get("plate_cb_depth"), MOUNT.get("guide_screw"))
+                    MOUNT.get("plate_cb_dia"), MOUNT.get("plate_cb_depth"), MOUNT.get("guide_screw"),
+                    MOUNT.get("drill") or "both", screw_clear_diam=GUIDE_DIAMS.get("plate"))
         d_need, t_need = mnt.feed_flange_min()
     # base (flange) thickness: chosen by the user (≥ 1 mm) or automatic (enough for the threaded holes)
     t_user = BASE.get("thickness")
@@ -751,7 +758,10 @@ def _finish_impl(kind, f, params, profile, t, extra_polys=None, notes=None, desi
                 notes = list(notes or []) + [f"base quadrata {side:.2f} × {side:.2f} mm come la flangia {wg_name}"]
             fl_r = side / 2
     if mnt is not None:
-        notes = list(notes or []) + [f"flangia forata per {mnt.flange.wg} {mnt.flange.name}: {mnt.screw}, "
+        notes = list(notes or []) + [f"flangia forata per {mnt.flange.wg} {mnt.flange.name}: "
+                                     # the screws of the waveguide go into the threaded base: name that thread
+                                     # (4-40 UNC also with metric screws, Ivan 2026-12-11), not the default screw
+                                     f"{(mnt.thread or mnt.screw) if mnt.base_holes == 'tap' else mnt.screw}, "
                                      f"{sum(h.kind == 'dowel' for h in mnt.feed_holes)} fori spina"] + mnt.warnings
     # CNC option 1: when the solid cylinder is as wide as the base, the base is the bottom of the cylinder (round,
     # same Ø, like IZ0JNY's 24 GHz W2IMU: Ø27.86 cylinder, square plate 27.86 mm); a smaller square base would leave

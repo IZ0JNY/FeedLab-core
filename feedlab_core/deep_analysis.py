@@ -146,7 +146,7 @@ def load(path: str | Path) -> DeepResult:
     path = Path(path)
     if path.is_dir():
         path = path / "results.json"
-    d = json.loads(path.read_text())
+    d = json.loads(path.read_text(encoding="utf-8"))
     freq = np.array(d["freq_ghz"], float)
     s11 = _cplx(d, "s11")
     zin = _cplx(d, "zin") if "zin_re" in d else None
@@ -196,6 +196,14 @@ def s11_metrics(r: DeepResult) -> dict:
     out = {"s11_f0_db": 20 * math.log10(g + 1e-15), "rl_f0_db": -20 * math.log10(g + 1e-15),
            "vswr_f0": (1 + g) / (1 - g) if g < 1 else float("inf"), "s11_min_db": float(db[i]), "f_min_ghz": float(f[i]),
            "s11_max_band_db": float(db.max()), "mismatch_loss_f0_db": -10 * math.log10(max(1 - g * g, 1e-12))}
+    # the worst S11 over the band of use, not over the whole sweep (Ivan 11/12/2026: «Worst S11» over 42–52 GHz):
+    # the amateur band holding f0, else f0 ± 1 %
+    from .geometry import _BANDS
+    lo, hi = next(((a, b) for a, b, _ in _BANDS if a <= f0 <= b), (0.99 * f0, 1.01 * f0))
+    lo, hi = max(lo, float(f.min())), min(hi, float(f.max()))
+    sel = (f >= lo) & (f <= hi)
+    out["work_band"] = (lo, hi)
+    out["s11_max_band_db"] = float(db[sel].max()) if sel.any() else out["s11_f0_db"]
     for lvl in (15, 20):
         bw = _band_around(f, db <= -lvl, f0)
         out[f"bw{lvl}"] = None if bw is None else {"f_lo": bw[0], "f_hi": bw[1], "pct": 100 * (bw[1] - bw[0]) / f0,
@@ -360,9 +368,11 @@ def compare(results: list[tuple[str, DeepResult]], dish: DishSpec) -> list[dict]
     for label, r in results:
         a = analyze(r, dish)
         f0 = min(a["per_freq"], key=lambda x: abs(x["f_ghz"] - a["f0"]))
-        rows.append({"label": label, "cells_per_lambda": r.config.get("cells_per_lambda"),
+        rows.append({"label": label, "solver": r.config.get("solver") or "openems",
+                     "cells_per_lambda": r.config.get("cells_per_lambda"),
                      "cells_M": (r.mesh.get("cells") or 0) / 1e6, "time_min": (r.timing.get("total_s") or 0) / 60,
                      "s11_f0_db": a["s11"]["s11_f0_db"], "s11_max_band_db": a["s11"]["s11_max_band_db"],
+                     "work_band": a["s11"].get("work_band"),
                      "D_dbi": (a.get("sphere") or {}).get("D_dbi", f0["D_bor_dbi"]), "eta": f0["eta_total"],
                      "pc_mm": f0["pc_mm"], "xpol_db": f0["xpol_peak_db"], "bw10_E": f0["bw10_E"], "bw10_H": f0["bw10_H"],
                      "gain_dbi": f0["gain_dbi"], "g_over_t_db": f0["g_over_t_db"], "params": r.meta.get("params", {})})
@@ -394,10 +404,22 @@ def compare_fast_model(r: DeepResult) -> dict | None:
     g = r.geometry
     try:
         prof_secs = _sections_from_polys(g)
-        mm = modematch.simulate(prof_secs, np.linspace(r.freq_ghz[0], r.freq_ghz[-1], 21), n_modes=12)
-        return {"freq_ghz": mm.f_ghz, "s11_db": mm.s11_db}
+        lo, hi = float(r.freq_ghz[0]), float(r.freq_ghz[-1])
+        if hi - lo < 1e-4 * float(r.f0):            # one frequency (Palace at f0): the curve on ±10 % around it,
+            lo, hi = 0.9 * float(r.f0), 1.1 * float(r.f0)  # else a «line» of one point, invisible (Ivan 10/12/2026)
+        mm = modematch.simulate(prof_secs, np.linspace(lo, hi, 21), n_modes=12)
+        out = {"freq_ghz": mm.f_ghz, "s11_db": mm.s11_db}
     except Exception:
         return None
+    try:                                           # its E/H-plane pattern at f0, for the comparison with the solvers
+        m0 = modematch.simulate(prof_secs, [float(r.f0)], n_modes=16)
+        pat = modematch.aperture_pattern(m0, 0, float(r.f0), n_rho=48, n_phi=60, n_theta=361)
+        ref = max(np.abs(pat.E).max(), np.abs(pat.H).max())
+        out["pattern"] = {"theta": pat.theta_deg, "E_db": 20 * np.log10(np.abs(pat.E) / ref + 1e-12),
+                          "H_db": 20 * np.log10(np.abs(pat.H) / ref + 1e-12)}
+    except Exception:                              # noqa: BLE001 - the S11 alone is still useful
+        pass
+    return out
 
 
 def _sections_from_polys(g: dict) -> list[tuple[float, float]]:
@@ -423,13 +445,49 @@ def _sections_from_polys(g: dict) -> list[tuple[float, float]]:
     return secs
 
 
+class SavedFeed:
+    """The feed as it was simulated, from the geometry saved with its results (results.json): what ④ Risultati needs
+    to analyse a run with no feed open, also a feed with a free profile or imported from STEP (Ivan 11/12/2026)."""
+
+    def __init__(self, g: dict, f0: float | None = None):
+        self.g = g
+        self.kind = g.get("kind", "")
+        self.f_ghz = float(g.get("f0_ghz") or f0)
+        self.params = dict(g.get("params") or {})
+        self.outer_radius = float(g.get("outer_radius") or 0.0)
+        self.r_input = float(g.get("r_input") or 0.0)
+        self.r_aperture = float(g.get("r_aperture") or 0.0)
+        self.z_aperture = float(g.get("z_aperture") or 0.0)
+
+    @property
+    def length(self) -> float:
+        return self.z_aperture
+
+    def staircase(self, max_step_mm: float | None = None) -> list[tuple[float, float]]:
+        return _sections_from_polys(self.g)
+
+    def blockage_diameter(self) -> float:
+        return 2 * self.outer_radius
+
+
+def saved_feed(r: DeepResult) -> SavedFeed | None:
+    """SavedFeed of a result, None when the run kept no geometry (Palace before 0.9.2)."""
+    g = getattr(r, "geometry", None) or {}
+    if not g.get("polys"):
+        return None
+    try:
+        return SavedFeed(g, float(r.f0))
+    except (TypeError, ValueError):
+        return None
+
+
 # ------------------------------------------------------------------ exports
 def export_csv(r: DeepResult, folder: str | Path) -> list[Path]:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     out = []
     p = folder / "s11.csv"
-    with open(p, "w", newline="") as fh:
+    with open(p, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["f_GHz", "S11_dB", "S11_phase_deg", "Zin_re_ohm", "Zin_im_ohm"])
         for i, f in enumerate(r.freq_ghz):
@@ -438,7 +496,7 @@ def export_csv(r: DeepResult, folder: str | Path) -> list[Path]:
     out.append(p)
     for ff in r.ff:
         p = folder / f"cuts_{ff.f_ghz:g}GHz.csv"
-        with open(p, "w", newline="") as fh:
+        with open(p, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             hdr = ["theta_deg"]
             cols = []
@@ -548,7 +606,7 @@ td,th{{border:1px solid #ccc;padding:4px 8px;text-align:right}}th{{background:#f
 <h2>Avvisi</h2><ul>{warn}</ul>
 <h2>Adattamento</h2><img src="data:image/png;base64,{figs['s11']}">
 <table><tr><th class=k>S11 a f0</th><td>{f(s['s11_f0_db'], 1)} dB</td><th class=k>VSWR</th><td>{f(s['vswr_f0'])}</td></tr>
-<tr><th class=k>S11 minimo</th><td>{f(s['s11_min_db'], 1)} dB a {s['f_min_ghz']:.3f} GHz</td><th class=k>S11 peggiore in banda</th><td>{f(s['s11_max_band_db'], 1)} dB</td></tr>
+<tr><th class=k>S11 minimo</th><td>{f(s['s11_min_db'], 1)} dB a {s['f_min_ghz']:.3f} GHz</td><th class=k>S11 peggiore {s['work_band'][0]:.3f}–{s['work_band'][1]:.3f} GHz</th><td>{f(s['s11_max_band_db'], 1)} dB</td></tr>
 <tr><th class=k>Banda S11 &lt; −15 dB</th><td>{bw(s['bw15'])}</td><th class=k>Banda S11 &lt; −20 dB</th><td>{bw(s['bw20'])}</td></tr></table>
 <h2>Lobo e fase</h2><img src="data:image/png;base64,{figs['pattern']}">
 <table><tr><th>GHz</th><th>−10 dB E (°)</th><th>−10 dB H (°)</th><th>X-pol picco (dB)</th><th>D BOR (dBi)</th>

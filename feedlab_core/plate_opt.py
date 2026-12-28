@@ -333,7 +333,7 @@ def driver_script(job_dir: Path, sim_script: Path, f0: float, plate: dict, *, bo
 def result(job_dir) -> dict | None:
     """plate_opt.json of a finished plate-and-feed job (None if missing or not finished)."""
     try:
-        d = json.loads((Path(job_dir) / "plate_opt.json").read_text())
+        d = json.loads((Path(job_dir) / "plate_opt.json").read_text(encoding="utf-8"))
         return d if d.get("done") else None
     except Exception:
         return None

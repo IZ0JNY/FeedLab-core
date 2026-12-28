@@ -200,6 +200,24 @@ def plate_of(S, f):
         return {"wg": wg, "error": str(e)}
 
 
+_AN: dict = {}
+_AN_LOCK = __import__("threading").Lock()
+
+
+def _analyze(path, spec):
+    """deep_analysis.analyze of one finished simulation, remembered by file and dish: the open project is built
+    again by the autosave and by «Misure vs simulazione» at every change, and each analysis costs up to 3 s
+    (mm-FeedLab, build 0.9.6: with many simulations of the same feed the page stayed busy for tens of seconds)."""
+    from . import deep_analysis
+    key = (str(path), path.stat().st_mtime, tuple(vars(spec).values()))
+    with _AN_LOCK:                     # a second caller waits for the first instead of computing it twice
+        if key not in _AN:
+            if len(_AN) > 64:
+                _AN.clear()
+            _AN[key] = deep_analysis.analyze(deep_analysis.load(path), spec)
+        return _AN[key]
+
+
 def openems_runs(kind: str, f: float, dish=None, sc: dict | None = None) -> list[dict]:
     """Finished openEMS simulations of this feed type and band found on this PC, with the dish results
     computed from their full-wave pattern (same formulas as the fast simulator)."""
@@ -211,13 +229,13 @@ def openems_runs(kind: str, f: float, dish=None, sc: dict | None = None) -> list
             if not (j.get("kind") == kind and j.get("f_ghz") and abs(float(j["f_ghz"]) - f) < 0.5 and j.get("has_results")):
                 continue
             row = {"label": j.get("label"), "dir": j.get("dir"), "cells_per_lambda": j.get("cells_per_lambda"),
-                   "params": j.get("params")}
+                   "params": j.get("params"), "solver": j.get("solver") or "openems", "quality": j.get("quality") or ""}
             if dish is not None:
                 try:
                     sc = sc or default_scenario(f)
                     spec = deep_analysis.DishSpec(dish.kind, dish.D_mm, dish.fD, sc["elev_deg"], sc["nf_db"],
                                                   sc["zenith_db"], sc["rms_mm"], sc["line_loss_db"])
-                    a = deep_analysis.analyze(deep_analysis.load(Path(j["dir"]) / "results.json"), spec)
+                    a = _analyze(Path(j["dir"]) / "results.json", spec)
                     det = a["f0_detail"]
                     row.update(f0_ghz=a["f0"], s11=a["s11"], gain_dbi=det["gain_dbi"], g_over_t=det["g_over_t_db"],
                                eta=det["eta_total"], eff=det["eff"], phase_center_mm=det["phase_center"]["d_mm"],
@@ -268,7 +286,7 @@ def load_auto() -> dict | None:
 # Session keys of the open design that are not saved in the project file: widgets (dimension fields, mounting
 # options, laboratory sliders, measurements, dish chosen in the wizard…) and results computed for that design.
 # Opening another project drops them, so nothing of the previous design survives in the new one.
-DESIGN_KEYS = ("wall_in", "base_t_in", "mount_sys", "base_shape_band", "base_prev", "band_sel", "f_other",
+DESIGN_KEYS = ("wall_in", "base_t_in", "mount_sys", "mount_drill", "base_shape_band", "base_prev", "band_sel", "f_other",
                "material_sel", "dish_src", "dish_maker", "cands", "fullwave", "ill_info", "opt",
                "pdf", "step", "stl", "plate_pdf", "plate_step", "cmp_cur_data", "cmp_cur_sig")
 DESIGN_PREFIXES = ("in_", "adv_", "mount_scheme_", "lab_", "meas_", "wr_wg_", "dish_model_", "plate_w_")

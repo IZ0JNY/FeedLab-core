@@ -21,6 +21,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -50,7 +51,7 @@ def config_dir() -> Path:
 
 def load_settings() -> dict:
     try:
-        return json.loads((config_dir() / "settings.json").read_text())
+        return json.loads((config_dir() / "settings.json").read_text(encoding="utf-8"))
     except Exception:
         return {}
 
@@ -58,7 +59,7 @@ def load_settings() -> dict:
 def save_settings(**kw) -> dict:
     s = load_settings()
     s.update({k: v for k, v in kw.items()})
-    (config_dir() / "settings.json").write_text(json.dumps(s, indent=1))
+    (config_dir() / "settings.json").write_text(json.dumps(s, indent=1), encoding="utf-8")
     return s
 
 
@@ -132,7 +133,7 @@ def _version_of(root: Path) -> str:
     for f in ("README.txt", "readme.txt", "VERSION", "version.txt"):
         p = root / f
         if p.is_file():
-            m = re.search(r"v?(\d+\.\d+\.\d+(?:[-.\w]*)?)", p.read_text(errors="ignore")[:4000])
+            m = re.search(r"v?(\d+\.\d+\.\d+(?:[-.\w]*)?)", p.read_text(errors="ignore", encoding="utf-8")[:4000])
             if m:
                 return m.group(1)
     s = load_settings()
@@ -529,7 +530,7 @@ class StatusFile:
             tmp = self.path.with_suffix(".tmp")
             for i in range(40):
                 try:
-                    tmp.write_text(json.dumps(self.d))
+                    tmp.write_text(json.dumps(self.d), encoding="utf-8")
                     os.replace(tmp, self.path)
                     break
                 except OSError:
@@ -659,19 +660,19 @@ _RUNNER = r'''# FeedLab queue runner (auto-generated, stdlib only): runs openEMS
 import json, os, subprocess, sys, time
 QF = sys.argv[1]
 WD = os.path.dirname(QF)
-q = json.load(open(QF))
+q = json.load(open(QF, encoding="utf-8"))
 env = os.environ.copy(); env.update(q.get("env", {}))
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 def put(jd, **kw):
     p = os.path.join(jd, "runner.json")
     try:
-        d = json.load(open(p))
+        d = json.load(open(p, encoding="utf-8"))
     except Exception:
         d = {}
     d.update(kw)
     for i in range(40):                      # Windows: retry while the app is reading runner.json
         try:
-            with open(p + ".tmp", "w") as fh:
+            with open(p + ".tmp", "w", encoding="utf-8") as fh:
                 fh.write(json.dumps(d))
             os.replace(p + ".tmp", p)
             break
@@ -679,13 +680,13 @@ def put(jd, **kw):
             time.sleep(0.05)
 def save_q(**kw):
     try:
-        d = json.load(open(QF))
+        d = json.load(open(QF, encoding="utf-8"))
     except Exception:
         d = dict(q)
     d.update(kw)
     for i in range(40):
         try:
-            with open(QF + ".tmp", "w") as fh:
+            with open(QF + ".tmp", "w", encoding="utf-8") as fh:
                 fh.write(json.dumps(d, indent=1))
             os.replace(QF + ".tmp", QF)
             break
@@ -693,10 +694,23 @@ def save_q(**kw):
             time.sleep(0.05)
 def stopped():
     return os.path.exists(os.path.join(WD, "STOP_" + q["id"]))
+def ntfy(jd, msg):                           # phone notification (ntfy), when switched on in mm-FeedLab
+    n = q.get("ntfy") or {}
+    if not n.get("url"):
+        return
+    try:
+        import urllib.request as u
+        txt = (n.get("notes", {}).get(jd) or "FeedLab") + " \u00b7 " + msg  # ASCII only: the file must run whatever the PC code page
+        u.urlopen(u.Request(n["url"], txt.encode("utf-8"), {"Title": "mm-FeedLab"}), timeout=15)
+    except Exception:
+        pass
+def mins(s):
+    s = max(0, int(s))
+    return "%d min" % max(1, round(s / 60)) if s < 5400 else "%dh%02d" % (s // 3600, s % 3600 // 60)
 def busy(qid):
     # a queue started before this one is still at work: not finished and active in the last 3 minutes
     try:
-        o = json.load(open(os.path.join(WD, "queue_" + qid + ".json")))
+        o = json.load(open(os.path.join(WD, "queue_" + qid + ".json"), encoding="utf-8"))
     except Exception:
         return False
     if o.get("finished") or os.path.exists(os.path.join(WD, "STOP_" + qid)):
@@ -729,16 +743,26 @@ for jd in q["jobs"]:
     p = subprocess.Popen([q["python"], "-u", script], cwd=jd, stdout=log, stderr=subprocess.STDOUT, env=env,
                          creationflags=NO_WINDOW)
     put(jd, state="running", pid=p.pid, start=t0, runner_pid=os.getpid())
+    ntfy(jd, "\u25b6 partita")
     rc = p.wait(); log.close()
     ok = rc == 0 and os.path.exists(os.path.join(jd, "results.json"))
     stopped_ = os.path.exists(os.path.join(jd, "STOP"))
+    if not ok and not stopped_ and not (0 <= rc <= 255) and os.path.exists(os.path.join(jd, "palace_remote.json")):
+        # the follower of a job on a server was killed here (PC switched off or restarted: Windows gives
+        # 1073807364): the job goes on over there and FeedLab follows it again at its next start
+        put(jd, state="reconnect", rc=rc)
+        continue
     put(jd, state="done" if ok else ("stopped" if stopped_ else "error"), rc=rc, end=time.time())
+    if ok:
+        ntfy(jd, "\u2705 finita in " + mins(time.time() - t0))
+    elif not stopped_:
+        ntfy(jd, "\u274c errore")
 save_q(finished=time.time())
 '''
 
 
 def _spawn_detached(cmd: list, cwd: str, log: Path | None = None) -> subprocess.Popen:
-    out = open(log, "w") if log else subprocess.DEVNULL
+    out = open(log, "w", encoding="utf-8") if log else subprocess.DEVNULL
     kw = dict(cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True)
     if IS_WIN:
         kw["creationflags"] = DETACHED | NO_WINDOW
@@ -785,7 +809,7 @@ def create_job(geo, cfg, label: str = "", study: str = "", project: dict | None 
             meta["est_time_s"] *= PLATE_OPT_RUNS if n_ == 1 else 2 * n_ + 1 + 2 * n_
     except Exception:
         pass
-    (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
+    (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
     return jd
 
 
@@ -833,30 +857,67 @@ def plate_opt_jobs(kind: str, f_ghz: float, params: dict, plate: dict) -> list[d
 
 
 def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None = None,
-                start_at: float | None = None, name: str = "") -> str:
+                start_at: float | None = None, name: str = "", wait_others: bool = True, _local: bool = False) -> str:
     """Run the jobs one after the other in a detached process (they survive closing FeedLab).
     start_at: epoch seconds of the start (e.g. tonight), None = now. The queue also waits for the queues
-    already at work, so that two openEMS runs never share the PC."""
+    already at work, so that two openEMS runs never share the PC.
+    mm-FeedLab with openEMS on the server (openems_remote.where() == "remote"): the openEMS jobs go to the server's
+    queue at once and only their followers run here."""
+    if not _local:
+        try:
+            from . import openems_remote
+            remote = openems_remote.where() == "remote"
+        except Exception:                                 # noqa: BLE001 - no paramiko: this PC
+            remote = False
+        if remote:
+            oems = [j for j in job_dirs if read_json(Path(j) / "job.json", tries=1).get("solver", "openems") == "openems"]
+            if oems:
+                rest = [j for j in job_dirs if j not in oems]
+                qid = openems_remote.start(oems, start_at=start_at, name=name)
+                if rest:
+                    qid = start_batch(rest, python, inst, start_at, name, wait_others, _local=True)
+                return qid
     inst = inst or find_install()
     wd = work_dir()
     runner = wd / "_queue_runner.py"
-    runner.write_text(_RUNNER)
+    runner.write_text(_RUNNER, encoding="utf-8")
     qid = time.strftime("%Y%m%d%H%M%S")
     while (wd / f"queue_{qid}.json").exists():           # two queues in the same second
         qid = str(int(qid) + 1)
     jobs = [str(Path(j).resolve()) for j in job_dirs]
-    scripts = {j: json.loads((Path(j) / "job.json").read_text())["script"] for j in jobs}
-    env = {"OPENEMS_INSTALL_PATH": inst.root or "", "PYTHONIOENCODING": "utf-8"}
+    scripts = {j: json.loads((Path(j) / "job.json").read_text(encoding="utf-8"))["script"] for j in jobs}
+    env = {"OPENEMS_INSTALL_PATH": inst.root or "", "PYTHONIOENCODING": "utf-8",
+           # the jobs run outside the program, where product.configure() was never called: they must read the
+           # program's own settings (Palace's remote machine and SSH key) and folders, not those of the default
+           # name «FeedLab» (Palace job: «nessuna macchina Linux impostata», Ivan 9/12/2026)
+           "FEEDLAB_CONFIG": str(config_dir()),
+           "FEEDLAB_HOME": os.environ.get("FEEDLAB_HOME") or str(Path.home() / "Documents" / product.DIRNAME)}
     if inst.root:
         env["PATH"] = inst.root + os.pathsep + os.environ.get("PATH", "")
-    after = [x["id"] for x in queues() if x["active"]]
+    # wait_others=False: jobs that run on another machine (only followed from here) do not wait for this PC's
+    after = [x["id"] for x in queues() if x["active"]] if wait_others else []
     q = {"id": qid, "python": python, "jobs": jobs, "scripts": scripts, "env": env, "created": time.time(),
          "start_at": float(start_at) if start_at else None, "after": after, "name": name}
+    if wait_others:                    # simulations on this PC: phone notification too (Ivan 10/12/2026)
+        try:
+            from . import notify
+            tp = notify.topic()
+            if tp:
+                q["ntfy"] = {"url": "%s/%s" % (notify.SERVER, tp),
+                             "notes": {j: notify.job_note(read_json(Path(j) / "job.json"), "PC")["text"] for j in jobs}}
+        except Exception:              # noqa: BLE001
+            pass
     qf = wd / f"queue_{qid}.json"
-    qf.write_text(json.dumps(q, indent=1))
+    qf.write_text(json.dumps(q, indent=1), encoding="utf-8")
     for j in jobs:
-        (Path(j) / "runner.json").write_text(json.dumps({"state": "queued", "queue": qid, "start_at": q["start_at"]}))
+        (Path(j) / "runner.json").write_text(json.dumps({"state": "queued", "queue": qid, "start_at": q["start_at"]}), encoding="utf-8")
     _spawn_detached([python, str(runner), str(qf)], cwd=str(wd), log=wd / f"queue_{qid}.log")
+    if wait_others:                                       # simulations on this PC: their state to the web page
+        try:
+            from . import web_status
+            web_status.start_pusher()
+        except Exception:                                 # noqa: BLE001 - optional
+            pass
     return qid
 
 
@@ -876,7 +937,7 @@ def pending() -> list[str]:
 
 def _save_pending(jobs: list[str]) -> None:
     p = _pending_path()
-    p.write_text(json.dumps(jobs, indent=1))
+    p.write_text(json.dumps(jobs, indent=1), encoding="utf-8")
 
 
 def queue_add(job_dirs: list[Path]) -> int:
@@ -886,7 +947,7 @@ def queue_add(job_dirs: list[Path]) -> int:
         j = str(Path(j).resolve())
         if j not in jobs:
             jobs.append(j)
-            (Path(j) / "runner.json").write_text(json.dumps({"state": "pending"}))
+            (Path(j) / "runner.json").write_text(json.dumps({"state": "pending"}), encoding="utf-8")
     _save_pending(jobs)
     return len(jobs)
 
@@ -962,7 +1023,7 @@ def queues(last: int = 20) -> list[dict]:
 
 def stop_queue(qid: str) -> None:
     """Stop a queue: the running simulation is stopped and the next ones are skipped."""
-    (work_dir() / f"STOP_{qid}").write_text("stop")
+    (work_dir() / f"STOP_{qid}").write_text("stop", encoding="utf-8")
     q = read_json(work_dir() / f"queue_{qid}.json")
     for j in q.get("jobs", []):
         if read_json(Path(j) / "runner.json").get("state") == "running":
@@ -983,15 +1044,45 @@ def pid_alive(pid: int | None) -> bool:
         return code.value == 259                                           # STILL_ACTIVE
     try:
         os.kill(int(pid), 0)
-        return True
     except OSError:
         return False
+    try:                                   # a dead child not yet reaped by its parent (zombie) is not alive
+        with open("/proc/%d/stat" % int(pid), encoding="utf-8") as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
 
 
 _TS = re.compile(r"Timestep:\s*(\d+)")
 _EN = re.compile(r"Energy:\s*~?\s*([0-9.eE+-]+)\s*\(\s*-?\s*([0-9.]+)\s*dB\)")
 _SPEED = re.compile(r"Speed:\s*([0-9.]+)\s*MC/s")
 _MAXTS = re.compile(r"[Mm]ax\.? (?:number of )?timesteps:?\s*(\d+)")
+_LINE = re.compile(r"\[@\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(\d+)s\]\s*Timestep:\s*(\d+).*?Energy:.*?\(\s*-?\s*([0-9.]+)\s*dB\)")
+
+
+def decay_eta(log: str, end_db: float, max_ts: int = 0, window_s: float = 600.0) -> float | None:
+    """Seconds left to the end of an openEMS run from how fast it is going NOW: the energy falls by some dB per minute
+    (measured over the last window_s seconds of the log) and must reach end_db; or the time steps run out first.
+    The old estimate (elapsed x (1 - progress) / progress) stood still for half an hour near the end of a 100 cells/λ
+    run (Ivan 9/12/2026: «left 12 min» at −36, −38 dB)."""
+    pts = [((int(h or 0) * 60 + int(m or 0)) * 60 + int(sec), int(ts), float(db))
+           for h, m, sec, ts, db in _LINE.findall(log)]
+    if len(pts) < 3:
+        return None
+    t1, ts1, db1 = pts[-1]
+    if db1 >= end_db - 0.05:                       # threshold reached: only the port and the far field are left
+        return 30.0
+    old = [p for p in pts if p[0] <= t1 - window_s] or pts[:1]
+    t0, ts0, db0 = old[-1]
+    if t1 - t0 < 30:
+        return None
+    rate = (db1 - db0) / (t1 - t0)                 # dB per second (the energy falls: dB grows)
+    left = []
+    if rate > 1e-5 and db1 < end_db:
+        left.append((end_db - db1) / rate)
+    if max_ts and ts1 > ts0:
+        left.append((max_ts - ts1) * (t1 - t0) / (ts1 - ts0))
+    return max(30.0, min(left)) if left else None
 
 
 def _tail(p: Path, n: int = 40000) -> str:
@@ -1012,7 +1103,7 @@ def read_json(p: str | Path, default=None, tries: int = 20):
         if not p.exists():
             return {} if default is None else default
         try:
-            return json.loads(p.read_text())
+            return json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             time.sleep(0.05)
     return {} if default is None else default
@@ -1035,6 +1126,30 @@ def recently_active(jd: str | Path, window_s: float = ACTIVE_WINDOW_S) -> bool:
     return False
 
 
+def _mtime(p: Path):
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return None
+
+
+def follower_killed(rc) -> bool:
+    """Exit code of a process killed from outside (Windows shutdown or restart 1073807364 = 0x40010004, Ctrl+C
+    0xC000013A, a POSIX signal < 0), not of a simulation that ended: exit codes of the job itself are 0-255."""
+    try:
+        return not (0 <= int(rc) <= 255)
+    except (TypeError, ValueError):
+        return False
+
+
+def _user_stopped(jd: Path, run: dict) -> bool:
+    """Stopped by the user: the job itself, or its queue (⏹️ on the queue writes only STOP_<queue>). Such a job is
+    never followed again on the server (Ivan 11/12/2026: «47G offset07 cand1», stopped on 10/12, would have been
+    picked up every 2 minutes by mm-FeedLab, build 1.0 as «on the server, reconnecting»)."""
+    q = run.get("queue")
+    return (jd / "STOP").exists() or bool(q and (jd.parent / f"STOP_{q}").exists())
+
+
 def job_state(jd: str | Path) -> dict:
     jd = Path(jd)
     meta = read_json(jd / "job.json")
@@ -1042,7 +1157,7 @@ def job_state(jd: str | Path) -> dict:
     stt = read_json(jd / "status.json")
     cfg = {}
     try:
-        cfg = json.loads((jd / "feed.json").read_text())["config"]
+        cfg = json.loads((jd / "feed.json").read_text(encoding="utf-8"))["config"]
     except Exception:
         pass
     state = run.get("state", "nuovo")
@@ -1050,10 +1165,18 @@ def job_state(jd: str | Path) -> dict:
         state = "done"
     elif stt.get("stage") == "error":
         state = "error"
+    elif state == "error" and follower_killed(run.get("rc")) and (jd / "palace_remote.json").exists() \
+            and not _user_stopped(jd, run):
+        state = "reconnect"                        # marked «error» by mm-FeedLab, build 0.9.8 and older (Ivan 11/12/2026)
     elif state in ("running", "queued"):
         alive = pid_alive(run.get("pid")) or pid_alive(run.get("runner_pid")) or recently_active(jd)
         if not alive:
-            state = "stopped" if (jd / "STOP").exists() else "interrotto"
+            state = "stopped" if _user_stopped(jd, run) else "interrotto"
+            if state == "interrotto" and (jd / "palace_remote.json").exists():
+                # on a server: only the follower here is gone (FeedLab closed or updated), the job goes on over there
+                # and the follower is started again (palace_local.resume_interrupted). Never a failed one (Ivan
+                # 10/12/2026: «perché si sono interrotte?»)
+                state = "reconnect"
     log = _tail(jd / "run.log")
     ts = [int(x) for x in _TS.findall(log)]
     en = _EN.findall(log)
@@ -1070,14 +1193,96 @@ def job_state(jd: str | Path) -> dict:
     start = run.get("start")
     elapsed = (run.get("end") or time.time()) - start if start else stt.get("elapsed", 0)
     eta = elapsed * (1 - prog) / prog if 0.06 < prog < 1 and state == "running" else None
+    if state == "running" and stage == "fdtd":
+        e2 = decay_eta(log, end_db, int(mx[-1]) if mx else 0)
+        if e2 is not None:
+            eta = e2 + 0.04 * elapsed               # + port and far field after the time steps
+    eta_rough = False
+    if stage == "server_queue":                    # waiting in the queue of the other machine: not started yet
+        eta, prog = None, 0.0
+    est = meta.get("est_time_s")
+    if meta.get("solver") == "palace" and not est and (meta.get("mesh") or {}).get("unknowns_est"):
+        est = palace_time_s(meta["mesh"]["unknowns_est"])
+    if state == "running" and est and stage != "server_queue" and (meta.get("solver") == "palace" or eta is None):
+        # no progress to measure yet (openEMS' first minutes) or never (Palace): the estimate made at the start,
+        # shown as «circa» (Ivan 9/12/2026: «mettiamo tempo stimato alla fine»)
+        eta, eta_rough = max(60.0, float(est) - elapsed), True
+        if meta.get("solver") == "palace" and stage != "nf2ff":
+            prog = min(0.95, elapsed / float(est))
     return {"dir": str(jd), "name": jd.name, "label": meta.get("label", jd.name), "study": meta.get("study", ""),
             "kind": meta.get("kind", ""), "f_ghz": meta.get("f_ghz"), "created": meta.get("created", 0),
             "cells_per_lambda": meta.get("cells_per_lambda"), "params": meta.get("params", {}),
+            "solver": meta.get("solver", "openems"), "quality": meta.get("quality", ""), "mesh": meta.get("mesh") or {},
             "state": state, "stage": stage, "progress": prog, "timestep": ts[-1] if ts else None,
             "energy_db": -e_db if en else None, "speed_mcs": float(sp[-1]) if sp else None,
-            "elapsed_s": elapsed, "eta_s": eta, "error": stt.get("error", ""), "summary": stt,
+            "elapsed_s": elapsed, "eta_s": eta, "eta_rough": eta_rough, "waiting_before": stt.get("waiting_before"), "error": stt.get("error", ""), "summary": stt,
             "has_results": (jd / "results.json").exists(), "log_tail": log[-4000:],
-            "queue": run.get("queue"), "start_at": run.get("start_at")}
+            "queue": run.get("queue"), "start_at": run.get("start_at"), "est_s": est,
+            "started": start, "ended": _ended(run, stt, start, jd, state),
+            "where": "remote" if (meta.get("where") == "remote" or (jd / "palace_remote.json").exists()) else "pc",
+            "server": _server_name(jd), "project": meta.get("project") or {}}
+
+
+def dish_text(project: dict | None) -> str:
+    """«offset Ø 240 cm f/D 0.69» from the dish saved with a run ("" when the run kept none)."""
+    d = (project or {}).get("dish") or {}
+    try:
+        D, fD = float(d["D_mm"]), float(d["fD"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    kind = "offset" if d.get("kind") == "offset" else "prime focus"
+    return f"{kind} Ø {D / 10:g} cm f/D {fD:.2f}"
+
+
+def run_name(j: dict, solver: bool = True) -> str:
+    """The name of a simulation everywhere (③, ④, Servers, legends): feed and frequency, its own label, the dish it
+    was made for, solver with cells/λ or mesh (Ivan 11/12/2026: «più specifici coi nomi delle simulazioni, mettiamoci
+    f/D, etc.»). `j` is a job of list_jobs() or a job.json."""
+    from . import i18n
+    from .geometry import feed_name
+    kind = j.get("kind") or ""
+    feed = i18n.tr(feed_name(kind))
+    parts = [f"{feed} {float(j.get('f_ghz') or 0):g} GHz"]
+    lab = (j.get("label") or "").strip()
+    if lab and lab not in (kind, feed_name(kind), feed, "Palace") and lab.lower() not in feed.lower():
+        parts.append(lab)
+    dt = dish_text(j.get("project"))
+    if dt:
+        parts.append(dt)
+    if (j.get("solver") or "openems") == "palace":
+        q = i18n.tr("maglia {q}").format(q=i18n.tr(j.get("quality") or "Buona"))
+        parts.append(f"Palace {q}" if solver else q)
+    else:
+        c = j.get("cells_per_lambda")
+        cl = f"{c} " + i18n.tr("celle/λ") if c else ""
+        parts.append(" ".join(x for x in ("openEMS" if solver else "", cl) if x))
+    return " · ".join(x for x in parts if x)
+
+
+def _ended(run: dict, stt: dict, start, jd: Path, state: str):
+    """When the run ended. runner.json keeps the end of an earlier follower when a server run is followed again
+    (Ivan 11/12/2026: Palace «finale band» started 23:35 with its end at 22:44 and no end shown): then the time of
+    the last status (the results written) is the end."""
+    end = run.get("end")
+    if end and start and end < start:
+        end = None
+    if not end and state in ("done", "error", "stopped", "interrotto"):
+        end = stt.get("t") or (_mtime(jd / "results.json") if state == "done" else None)
+        if end and start and end < start:
+            end = None
+    return end
+
+
+def _server_name(jd: Path) -> str:
+    """«Server 2 · casa»: the server a job was sent to (mm-FeedLab, build 0.9), "" for a job on this PC."""
+    info = read_json(jd / "palace_remote.json", tries=2)
+    if not info.get("host"):
+        return ""
+    try:
+        from . import servers
+        return servers.name(servers.for_job(info))
+    except Exception:                              # noqa: BLE001
+        return info.get("host", "")
 
 
 def time_calibration(jobs: list[dict] | None = None, last: int = 10) -> tuple[float, int]:
@@ -1100,6 +1305,16 @@ def time_calibration(jobs: list[dict] | None = None, last: int = 10) -> tuple[fl
     m = len(ratios) // 2
     med = ratios[m] if len(ratios) % 2 else 0.5 * (ratios[m - 1] + ratios[m])
     return min(20.0, max(0.05, med)), len(ratios)
+
+
+PALACE_BAND_SOLVES = 7     # frequencies solved for real by the adaptive sweep of a band (tolerance 1e-3: 5-10)
+
+
+def palace_time_s(unknowns: float, solves: int = 1) -> float:
+    """Palace, order 2: one frequency measured 2026-12 on 4 cores, ~0.45 M unknowns in 140-180 s. A band (adaptive
+    sweep) solves several frequencies for real, each with its own multigrid set-up: on the Contabo, 1.7 M unknowns,
+    about 10 minutes each (9/12/2026, the app had said 18 minutes for the whole band)."""
+    return 180.0 * (float(unknowns) / 0.45e6) ** 1.3 * max(1, int(solves))
 
 
 def list_jobs() -> list[dict]:
@@ -1147,11 +1362,17 @@ def stop_all() -> int:
 
 def stop_job(jd: str | Path) -> None:
     jd = Path(jd)
-    (jd / "STOP").write_text("stop")
+    (jd / "STOP").write_text("stop", encoding="utf-8")
     run = read_json(jd / "runner.json")
     q = run.get("queue")
     if q:
-        (work_dir() / f"STOP_{q}").write_text("stop")       # the rest of the queue is skipped
+        (work_dir() / f"STOP_{q}").write_text("stop", encoding="utf-8")       # the rest of the queue is skipped
+    if (jd / "palace_remote.json").exists():          # Palace on another machine: stop it there too
+        try:
+            from . import palace_remote
+            palace_remote.stop_remote(jd)
+        except Exception:                                # noqa: BLE001 - the stop here still goes on
+            pass
     pid = run.get("pid")
     if pid and pid_alive(pid):
         if IS_WIN:
@@ -1165,9 +1386,35 @@ def stop_job(jd: str | Path) -> None:
 
 
 def delete_job(jd: str | Path) -> None:
+    """Deletes a job folder; a job sent to a server is deleted over there too (in the background: the network
+    never holds the page), so nothing is left running or taking disk space there (mm-FeedLab, build 0.9.6)."""
     jd = Path(jd).resolve()
-    if work_dir().resolve() in jd.parents:
-        shutil.rmtree(jd, ignore_errors=True)
+    if work_dir().resolve() not in jd.parents:
+        return
+    info = read_json(jd / "palace_remote.json", tries=1) if (jd / "palace_remote.json").exists() else {}
+    shutil.rmtree(jd, ignore_errors=True)
+    if info.get("dir"):
+        import threading
+
+        def work():
+            try:
+                from . import palace_remote, servers
+                c = palace_remote.connect(servers.for_job(info), timeout=10)
+                try:
+                    palace_remote._kill(c, info["dir"])
+                    palace_remote.run(c, "rm -rf %s" % shlex.quote(info["dir"]), timeout=60)
+                finally:
+                    c.close()
+            except Exception:                      # noqa: BLE001 - server unreachable now: deleted there later,
+                with _DEL_LOCK:                    # at its next check (palace_remote.orphans), never offered back
+                    gone = read_json(work_dir() / DELETED_ON_SERVER, tries=1).get("dirs") or []
+                    if info["dir"] not in gone:
+                        (work_dir() / DELETED_ON_SERVER).write_text(json.dumps({"dirs": gone + [info["dir"]]}), encoding="utf-8")
+        threading.Thread(target=work, daemon=True).start()
+
+
+DELETED_ON_SERVER = "deleted_on_server.json"       # jobs deleted here while their server did not answer
+_DEL_LOCK = __import__("threading").Lock()
 
 
 def open_folder(path: str | Path) -> None:
@@ -1234,3 +1481,80 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+EARLY_PROGRESS = 0.3       # below it the time left of a running openEMS comes from the calibrated estimate
+
+
+def _queue_k(jobs: list[dict], key: str) -> float:
+    """Real / estimated time of the openEMS runs that ended where `key` runs ("pc" or "srv:<name>"); those of every
+    place if that one has none yet; 1 without any."""
+    def mine(j):
+        k_ = ("srv:" + (j.get("server") or "?")) if j.get("where") == "remote" else "pc"
+        return (j.get("solver") or "openems") == "openems" and k_ == key
+    k, n = time_calibration([j for j in jobs if mine(j)])
+    if not n:
+        k, n = time_calibration([j for j in jobs if (j.get("solver") or "openems") == "openems"])
+    return k, n
+
+
+def queue_times(jobs: list[dict], now: float | None = None) -> None:
+    """Adds "start_in_s" / "end_in_s" (seconds from now, "times_rough" when guessed) to the jobs still waiting:
+    after the ones ahead of them on the same server (its queue runs one at a time; waiting_before counts the
+    running one too) or on this PC (the queue of variants). A job ahead sent by another PC is not known here:
+    it counts as long as the median of the known ones, and the time is marked rough (Ivan 9/12/2026: «quando
+    metti due processi in coda vedi il tempo stimato?»)."""
+    now = time.time() if now is None else now
+
+    def left(j):
+        if j.get("eta_s"):
+            return float(j["eta_s"])
+        if j.get("est_s"):
+            return max(60.0, float(j["est_s"]) - float(j.get("elapsed_s") or 0))
+        return None
+
+    groups: dict[str, list[dict]] = {}
+    for j in jobs:
+        if j.get("state") not in ("running", "queued"):
+            continue
+        key = ("srv:" + (j.get("server") or "?")) if j.get("where") == "remote" else "pc"
+        groups.setdefault(key, []).append(j)
+    for key, g in groups.items():
+        run_ = [j for j in g if j["state"] == "running" and j.get("stage") != "server_queue"]
+        if key == "pc":
+            wait = sorted((j for j in g if j["state"] == "queued"), key=lambda j: (j.get("created") or 0, j["name"]))
+        else:
+            wait = sorted((j for j in g if j.get("stage") == "server_queue"),
+                          key=lambda j: (int(j.get("waiting_before") or 0), j["name"]))
+        k, n_k = _queue_k(jobs, key)
+        for j in g:                                # the estimate made at the start (100 MCells/s, every time step) is
+            if j.get("est_s") and (j.get("solver") or "openems") == "openems" and not j.get("_k"):
+                j["est_s"], j["_k"] = float(j["est_s"]) * k, k     # far too long on a server (Ivan 11/12/2026: 15 h
+                if n_k and j in run_ and float(j.get("progress") or 0) < EARLY_PROGRESS:
+                    # the first part of a run: the energy still grows and the time steps are a far cap, so the
+                    # measured rate says nothing yet (Ivan 11/12/2026: «42.9 h left» 20 minutes after the start)
+                    j["eta_s"] = max(60.0, j["est_s"] - float(j.get("elapsed_s") or 0))
+                    j["eta_rough"] = True
+        ests = sorted(float(j["est_s"]) for j in g if j.get("est_s"))   # said for 94 M cells, about 1 h for real)
+        typical = ests[len(ests) // 2] if ests else None
+        t, rough = 0.0, False
+        for j in run_:
+            r = left(j)
+            if r is None:
+                rough = True
+                r = typical or 0.0
+            t = max(t, r) if key == "pc" else t + r
+        for i, j in enumerate(wait):
+            if key != "pc":
+                unknown = int(j.get("waiting_before") or 0) - len(run_) - i
+                if unknown > 0:
+                    if typical is None:
+                        break
+                    t, rough = t + unknown * typical, True
+            elif (j.get("start_at") or 0) > now:
+                t = max(t, float(j["start_at"]) - now)
+            if not j.get("est_s"):
+                break
+            j["start_in_s"], j["times_rough"] = t, rough or bool(j.get("eta_rough"))
+            t += float(j["est_s"])
+            j["end_in_s"] = t

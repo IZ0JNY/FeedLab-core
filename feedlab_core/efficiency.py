@@ -58,8 +58,12 @@ def dish_efficiency(p: Pattern, fD: float, block_diam_ratio: float = 0.0) -> Eff
     t, A, B = _normalise(p)
     psi0 = half_angle_from_fD(fD) * DEG
     th_b = 2 * math.atan(block_diam_ratio / (4 * fD)) if block_diam_ratio > 0 else 0.0
-    m = t <= psi0 + 1e-12
-    tt, AA, BB = t[m], A[m], B[m]
+    # the rim falls between two samples of the pattern: end the integrals exactly at psi0 (interpolated last
+    # sample), otherwise the efficiency jumps by a sample's worth as f/D changes (saw-tooth curve, Ivan 9/12)
+    m = t < psi0 - 1e-12
+    tt = np.append(t[m], psi0)
+    AA = np.append(A[m], np.interp(psi0, t, A.real) + 1j * np.interp(psi0, t, A.imag))
+    BB = np.append(B[m], np.interp(psi0, t, B.real) + 1j * np.interp(psi0, t, B.imag))
     co = AA + BB                                  # pi*(A+B) = phi-integral of co-pol
     w = np.tan(tt / 2)
     num_full = math.pi * _trap(co * w, tt)
@@ -160,8 +164,27 @@ class DishBeam:
         return 0.5 * (self.hpbw_E_deg + self.hpbw_H_deg)
 
 
+_BEAM_CACHE: dict = {}
+
+
 def dish_beam(p: Pattern, fD: float, D_mm: float, lam_mm: float, block_diam_ratio: float = 0.0,
               n_u: int = 900) -> DishBeam:
+    """dish_beam_calc, remembered: the same feed and dish give the same beam. The app draws it at every click
+    (0.5–1 s of Bessel functions: most of the time of each click, Ivan 10/12/2026 «sempre molto lento»)."""
+    import hashlib
+    h = hashlib.sha1()
+    for a in (p.theta_deg, p.E, p.H):
+        h.update(np.ascontiguousarray(a).tobytes())
+    key = (h.hexdigest(), float(fD), float(D_mm), float(lam_mm), float(block_diam_ratio), int(n_u))
+    if key not in _BEAM_CACHE:
+        if len(_BEAM_CACHE) > 64:
+            _BEAM_CACHE.clear()
+        _BEAM_CACHE[key] = dish_beam_calc(p, fD, D_mm, lam_mm, block_diam_ratio, n_u)
+    return _BEAM_CACHE[key]
+
+
+def dish_beam_calc(p: Pattern, fD: float, D_mm: float, lam_mm: float, block_diam_ratio: float = 0.0,
+                   n_u: int = 900) -> DishBeam:
     """Secondary (dish) beam from the real illumination of the feed, by aperture integration.
 
     Feed at the focus of a paraboloid (prime focus, or the equivalent paraboloid of an offset dish).

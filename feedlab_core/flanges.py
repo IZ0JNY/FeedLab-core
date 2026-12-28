@@ -272,6 +272,7 @@ class Mount:
     tap_depth: float = 0.0       # threaded depth in the feed flange
     screw_in: float = 0.0        # length of screw inside the feed (screw length − grip in the plate)
     stack: bool = False          # round MIL flange: guide screws through the plate into the feed, no plate screws
+    keep_min: tuple | None = None   # feed base size of the full drilling, kept when the base is left solid
     feed_cbore: bool = False     # through holes in the base: screws from the feed side (head in a counterbore or on the base)
     base_holes: str = "flange"   # "flange" | "clear" | "tap" | "none" (see mount)
     thread: str = ""             # thread of the base holes (base_holes "tap")
@@ -281,7 +282,7 @@ class Mount:
 
     @property
     def plate_radius(self) -> float:
-        return max(math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.plate_holes)
+        return max((math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.plate_holes), default=0.0)
 
     def plate_body_min(self) -> float:
         """The plate keeps its λ/4 thickness (flush countersunk screws): nothing to add."""
@@ -294,6 +295,8 @@ class Mount:
 
     def feed_flange_min(self) -> tuple[float, float]:
         """(diameter, thickness) the feed base needs for these holes."""
+        if self.keep_min:                         # base left solid: as large as with its holes, to drill them later
+            return self.keep_min
         d_major = SCREWS[self.thread or self.screw][0]
         guide = [h for h in self.feed_holes if h.kind in ("tap", "cbore_back") and h.depth is None]
         r_need = max((math.hypot(h.x, h.y) + max(h.dia, h.cb_dia) / 2 for h in self.feed_holes), default=0.0)
@@ -461,14 +464,22 @@ def clear_hole(wg: str, system: str = "metric") -> float:
 
 def base_thread_options(wg: str, f_ghz: float | None, system: str = "metric") -> list[str]:
     """Threads offered for the feed-base holes: 10 GHz M4/M3, 24 GHz M3/M2.5/M2 (or the UNC equivalents);
-    round MIL flanges: 4-40 UNC, or M2.5 with metric screws (the flange holes stay the standard Ø3.05 mm)."""
+    round MIL flanges: 4-40 UNC, or M2.5 with metric screws (the flange holes stay the standard Ø3.05 mm).
+    The flange's own UNC screw (4-40, 6-32, 8-32) is always in the list."""
     if FLANGES[wg].shape == "round":
         # the standard screw first; smaller threads also pass the Ø3.05 flange holes (Ivan, 2026-12-03: M2 too)
         small = ["3-48 UNC", "2-56 UNC"] if system == "imperial" else ["M2"]
         std = screw_for(wg, system)
-        return [std] + [x for x in small if x != std and SCREWS[x][0] < SCREWS[std][0]]
-    met = BASE_THREADS_10GHZ if f_ghz is not None and f_ghz < TEN_GHZ_MAX else BASE_THREADS_HIGH
-    return [s for s in (plate_screw_name(x, system) for x in met) if _passes(s, wg)]   # through the flange holes
+        opts = [std] + [x for x in small if x != std and SCREWS[x][0] < SCREWS[std][0]]
+    else:
+        met = BASE_THREADS_10GHZ if f_ghz is not None and f_ghz < TEN_GHZ_MAX else BASE_THREADS_HIGH
+        opts = [s for s in (plate_screw_name(x, system) for x in met) if _passes(s, wg)]   # through the flange holes
+    # the flange's own UNC screw is always offered (Ivan, 2026-12-11: WR-22/UG-383 with metric screws offered only
+    # M2.5/M2, no 4-40): the first choice with inch screws, the last one with metric screws
+    std_unc = FLANGES[wg].imperial
+    if std_unc not in opts:
+        opts = [std_unc] + opts if system == "imperial" else opts + [std_unc]
+    return opts
 
 
 def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_diam: float = 0.0,
@@ -477,7 +488,8 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
           cbore: bool = False, cb_depth: float | None = None, cb_dia: float | None = None,
           pins: bool = True, plate_head: str = "allen", plate_tap: bool = False,
           plate_hole_dia: float | None = None, plate_cb_dia: float | None = None,
-          plate_cb_depth: float | None = None, guide_screw: str | None = None) -> Mount:
+          plate_cb_depth: float | None = None, guide_screw: str | None = None, drill: str = "both",
+          screw_clear_diam: float | None = None) -> Mount:
     """Holes of the plate and of the feed base for waveguide `wg`.
 
     The 4 holes of the standard flange are reproduced, at the same positions, in the plate and in the feed base:
@@ -500,7 +512,10 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
                       flange hole); plate_cb_dia / plate_cb_depth: counterbore of the plate→feed screws.
       guide_screw: waveguide screw chosen by the user (metric or UNC, whatever the system; Ivan 2026-12-04), None =
                    the flange's own screw (screw_for). Yellow warnings when it does not pass the flange holes or
-                   is smaller than the standard one."""
+                   is smaller than the standard one.
+      drill: where the holes are made (Ivan, 2026-12-09: «fori solo sulla piastrina e non sul feed, e viceversa»):
+             "both" (plate and feed base), "plate" (the feed base stays solid: you drill it yourself, e.g. at
+             assembly), "feed" (the plate stays without holes)."""
     if wg not in FLANGES:
         raise ValueError(f"nessuna flangia standard in tabella per {wg}")
     if base_holes not in BASE_HOLE_MODES:
@@ -542,7 +557,7 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
         opts = base_thread_options(wg, f_ghz, system)
         thread = thread if thread in opts else opts[0]
         m.thread = thread
-        if thread != opts[0] and fl.shape == "round":
+        if thread != opts[0] and fl.shape == "round" and SCREWS[thread][0] < SCREWS[opts[0]][0]:
             from . import i18n
             m.warnings.append(i18n.tr("filetto {th} più piccolo della vite standard {std} della flangia: usa viti {th} "
                                       "(più gioco nei fori della flangia, serraggio più debole)")
@@ -600,10 +615,21 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
         choices = plate_screw_options(f_ghz)
         metric = plate_screw if plate_screw in choices else (
             next((k for k, v in UNC_FOR_METRIC.items() if v == plate_screw), choices[0]))
-        _plate_screws(m, system, feed_input_diam, wg, screw=plate_screw_name(metric, system), plate_t=plate_t,
+        # feed and plate place these screws with the same rule: both give the larger of the feed's input Ø and
+        # the plate's circular Ø (screw_clear_diam), so the holes coincide when the two differ (10 GHz project
+        # with its own plate Ø: feed holes at 19 mm, plate holes at 15.5 mm, check 0.9.7)
+        _plate_screws(m, system, max(feed_input_diam, float(screw_clear_diam or 0.0)), wg,
+                      screw=plate_screw_name(metric, system), plate_t=plate_t,
                       head=plate_head, cb_dia=plate_cb_dia, cb_depth=plate_cb_depth, f_ghz=f_ghz)
     if system == "imperial":
         _to_inch_drills(m, wg)
+    if drill == "plate":                              # feed base left solid
+        m.keep_min = m.feed_flange_min()
+        m.feed_holes = []
+        m.base_holes = "none"
+        m.feed_cbore = False
+    elif drill == "feed":                             # plate left without holes
+        m.plate_holes = []
     # interference with the feed's circular input guide
     if feed_input_diam:
         for h in m.feed_holes:

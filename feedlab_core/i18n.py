@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import functools
 import locale
+import json
 import os
 import re
+from . import product as _product
 
 LANGS = {"it": "Italiano", "en": "English"}
 INNO_LANG = {"italian": "it", "english": "en"}
@@ -71,16 +73,42 @@ def get_lang() -> str:
 
 def tr(s, lang: str | None = None):
     lang = lang or _lang
-    if lang == "it" or not isinstance(s, str) or not s.strip():
+    if not isinstance(s, str) or not s.strip():
         return s
-    if len(s) < 4000:                             # the same texts come back at every rerun of the page
-        return _tr_cached(s, lang)
-    return _tr(s, lang)
+    if lang != "it":
+        s = _tr_cached(s, lang) if len(s) < 4000 else _tr(s, lang)   # the same texts come back at every rerun
+    return _rename(s) if _product.RENAME else s
+
+
+def _rename(s: str) -> str:
+    """The program's names in a shown text (product.RENAME: «mm-FeedLab» -> «mm-FeedLab»), not in file names,
+    paths or addresses (mm-FeedLab_Manuale_IT.pdf, Documents/mm-FeedLab, IZ0JNY/FeedLab-mm stay)."""
+    if len(s) < 4000:
+        return _rename_cached(s, tuple(_product.RENAME))
+    return _rename_cached.__wrapped__(s, tuple(_product.RENAME))
+
+
+@functools.lru_cache(maxsize=50000)
+def _rename_cached(s: str, pairs: tuple) -> str:
+    for old, new in pairs:
+        if old in s:
+            s = re.sub(r"(?<![\w/\\.-])" + re.escape(old) + r"(?![\w-])", new, s)
+    return s
 
 
 @functools.lru_cache(maxsize=50000)
 def _tr_cached(s: str, lang: str) -> str:
-    return _tr(s, lang)
+    out = _tr(s, lang)
+    if out == s and _MISS_LOG:                     # developers only: texts left as they were (FEEDLAB_I18N_LOG)
+        try:
+            with open(_MISS_LOG, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(s, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+    return out
+
+
+_MISS_LOG = os.environ.get("FEEDLAB_I18N_LOG", "")
 
 
 def _tr(s: str, lang: str) -> str:
@@ -183,7 +211,7 @@ _HANDLED = _ARG0 | _CHOICE | _CONTAINERS | {"metric", "write", "tabs", "datafram
 
 
 def _tr_data(data):
-    if _lang == "it":
+    if _lang == "it" and not _product.RENAME:
         return data
     if isinstance(data, list) and data and all(isinstance(r, dict) for r in data):
         return [{tr(k): (tr(v) if isinstance(v, str) else v) for k, v in r.items()} for r in data]
@@ -194,7 +222,7 @@ def _tr_data(data):
 
 
 def _call(fn, name, *args, **kw):
-    if _lang != "it":
+    if _lang != "it" or _product.RENAME:
         args = list(args)
         if name in _ARG0 and args and isinstance(args[0], str):
             args[0] = tr(args[0])
