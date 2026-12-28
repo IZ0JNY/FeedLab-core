@@ -1,7 +1,7 @@
 # Per il progetto cm-FeedLab: Ferma + blocco banda + binding openEMS (0.9)
 
 Fai in cm-FeedLab quello che mm-FeedLab fa con la PR mm #58. La parte comune è nella core #33
-(già in main di FeedLab-core): NON riscriverla, usala. Niente Palace (solo PRO).
+(già in main di FeedLab-core): NON riscriverla, usala.
 
 1. Submodule core su core main (contiene la core #33).
 2. Binding openEMS da soli: in `app_openems._env_state()`, quando openEMS c'è, non trovi un Python
