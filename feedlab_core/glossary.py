@@ -376,7 +376,7 @@ GROUPS = [
      ]),
 ]
 
-# PRO editions (product.EDITION set): the second full-wave solver, Palace
+# programs with Palace (product.FULL_WAVE): the second full-wave solver, Palace
 PALACE_GROUP = (
     "palace",
     {"it": "openEMS e Palace", "en": "openEMS and Palace"},
@@ -438,10 +438,10 @@ def figure_html(key: str, lang: str | None = None, max_width: int = 520) -> str:
 
 
 def groups(extra=None) -> list:
-    """The common groups followed by the program's own ones (`extra`, same shape as GROUPS); the PRO editions
-    (product.EDITION set) also get openEMS and Palace."""
+    """The common groups followed by the program's own ones (`extra`, same shape as GROUPS); the programs with
+    Palace (product.FULL_WAVE) also get openEMS and Palace."""
     from . import product
-    return list(GROUPS) + ([PALACE_GROUP] if product.EDITION else []) + list(extra or [])
+    return list(GROUPS) + ([PALACE_GROUP] if product.FULL_WAVE else []) + list(extra or [])
 
 
 def terms(lang: str | None = None, extra=None) -> list[str]:

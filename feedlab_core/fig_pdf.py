@@ -1,4 +1,4 @@
-"""The charts shown on a page, in one colour PDF (FeedLab PRO 0.9.6, Ivan 10/12/2026: «sotto, esporta simulazioni
+"""The charts shown on a page, in one colour PDF (mm-FeedLab, build 0.9.6, Ivan 10/12/2026: «sotto, esporta simulazioni
 in pdf, a colori»). The page collects its plotly figures while it draws them (start / collect / note); `pdf_bytes`
 redraws each one with matplotlib, one figure per A4 landscape page: no browser or kaleido needed on the PC.
 
@@ -152,7 +152,7 @@ def _draw(f, fig: dict, title: str) -> None:
     f.suptitle(title + (("\n" + sub) if sub and sub != title else ""), fontsize=12)
 
 
-def pdf_bytes(head: str, lines: list | None = None, app: str = "FeedLab PRO") -> bytes:
+def pdf_bytes(head: str, lines: list | None = None, app: str = "mm-FeedLab") -> bytes:
     """All the collected charts in one PDF: a first page with head, the lines given and the notes, then one chart
     per page (A4 landscape)."""
     import matplotlib

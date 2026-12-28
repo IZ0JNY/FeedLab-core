@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""③ Simulazioni of the PRO editions: one row per simulation (openEMS and Palace, this PC and the servers), filters,
-comparison, simulations found on the servers. Written for FeedLab PRO, here for every program of the family.
+"""③ Simulazioni of the programs with Palace: one row per simulation (openEMS and Palace, this PC and the servers), filters,
+comparison, simulations found on the servers. Written for mm-FeedLab, here for every program of the family.
 
 The choice of the user goes to the session, for the program's own ④ Risultati: "oems_view" (one folder),
 "oems_view_many" (folders to compare) and "_open_results" = True.

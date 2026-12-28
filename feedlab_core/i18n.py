@@ -81,7 +81,7 @@ def tr(s, lang: str | None = None):
 
 
 def _rename(s: str) -> str:
-    """The program's names in a shown text (product.RENAME: «mm-FeedLab» -> «FeedLab PRO»), not in file names,
+    """The program's names in a shown text (product.RENAME: «mm-FeedLab» -> «mm-FeedLab»), not in file names,
     paths or addresses (mm-FeedLab_Manuale_IT.pdf, Documents/mm-FeedLab, IZ0JNY/FeedLab-mm stay)."""
     if len(s) < 4000:
         return _rename_cached(s, tuple(_product.RENAME))

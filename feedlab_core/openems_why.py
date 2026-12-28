@@ -114,8 +114,8 @@ openEMS is free and the openEMS tab installs it with the guided procedure.
 }
 
 
-# FeedLab PRO: one box for both full-wave solvers (Ivan 10/12/2026: «perché openEMS è opzionale e Palace no?»)
-TEXTS_PRO = {
+# mm-FeedLab: one box for both full-wave solvers (Ivan 10/12/2026: «perché openEMS è opzionale e Palace no?»)
+TEXTS_FW = {
     "title": {
         "it": "🔬 openEMS e Palace sono opzionali: perché controllare il feed",
         "en": "🔬 openEMS and Palace are optional: why check the feed",
@@ -223,7 +223,7 @@ def _lang(lang: str | None) -> str:
 def text(part: str = "body", lang: str | None = None) -> str:
     """'title', 'short' or 'body' in Italian or English (default: the current interface language)."""
     from . import product
-    return (TEXTS_PRO if product.EDITION else TEXTS)[part][_lang(lang)]
+    return (TEXTS_FW if product.FULL_WAVE else TEXTS)[part][_lang(lang)]
 
 
 def _raw(st):

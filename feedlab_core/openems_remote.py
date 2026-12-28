@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""openEMS on the Linux machine already set up for Palace (FeedLab PRO only, optional; Ivan 9/12/2026: «visto che
+"""openEMS on the Linux machine already set up for Palace (mm-FeedLab only, optional; Ivan 9/12/2026: «visto che
 abbiamo contabo mettiamo openEMS pure su di lui»).
 
   * installation: openEMS-Project (tag OPENEMS_TAG) built over there with its own update_openEMS.sh, Python bindings
@@ -35,7 +35,7 @@ APT = ("build-essential git cmake libhdf5-dev libtinyxml-dev libboost-all-dev li
        "python3-pip python3-setuptools python3-setuptools-scm cython3 python3-numpy python3-h5py python3-matplotlib "
        "python3-venv")
 BUILD_SCRIPT = r"""#!/bin/sh
-# openEMS for FeedLab PRO, built on this machine (written by FeedLab-core openems_remote)
+# openEMS for mm-FeedLab, built on this machine (written by FeedLab-core openems_remote)
 B="$HOME/@@BUILD@@"; P="$HOME/@@ROOT@@"
 fail() { echo "ERRORE: $*"; echo error > "$B/STATE"; exit 1; }
 echo running > "$B/STATE"
@@ -88,9 +88,9 @@ PROBE = ('echo "@@STATE $(cat ~/{b}/STATE 2>/dev/null)"; '
 
 # ------------------------------------------------------------------ where openEMS runs
 def where() -> str:
-    """"remote" only in the PRO edition, with a machine connected and openEMS chosen there."""
+    """"remote" only in a program with Palace, with a machine connected and openEMS chosen there."""
     from . import product
-    if not product.EDITION or not pr.config():
+    if not product.FULL_WAVE or not pr.config():
         return "pc"
     return "remote" if oel.load_settings().get(WHERE) == "remote" else "pc"
 
@@ -169,7 +169,7 @@ def start_build(c=None, cfg: dict | None = None) -> dict:
             c.close()
     return {"ok": False, "building": True,
             "message": "Compilazione di openEMS avviata sul server: circa 10–20 minuti, una volta sola. Va avanti "
-                       "anche se chiudi FeedLab PRO: premi «Ricontrolla» per vedere a che punto è."}
+                       "anche se chiudi mm-FeedLab: premi «Ricontrolla» per vedere a che punto è."}
 
 
 def build_log(tail_bytes: int = 12000, cfg: dict | None = None) -> str:

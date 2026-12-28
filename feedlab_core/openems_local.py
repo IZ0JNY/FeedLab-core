@@ -694,14 +694,14 @@ def save_q(**kw):
             time.sleep(0.05)
 def stopped():
     return os.path.exists(os.path.join(WD, "STOP_" + q["id"]))
-def ntfy(jd, msg):                           # phone notification (ntfy), when switched on in FeedLab PRO
+def ntfy(jd, msg):                           # phone notification (ntfy), when switched on in mm-FeedLab
     n = q.get("ntfy") or {}
     if not n.get("url"):
         return
     try:
         import urllib.request as u
         txt = (n.get("notes", {}).get(jd) or "FeedLab") + " \u00b7 " + msg  # ASCII only: the file must run whatever the PC code page
-        u.urlopen(u.Request(n["url"], txt.encode("utf-8"), {"Title": "FeedLab PRO"}), timeout=15)
+        u.urlopen(u.Request(n["url"], txt.encode("utf-8"), {"Title": n.get("app") or "FeedLab"}), timeout=15)
     except Exception:
         pass
 def mins(s):
@@ -861,7 +861,7 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
     """Run the jobs one after the other in a detached process (they survive closing FeedLab).
     start_at: epoch seconds of the start (e.g. tonight), None = now. The queue also waits for the queues
     already at work, so that two openEMS runs never share the PC.
-    FeedLab PRO with openEMS on the server (openems_remote.where() == "remote"): the openEMS jobs go to the server's
+    mm-FeedLab with openEMS on the server (openems_remote.where() == "remote"): the openEMS jobs go to the server's
     queue at once and only their followers run here."""
     if not _local:
         try:
@@ -898,12 +898,12 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
     after = [x["id"] for x in queues() if x["active"]] if wait_others else []
     q = {"id": qid, "python": python, "jobs": jobs, "scripts": scripts, "env": env, "created": time.time(),
          "start_at": float(start_at) if start_at else None, "after": after, "name": name}
-    if wait_others:                    # simulations on this PC: phone notification too (Ivan 10/12/2026), PRO only
+    if wait_others:                    # simulations on this PC: phone notification too (Ivan 10/12/2026)
         try:
             from . import notify
             tp = notify.topic()
             if tp:
-                q["ntfy"] = {"url": "%s/%s" % (notify.SERVER, tp),
+                q["ntfy"] = {"app": product.NAME, "url": "%s/%s" % (notify.SERVER, tp),
                              "notes": {j: notify.job_note(read_json(Path(j) / "job.json"), "PC")["text"] for j in jobs}}
         except Exception:              # noqa: BLE001
             pass
@@ -912,7 +912,7 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
     for j in jobs:
         (Path(j) / "runner.json").write_text(json.dumps({"state": "queued", "queue": qid, "start_at": q["start_at"]}), encoding="utf-8")
     _spawn_detached([python, str(runner), str(qf)], cwd=str(wd), log=wd / f"queue_{qid}.log")
-    if wait_others:                                       # simulations on this PC: their state to the web page (PRO)
+    if wait_others:                                       # simulations on this PC: their state to the web page
         try:
             from . import web_status
             web_status.start_pusher()
@@ -1145,7 +1145,7 @@ def follower_killed(rc) -> bool:
 def _user_stopped(jd: Path, run: dict) -> bool:
     """Stopped by the user: the job itself, or its queue (⏹️ on the queue writes only STOP_<queue>). Such a job is
     never followed again on the server (Ivan 11/12/2026: «47G offset07 cand1», stopped on 10/12, would have been
-    picked up every 2 minutes by FeedLab PRO 1.0 as «on the server, reconnecting»)."""
+    picked up every 2 minutes by mm-FeedLab, build 1.0 as «on the server, reconnecting»)."""
     q = run.get("queue")
     return (jd / "STOP").exists() or bool(q and (jd.parent / f"STOP_{q}").exists())
 
@@ -1167,7 +1167,7 @@ def job_state(jd: str | Path) -> dict:
         state = "error"
     elif state == "error" and follower_killed(run.get("rc")) and (jd / "palace_remote.json").exists() \
             and not _user_stopped(jd, run):
-        state = "reconnect"                        # marked «error» by FeedLab PRO 0.9.8 and older (Ivan 11/12/2026)
+        state = "reconnect"                        # marked «error» by mm-FeedLab, build 0.9.8 and older (Ivan 11/12/2026)
     elif state in ("running", "queued"):
         alive = pid_alive(run.get("pid")) or pid_alive(run.get("runner_pid")) or recently_active(jd)
         if not alive:
@@ -1274,7 +1274,7 @@ def _ended(run: dict, stt: dict, start, jd: Path, state: str):
 
 
 def _server_name(jd: Path) -> str:
-    """«Server 2 · casa»: the server a job was sent to (FeedLab PRO 0.9), "" for a job on this PC."""
+    """«Server 2 · casa»: the server a job was sent to (mm-FeedLab, build 0.9), "" for a job on this PC."""
     info = read_json(jd / "palace_remote.json", tries=2)
     if not info.get("host"):
         return ""
@@ -1387,7 +1387,7 @@ def stop_job(jd: str | Path) -> None:
 
 def delete_job(jd: str | Path) -> None:
     """Deletes a job folder; a job sent to a server is deleted over there too (in the background: the network
-    never holds the page), so nothing is left running or taking disk space there (FeedLab PRO 0.9.6)."""
+    never holds the page), so nothing is left running or taking disk space there (mm-FeedLab, build 0.9.6)."""
     jd = Path(jd).resolve()
     if work_dir().resolve() not in jd.parents:
         return

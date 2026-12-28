@@ -12,11 +12,11 @@ DIRNAME = "FeedLab"                    # settings folder (<config>/DIRNAME) and 
 REPO = "IZ0JNY/FeedLab"                # GitHub repository of the program
 F_MIN_GHZ = 10.0                       # frequency range the program offers
 F_MAX_GHZ = 260.0
-LOW_BANDS_LAST_GHZ = 0.0               # bands below this go after the others in menus and examples (FeedLab PRO: 20)
+LOW_BANDS_LAST_GHZ = 0.0               # bands below this go after the others in menus and examples (mm-FeedLab: 20)
 MANUALS = {"it": "FeedLab_Manuale_IT.pdf", "en": "FeedLab_User_Manual_EN.pdf"}
-EDITION = ""                           # test edition of the program, e.g. "PRO" (Palace, frequency-domain FEM)
-RENAME: tuple = ()                     # (old, new) names put in every text shown, e.g. (("mm-FeedLab", "FeedLab PRO"),)
-FEED_NAMES: dict = {}                   # names of the program's own feeds {kind: Italian name}, for the job lists
+FULL_WAVE = False                      # the program has Palace (frequency-domain FEM) and the Linux servers next to openEMS
+RENAME: tuple = ()                     # (old, new) names put in every text shown, e.g. (("Full-wave openEMS", "Full-wave"),)
+FEED_NAMES: dict = {}                   # names of the program\'s own feeds {kind: Italian name}, for the job lists
 TEXTS: list = []                       # the program's own (italiano, English) texts, added to i18n_catalog
 
 

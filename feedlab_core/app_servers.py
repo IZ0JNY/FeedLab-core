@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""FeedLab PRO, tab «🗄️ Server» (0.9): the Linux servers where Palace and openEMS run.
+"""mm-FeedLab, tab «🗄️ Server» (0.9): the Linux servers where Palace and openEMS run.
 
 Ivan 9/12/2026: «Server 1, Server 2… nella rete di casa o fuori», «coi terminali dei server così uno vede cosa fanno»,
 «possibilità configurare Ubuntu e Debian con relative versioni visualizzate». For each server: what it is doing now
@@ -658,7 +658,7 @@ def where_line(solver: str = "openems", key: str = "oems_where_pick") -> tuple:
     _st.session_state[key] = cur
     v = st.radio("Dove", ids, format_func=lambda k: names[k], horizontal=True, key=key, on_change=_changed,
                  help="Su un server la simulazione va nella sua coda e gira anche con il PC spento; i risultati "
-                      "arrivano quando riapri FeedLab PRO.")
+                      "arrivano quando riapri mm-FeedLab.")
     if v == "pc":
         return "pc", None
     return "remote", (servers.get(v) if v else (ok[0] if ok else None))

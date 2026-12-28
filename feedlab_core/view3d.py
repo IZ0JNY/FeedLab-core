@@ -281,7 +281,30 @@ ZOOM_JS = r"""  // 🔍+ / 🔍− in the bar of every 3D view (Ivan 9/12/2026: 
     + 'fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l6 6" stroke="currentColor" '
     + 'stroke-width="2.4" stroke-linecap="round"/><path d="M6.5 10h7' + (plus ? 'M10 6.5v7' : '') + '" '
     + 'stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  // 2D and polar figures too (Ivan 10/12/2026: «zoom + e zoom − in TUTTE le figure»): the axes shrink around
+  // their center (cartesian), the radial range shrinks from the outside in (polar: the top of the lobe grows)
+  const zoom2 = (gd, k) => {
+    if (!P.__flZoomFlat) return;
+    const fl = gd._fullLayout, Pl = P.Plotly, up = {};
+    if (!fl || !Pl) return;
+    for (const ax of ['xaxis', 'yaxis']) for (const id of (fl._subplots && fl._subplots[ax]) || []) {
+      const name = ax.slice(0, 5) + id.slice(1), a = fl[name];
+      if (!a || !a.range || a.fixedrange || a.type === 'category') continue;
+      const r0 = Number(a.range[0]), r1 = Number(a.range[1]);
+      if (!isFinite(r0) || !isFinite(r1)) continue;
+      const c = (r0 + r1) / 2, h = (r1 - r0) / 2 / k;
+      up[name + '.range'] = [c - h, c + h]; up[name + '.autorange'] = false;
+    }
+    for (const id of (fl._subplots && fl._subplots.polar) || []) {
+      const a = fl[id] && fl[id].radialaxis;
+      if (!a || !a.range) continue;
+      const r0 = Number(a.range[0]), r1 = Number(a.range[1]);
+      up[id + '.radialaxis.range'] = [r1 - (r1 - r0) / k, r1]; up[id + '.radialaxis.autorange'] = false;
+    }
+    if (Object.keys(up).length) { try { Pl.relayout(gd, up); } catch (err) {} }
+  };
   const zoom = (gd, k) => {
+    zoom2(gd, k);
     const fl = gd._fullLayout, ids = (fl && fl._subplots && fl._subplots.gl3d) || [];
     for (const id of ids) {
       const sc = fl[id] && fl[id]._scene;
@@ -296,8 +319,8 @@ ZOOM_JS = r"""  // 🔍+ / 🔍− in the bar of every 3D view (Ivan 9/12/2026: 
   };
   const add = () => {
     for (const gd of D.querySelectorAll('.js-plotly-plot')) {
-      const fl = gd._fullLayout;
-      if (!fl || !fl._subplots || !fl._subplots.gl3d || !fl._subplots.gl3d.length) continue;
+      const fl = gd._fullLayout, sp = (fl && fl._subplots) || {};
+      if (!(P.__flZoomFlat ? ['gl3d', 'xaxis', 'polar'] : ['gl3d']).some(t => sp[t] && sp[t].length)) continue;
       const bar = gd.querySelector('.modebar');
       if (!bar) continue;
       const old = bar.querySelector('.fl-zoom');
@@ -358,12 +381,14 @@ ZOOM_JS = r"""  // 🔍+ / 🔍− in the bar of every 3D view (Ivan 9/12/2026: 
 """
 
 
-def zoom_html(lang: str = "it") -> str:
+def zoom_html(lang: str = "it", flat: bool = False) -> str:
     """HTML for a 0-height st.components.v1.html: copies ZOOM_JS into the page itself once. `lang` (it / en) is the
-    language of the buttons' tooltips: Streamlit leaves the page's own lang attribute at «en» (Ivan 9/12/2026)."""
+    language of the buttons' tooltips: Streamlit leaves the page's own lang attribute at «en» (Ivan 9/12/2026).
+    flat=True puts the buttons on the 2D and polar charts too (mm-FeedLab, Ivan 10/12/2026)."""
     import json
     code = "(function () { const P = window, D = document; " + ZOOM_JS + "\n})();"
     return ("<script>(function () { const P = window.parent; P.__flZoomLang = " + json.dumps(lang) + "; "
+            "P.__flZoomFlat = " + json.dumps(flat) + "; "
             "if (P[" + json.dumps(ZOOM_FLAG) + "]) return; "
             "P[" + json.dumps(ZOOM_FLAG) + "] = true; const s = P.document.createElement('script'); "
             "s.textContent = " + json.dumps(code).replace("</", "<\\/") + "; "

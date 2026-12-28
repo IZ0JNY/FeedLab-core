@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""FeedLab PRO 0.9: more servers (servers.py). The round trips run only with FEEDLAB_TEST_SSH=user:pw@host:port and
+"""mm-FeedLab, build 0.9: more servers (servers.py). The round trips run only with FEEDLAB_TEST_SSH=user:pw@host:port and
 FEEDLAB_TEST_SSH2=user2:pw2@host:port (two users of a test SSH server stand for two servers)."""
 import json
 import os
