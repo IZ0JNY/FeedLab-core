@@ -21,7 +21,7 @@ from . import openems_local as oel
 st = i18n.wrap(_st)
 
 # the names, in one place (Ivan 8/12/2026 is still choosing them)
-TAB_LABEL = "🖥️ Simulazione full-wave"            # the program's tab in the PRO editions
+TAB_LABEL = "🖥️ Simulazione full-wave"            # the program's tab where Palace is on
 SOLVERS = {"openems": "T-Solver · openEMS (nel tempo)", "palace": "F-Solver · Palace (in frequenza)"}
 
 QUALITY = {  # mesh: wavelength divided by ... (air, metal of the feed)
@@ -260,10 +260,10 @@ def _check_rows(rows: list) -> None:
 
 
 def _install_remote(S) -> bool:
-    """Another Linux machine over SSH. FeedLab PRO 0.9: the servers (one or more) are set up in the «🗄️ Server» tab;
+    """Another Linux machine over SSH. mm-FeedLab, build 0.9: the servers (one or more) are set up in the «🗄️ Server» tab;
     here one line for each."""
     from . import product
-    if product.EDITION:
+    if product.FULL_WAVE:
         from . import app_servers
         return app_servers.summary(S, "palace")
     cfg = palace_remote.config()
@@ -528,7 +528,7 @@ def render_new(S, geo) -> None:
         n = c3[2].number_input("Punti", 5, 401, 41, key="pal_n")
         band = (float(lo), float(hi), int(n))
     from . import product
-    if product.EDITION and palace_local.where() == "remote":   # FeedLab PRO 0.9: which server it goes to
+    if product.FULL_WAVE and palace_local.where() == "remote":   # mm-FeedLab, build 0.9: which server it goes to
         from . import app_servers
         app_servers.target_line("palace")
     if not st.button("▶️ Prepara la maglia e avvia in background", disabled=not ready, key="pal_run"):
@@ -553,7 +553,7 @@ def render_new(S, geo) -> None:
         st.error(i18n.tr("Non si può avviare: {e}").format(e=e))
 
 
-# ------------------------------------------------------------------ the choice between the two solvers (PRO)
+# ------------------------------------------------------------------ the choice between the two solvers
 _WHY = {
     "it": """**Due solutori full-wave, stesse equazioni di Maxwell, due metodi.** Con una maglia abbastanza fine danno gli
 stessi risultati (prova W2IMU: efficienza 76,6 % con openEMS, 76,8 % con Palace).
@@ -625,7 +625,7 @@ def _fmt_min(m: float) -> str:
 
 
 def choose_solver(S, geo) -> str:
-    """Solver choice at the top of the full-wave tab (PRO editions): T-Solver openEMS or F-Solver Palace, with the
+    """Solver choice at the top of the full-wave tab (programs with Palace): T-Solver openEMS or F-Solver Palace, with the
     explanation, the advice for the open feed and the size of the run. Returns 'openems' or 'palace'."""
     from . import openems_sim
     try:                                           # Palace runs left alone over there: follow them again
@@ -672,7 +672,7 @@ def choose_solver(S, geo) -> str:
 
 # ------------------------------------------------------------------ header with the two logos
 def render_header(title: str) -> None:
-    """Tab title of the full-wave tab (PRO editions); the openEMS and Palace logos go on the solver rows
+    """Tab title of the full-wave tab (programs with Palace); the openEMS and Palace logos go on the solver rows
     (choose_solver), not next to the title (Ivan 9/12/2026)."""
     _st.header(i18n.tr(title))
 
@@ -733,4 +733,4 @@ def render_solver_diff(results: list, rows: list) -> None:
     else:
         st.warning(i18n.tr("Differenza sensibile (direttività {d:.2f} dB, efficienza {e:.1f} %): prova una maglia più "
                            "fine in tutti e due, poi confronta di nuovo.").format(d=dD, e=deta))
-    # the E/H patterns of every compared run are drawn by the comparison view, in boxes (FeedLab PRO 0.9.9)
+    # the E/H patterns of every compared run are drawn by the comparison view, in boxes (mm-FeedLab, build 0.9.9)

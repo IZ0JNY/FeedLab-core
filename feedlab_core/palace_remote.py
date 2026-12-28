@@ -16,7 +16,7 @@ What the user gives once: the address, the user name and the password. FeedLab t
     log and brings back postpro/ and palace.log; then the folder over there is deleted.
 
 The machine needs only: Linux x86-64 (Ubuntu 24.04 LTS tested), the SSH server (`sudo apt install openssh-server`)
-and a user. Needs the paramiko package (in the PRO builds).
+and a user. Needs the paramiko package (in the mm-FeedLab packages).
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ class RemoteError(RuntimeError):
 
 # ------------------------------------------------------------------ settings and key
 def config() -> dict:
-    """Server 1 (the first enabled server of the list, FeedLab PRO 0.9: servers.py); {} if none."""
+    """Server 1 (the first enabled server of the list, mm-FeedLab, build 0.9: servers.py); {} if none."""
     from . import servers
     return servers.first()
 
@@ -310,7 +310,7 @@ def checks(password: str | None = None, cfg: dict | None = None) -> list[dict]:
 
 def find(cfg: dict | None = None) -> dict:
     """Like palace_local.find(): {'ok', 'where': 'remote', 'version', 'root', 'message', 'cores'}. Without cfg: the
-    first server of the list with Palace ready (FeedLab PRO 0.9: more servers)."""
+    first server of the list with Palace ready (mm-FeedLab, build 0.9: more servers)."""
     if cfg is None:
         from . import servers
         lst = [s for s in servers.all_servers() if s["enabled"]]
@@ -564,7 +564,7 @@ def _get_tree(sf, rdir: str, ldir: Path) -> None:
             sf.get(r, str(ldir / a.filename))
 
 
-# ------------------------------------------------------------------ the queue over there (PRO, Ivan 9/12/2026)
+# ------------------------------------------------------------------ the queue over there (Ivan 9/12/2026)
 # «lanciamo la sera e la mattina troviamo le simulazioni»: every job (Palace or openEMS) is copied to the other machine
 # at once, with its run.sh, and a queue there runs them one after the other in the order they arrived, also with the
 # PC that sent them switched off. One queue at a time (flock); a new job only wakes it.
@@ -635,7 +635,7 @@ def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = No
                 loc, name = (f if isinstance(f, (tuple, list)) else (jd / f, f))
                 sf.put(str(loc), posixpath.join(rj, name))
             meta = oel.read_json(jd / "job.json", tries=3)
-            try:                                   # for the status page on the server (web_status, PRO)
+            try:                                   # for the status page on the server (web_status)
                 title = oel.run_name(meta, solver=False)     # the same name as in ③ (Ivan 11/12/2026)
             except Exception:                      # noqa: BLE001
                 title = str(meta.get("kind", ""))
@@ -643,7 +643,7 @@ def submit_job(jd: str | Path, files: list, run_sh: str, extra: dict | None = No
                 fh.write(json.dumps({"title": title, "label": meta.get("label", ""), "quality": meta.get("quality", ""),
                                      "cells": meta.get("cells_per_lambda"), "est_time_s": meta.get("est_time_s"),
                                      "solver": meta.get("solver", "openems"), "submitted": time.time()}))
-            try:                                   # the phone notification at the end (FeedLab PRO 0.9)
+            try:                                   # the phone notification at the end (mm-FeedLab, build 0.9)
                 from . import notify, servers
                 with sf.open(posixpath.join(rj, notify.NOTE_FILE), "w") as fh:
                     fh.write(json.dumps(notify.job_note(meta, servers.name(cfg) if cfg.get("id") else ""),
@@ -983,7 +983,7 @@ def stop_remote(jd: str | Path) -> None:
 def reap() -> int:
     """Stops runs left over there by jobs stopped here (the stop button kills FeedLab's runner before it can tell
     the other machine). Called when a new run starts and when the tab opens. Returns how many were stopped.
-    Every server of the list (FeedLab PRO 0.9)."""
+    Every server of the list (mm-FeedLab, build 0.9)."""
     from . import servers
     return sum(_reap_one(s) for s in servers.all_servers())
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""FeedLab PRO 0.9: a notification on the phone when a simulation on a server ends (Ivan 9/12/2026, in place of the
+"""mm-FeedLab, build 0.9: a notification on the phone when a simulation on a server ends (Ivan 9/12/2026, in place of the
 web status page). The server sends it itself through ntfy.sh, so it arrives with the PC switched off too: no
 account, no token, only a topic name nobody can guess. The phone subscribes to it in the free ntfy app.
 
@@ -143,11 +143,11 @@ if dmax is not None and math.isfinite(float(dmax)):
 print(out)
 PY
 )
-  [ -n "$M" ] || M="FeedLab PRO: simulazione ($1)"
+  [ -n "$M" ] || M="mm-FeedLab: simulazione ($1)"
   if command -v curl >/dev/null 2>&1; then
-    curl -s -m 30 -H "Title: FeedLab PRO" --data-binary "$M" "@@SERVER@@/$T" > /dev/null 2>&1
+    curl -s -m 30 -H "Title: mm-FeedLab" --data-binary "$M" "@@SERVER@@/$T" > /dev/null 2>&1
   else
-    python3 -c "import sys,urllib.request as u; u.urlopen(u.Request(sys.argv[1], sys.argv[2].encode(), {'Title': 'FeedLab PRO'}), timeout=30)" "@@SERVER@@/$T" "$M" > /dev/null 2>&1
+    python3 -c "import sys,urllib.request as u; u.urlopen(u.Request(sys.argv[1], sys.argv[2].encode(), {'Title': 'mm-FeedLab'}), timeout=30)" "@@SERVER@@/$T" "$M" > /dev/null 2>&1
   fi
   k=$?
   # what was sent, to which channel and how it went (Ivan 10/12/2026: an end notification never arrived)
@@ -200,12 +200,12 @@ def test_from_servers(t: str | None = None) -> list[tuple[str, bool, str]]:
         if not s["enabled"]:
             continue
         nm = servers.name(s).split(" · ")[0]
-        msg = "🔔 Prova da %s: le notifiche di FeedLab PRO arrivano" % nm
+        msg = "🔔 Prova da %s: le notifiche di mm-FeedLab arrivano" % nm
         try:
             c = connect(s, timeout=10)
             try:
                 push_topic(c, t)
-                rc, o = run(c, "curl -s -m 30 -H 'Title: FeedLab PRO' --data-binary %s %s" % (
+                rc, o = run(c, "curl -s -m 30 -H 'Title: mm-FeedLab' --data-binary %s %s" % (
                     shlex.quote(msg), shlex.quote(subscribe_url(t))), timeout=45)
             finally:
                 c.close()

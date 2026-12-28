@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""FeedLab PRO: more than one Linux server for Palace and openEMS (Ivan 9/12/2026: «Server 1, Server 2… nella rete
+"""mm-FeedLab: more than one Linux server for Palace and openEMS (Ivan 9/12/2026: «Server 1, Server 2… nella rete
 di casa o fuori»).
 
   * the list of servers lives in the settings («servers»); the single machine of the builds before 0.9
@@ -537,7 +537,7 @@ def install_script(p: dict, what: list[str] | None = None) -> str:
     what = what or [w for w in ("palace", "openems") if not p.get(w)]
     did, ver = p.get("distro", ""), p.get("version", "")
     lines = ["#!/bin/sh",
-             "# FeedLab PRO: installs %s on %s %s (generated %s)" % (" + ".join(what) or "nothing",
+             "# mm-FeedLab: installs %s on %s %s (generated %s)" % (" + ".join(what) or "nothing",
                                                                     did or "linux", ver, time.strftime("%Y-%m-%d")),
              "# Run it as the user FeedLab logs in with (it uses sudo for the packages), or as root.",
              "set -e"]
@@ -562,7 +562,7 @@ def install_script(p: dict, what: list[str] | None = None) -> str:
                   "cat > \"$HOME/%s/build.sh\" <<'FEEDLAB_EOF'" % d, script.rstrip("\n"), "FEEDLAB_EOF",
                   'echo "=== %s ==="' % w,
                   'sh "$HOME/{d}/build.sh" 2>&1 | tee "$HOME/{d}/build.log"'.format(d=d)]
-    lines += ['echo "FeedLab: fatto. In FeedLab PRO premi «Controlla server»."', ""]
+    lines += ['echo "FeedLab: fatto. In mm-FeedLab premi «Controlla server»."', ""]
     return "\n".join(lines)
 
 

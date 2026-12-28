@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""FeedLab PRO: a web page on the server, with password and HTTPS, to watch the simulations from a phone or another PC
+"""mm-FeedLab: a web page on the server, with password and HTTPS, to watch the simulations from a phone or another PC
 (Ivan 9/12/2026, «Pagina web con password»; optional).
 
   * the page shows the server's queue (Palace and openEMS: waiting, running with time and log, finished) and what
-    FeedLab PRO is doing on the PC (the PC sends its simulations' state to the server every minute while some run);
+    mm-FeedLab is doing on the PC (the PC sends its simulations' state to the server every minute while some run);
   * on the server: one Python file, standard library only (WEB_SERVER), run by systemd (it starts again after a
     restart of the server), port PORT. HTTPS with a Let's Encrypt certificate for <ip>.sslip.io when port 80 can be
     reached (certbot), otherwise a self-signed one (the browser asks once to accept it);
@@ -34,7 +34,7 @@ SETTING = "web_status"                                  # {"url", "port", "insta
 PUSH_EVERY_S = 60
 
 WEB_SERVER = r'''#!/usr/bin/env python3
-# FeedLab PRO - status page (written by FeedLab-core web_status). Standard library only.
+# mm-FeedLab - status page (written by FeedLab-core web_status). Standard library only.
 import base64, hashlib, hmac, html, json, os, ssl, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -163,10 +163,10 @@ def page():
             html.escape(j.get("detail", "")), (" · fine ~" + hm(float(j["end"]))) if j.get("end") else ""))
     pc_head = ("aggiornato %s fa" % fmt(age)) if pc.get("time") else "il PC non ha ancora mandato niente"
     if pc.get("time") and age > 300:
-        pc_head += " (FeedLab PRO chiuso o PC spento?)"
+        pc_head += " (mm-FeedLab chiuso o PC spento?)"
     return ("<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,"
-            "initial-scale=1'><meta http-equiv='refresh' content='30'><title>FeedLab PRO</title><style>%s</style>"
-            "</head><body><header><b>FeedLab PRO</b> · simulazioni · aggiornata alle %s</header><main>"
+            "initial-scale=1'><meta http-equiv='refresh' content='30'><title>mm-FeedLab</title><style>%s</style>"
+            "</head><body><header><b>mm-FeedLab</b> · simulazioni · aggiornata alle %s</header><main>"
             "<h2>☁️ Server</h2><small>%s</small>%s<h2>💻 PC (%s)</h2>%s"
             "<p><small>La pagina si aggiorna da sola ogni 30 secondi.</small></p></main>%s</body></html>") % (
         CSS, hm(time.time()), html.escape(machine()),
@@ -187,7 +187,7 @@ class H(BaseHTTPRequestHandler):
             if self.headers.get("Authorization"):
                 FAILS[ip] = (n + 1, time.time())
             self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="FeedLab PRO", charset="UTF-8"')
+            self.send_header("WWW-Authenticate", 'Basic realm="mm-FeedLab", charset="UTF-8"')
             self.end_headers(); return
         FAILS.pop(ip, None)
         if self.path.startswith("/status.json"):
@@ -222,7 +222,7 @@ S(("0.0.0.0", int(CFG["port"])), H).serve_forever()
 '''
 
 SETUP = r'''#!/bin/sh
-# FeedLab PRO status page: certificate + systemd service (written by FeedLab-core web_status)
+# mm-FeedLab status page: certificate + systemd service (written by FeedLab-core web_status)
 W="$HOME/@@WEB@@"; IP="@@IP@@"; PORT=@@PORT@@
 cd "$W" || exit 1
 DOM="$(echo "$IP" | tr . -).sslip.io"
@@ -250,7 +250,7 @@ EOF
 chmod 600 config.json
 $SUDO sh -c "cat > /etc/systemd/system/feedlab-web.service" <<EOF
 [Unit]
-Description=FeedLab PRO status page
+Description=mm-FeedLab status page
 After=network-online.target
 [Service]
 User=$(id -un)

@@ -1,4 +1,4 @@
-"""Real test of a simulation server, the way FeedLab PRO uses it (0.9): from this PC, over SSH with FeedLab's key,
+"""Real test of a simulation server, the way mm-FeedLab uses it (0.9): from this PC, over SSH with FeedLab's key,
 a Palace job (Dual-Flare 24 GHz, mesh «Buona») and an openEMS job (same feed, 100 cells/λ) go into the server's
 queue, are followed until the end and their results come back here. Prints the logs and the results side by side.
 

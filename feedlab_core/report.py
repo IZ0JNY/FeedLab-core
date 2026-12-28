@@ -205,8 +205,8 @@ _SOLVER_LONG = {"openems": "T-Solver · openEMS (nel tempo)", "palace": "F-Solve
 
 
 def _fw_title(runs) -> str:
-    """«Simulazioni openEMS» (the free programs, and PRO without Palace runs) or «Simulazioni full-wave: openEMS e
-    Palace» (FeedLab PRO 0.9: Palace in the project report, Ivan 9/12/2026)."""
+    """«Simulazioni openEMS» (no Palace runs) or «Simulazioni full-wave: openEMS e
+    Palace» (mm-FeedLab, build 0.9: Palace in the project report, Ivan 9/12/2026)."""
     return ("Simulazioni full-wave: openEMS e Palace" if any((o.get("solver") or "openems") == "palace" for o in runs)
             else "Simulazioni openEMS")
 

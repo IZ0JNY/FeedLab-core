@@ -86,7 +86,7 @@ def list_examples(timeout: float = 10, fetch=None) -> list[dict]:
     return sorted(out, key=_key)
 
 
-_DATA: dict = {}                                    # url -> (time, bytes): examples fetched ahead (FeedLab PRO 0.9.6)
+_DATA: dict = {}                                    # url -> (time, bytes): examples fetched ahead (mm-FeedLab, build 0.9.6)
 
 
 def prefetch(examples: list[dict]) -> None:

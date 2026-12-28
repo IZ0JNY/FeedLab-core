@@ -1,4 +1,4 @@
-"""FeedLab PRO 0.9.9 (Ivan 11/12/2026): a job on a server whose follower was killed when the PC was switched off is
+"""mm-FeedLab, build 0.9.9 (Ivan 11/12/2026): a job on a server whose follower was killed when the PC was switched off is
 followed again (never «error»); the queue times come from the real duration of the runs that ended."""
 import json
 import os
@@ -147,7 +147,7 @@ def test_run_name_says_feed_dish_and_solver():
 
 def test_a_job_of_a_stopped_queue_is_never_followed_again(home, monkeypatch):
     """Ivan's «47G offset07 cand1» (10/12/2026): queued on a server, its queue stopped (only STOP_<queue> written),
-    the files untouched since. It is «stopped», and FeedLab PRO 1.0 does not pick it up again every 2 minutes."""
+    the files untouched since. It is «stopped», and mm-FeedLab, build 1.0 does not pick it up again every 2 minutes."""
     from feedlab_core import openems_local as oel, palace_local
     wd = oel.work_dir()
     jd = _job(wd, "cand1", {"state": "queued", "queue": "20261210195412", "start_at": None})

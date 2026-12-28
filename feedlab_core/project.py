@@ -207,7 +207,7 @@ _AN_LOCK = __import__("threading").Lock()
 def _analyze(path, spec):
     """deep_analysis.analyze of one finished simulation, remembered by file and dish: the open project is built
     again by the autosave and by «Misure vs simulazione» at every change, and each analysis costs up to 3 s
-    (FeedLab PRO 0.9.6: with many simulations of the same feed the page stayed busy for tens of seconds)."""
+    (mm-FeedLab, build 0.9.6: with many simulations of the same feed the page stayed busy for tens of seconds)."""
     from . import deep_analysis
     key = (str(path), path.stat().st_mtime, tuple(vars(spec).values()))
     with _AN_LOCK:                     # a second caller waits for the first instead of computing it twice

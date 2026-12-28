@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""FeedLab PRO, tab ① of openEMS: where openEMS runs, this PC or the server already connected for Palace (optional).
+"""mm-FeedLab, tab ① of openEMS: where openEMS runs, this PC or the server already connected for Palace (optional).
 Programs call render_where(S) at the top of their openEMS installation section and ready() before a launch."""
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _key() -> tuple:
 
 
 def ready() -> bool:
-    """openEMS will run on the servers and at least one has it installed (FeedLab PRO 0.9: more servers)."""
+    """openEMS will run on the servers and at least one has it installed (mm-FeedLab, build 0.9: more servers)."""
     if openems_remote.where() != "remote":
         return False
     from . import servers
@@ -51,15 +51,15 @@ def render_where(S) -> str:
     """The choice and, for the server, its installation. Returns "pc" or "remote" (only "pc" without a server)."""
     cfg = palace_remote.config()
     if not cfg:
-        st.caption(i18n.tr("💡 FeedLab PRO: collegando un server per Palace (scegli F-Solver · Palace, sezione ①) "
+        st.caption(i18n.tr("💡 mm-FeedLab: collegando un server per Palace (scegli F-Solver · Palace, sezione ①) "
                            "anche openEMS può girare lì, con il PC spento."))
         return "pc"
     cur = openems_remote.where()
     w = st.radio(i18n.tr("Dove calcola openEMS"), list(WHERE), index=list(WHERE).index(cur), horizontal=True,
                  key="oems_where", format_func=lambda k: i18n.tr(WHERE[k]),
                  help=i18n.tr("Server online: le simulazioni vanno nella coda del server appena le avvii e girano "
-                              "una dopo l'altra anche con il PC spento; i risultati arrivano quando riapri FeedLab "
-                              "PRO. Opzionale: il PC resta libero."))
+                              "una dopo l'altra anche con il PC spento; i risultati arrivano quando riapri mm-FeedLab"
+                              ". Opzionale: il PC resta libero."))
     if w != cur:
         openems_remote.set_where(w)
         cur = w
@@ -81,11 +81,11 @@ def _render_one_server(S, cfg) -> str:
             v=s["version"], h=cfg["host"]))
     elif building:
         st.info("⏳ " + i18n.tr("openEMS è in compilazione sul server: {p}. Circa 10–20 minuti, una volta sola; va "
-                               "avanti anche se chiudi FeedLab PRO.").format(p=s.get("progress") or ""))
+                               "avanti anche se chiudi mm-FeedLab.").format(p=s.get("progress") or ""))
     else:
         if s.get("state") == "error":
             st.error(i18n.tr("Compilazione di openEMS non riuscita sul server:") + "\n\n" + (s.get("tail") or "")[-400:])
-        st.markdown(i18n.tr("openEMS non è ancora installato sul server. FeedLab PRO lo compila lì da solo "
+        st.markdown(i18n.tr("openEMS non è ancora installato sul server. mm-FeedLab lo compila lì da solo "
                             "(openEMS {t} con i binding Python, circa 10–20 minuti, una volta sola).").format(
                                 t=openems_remote.OPENEMS_TAG))
     c = st.columns(3)
@@ -122,8 +122,8 @@ def render_web(S) -> None:
     with st.expander(i18n.tr("📱 Pagina web per seguire le simulazioni dal cellulare (opzionale)"),
                      expanded=False):
         st.caption(i18n.tr("Una pagina sul server, con password e HTTPS: mostra la coda del server (Palace e "
-                           "openEMS) e cosa sta calcolando FeedLab PRO sul PC. Si aggiorna da sola ogni 30 secondi. "
-                           "FeedLab PRO resta sul PC."))
+                           "openEMS) e cosa sta calcolando mm-FeedLab sul PC. Si aggiorna da sola ogni 30 secondi. "
+                           "mm-FeedLab resta sul PC."))
         if w.get("url"):
             st.success(i18n.tr("Pagina attiva: {u}").format(u=w["url"]))
             st.markdown(f"[{w['url']}]({w['url']})")

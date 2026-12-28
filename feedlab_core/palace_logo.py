@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Palace logo, shown with the openEMS one at the top of the full-wave tab of the PRO editions.
+"""The Palace logo, shown with the openEMS one at the top of the full-wave tab of the programs with Palace.
 
 Source: docs/src/assets/logo.png and logo-dark.png of Palace (https://github.com/awslabs/palace, tag v0.20.0),
 © Amazon.com, Inc. or its affiliates, distributed with Palace under the Apache License 2.0. Reduced (light 900 px, dark 480 px wide),
