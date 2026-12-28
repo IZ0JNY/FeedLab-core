@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 
 from . import openems_local as oel
+from . import product
 
 IS_WIN = os.name == "nt"
 NO_WINDOW = oel.NO_WINDOW
@@ -188,6 +189,8 @@ WHERE = {"remote": "Un PC Linux in rete o un server online (consigliato)", "pc":
 
 
 def where() -> str:
+    if not product.SERVERS:
+        return "pc"
     w = str(oel.load_settings().get("palace_where") or "")
     return w if w in WHERE else "remote"
 
@@ -246,7 +249,6 @@ def find_downloaded() -> list[Path]:
 def latest_asset(timeout: float = 30) -> dict:
     """The newest release of FeedLab that carries the Palace archive for this system (pre-releases included:
     the test versions are pre-releases)."""
-    from . import product
     rx = ROOTFS_RE if IS_WIN else ASSET_RE
     repos = [os.environ.get("FEEDLAB_PALACE_REPO") or product.REPO, *PALACE_REPOS]
     for repo in dict.fromkeys(r for r in repos if r):

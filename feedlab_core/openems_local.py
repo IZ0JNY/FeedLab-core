@@ -701,7 +701,7 @@ def ntfy(jd, msg):                           # phone notification (ntfy), when s
     try:
         import urllib.request as u
         txt = (n.get("notes", {}).get(jd) or "FeedLab") + " \u00b7 " + msg  # ASCII only: the file must run whatever the PC code page
-        u.urlopen(u.Request(n["url"], txt.encode("utf-8"), {"Title": "mm-FeedLab"}), timeout=15)
+        u.urlopen(u.Request(n["url"], txt.encode("utf-8"), {"Title": n.get("app") or "FeedLab"}), timeout=15)
     except Exception:
         pass
 def mins(s):
@@ -903,7 +903,7 @@ def start_batch(job_dirs: list[Path], python: str, inst: OpenEMSInstall | None =
             from . import notify
             tp = notify.topic()
             if tp:
-                q["ntfy"] = {"url": "%s/%s" % (notify.SERVER, tp),
+                q["ntfy"] = {"app": product.NAME, "url": "%s/%s" % (notify.SERVER, tp),
                              "notes": {j: notify.job_note(read_json(Path(j) / "job.json"), "PC")["text"] for j in jobs}}
         except Exception:              # noqa: BLE001
             pass
@@ -1185,7 +1185,7 @@ def job_state(jd: str | Path) -> dict:
     end_db = float(cfg.get("end_db", 40))
     stage = stt.get("stage", "")
     e_db = float(en[-1][1]) if en else 0.0
-    prog = {"": 0.0, "setup": 0.02, "fdtd": 0.05, "port": 0.9, "nf2ff": 0.93, "done": 1.0, "error": 0.0}.get(stage, 0.0)
+    prog = {"": 0.0, "setup": 0.02, "fdtd": 0.05, "port": 0.9, "nf2ff": 0.93, "antc": 0.98, "done": 1.0, "error": 0.0}.get(stage, 0.0)
     if stage == "fdtd":
         f_e = min(1.0, e_db / end_db) if e_db > 0 else 0.0
         f_t = ts[-1] / int(mx[-1]) if (ts and mx) else 0.0

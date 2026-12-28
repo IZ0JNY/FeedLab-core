@@ -90,7 +90,7 @@ PROBE = ('echo "@@STATE $(cat ~/{b}/STATE 2>/dev/null)"; '
 def where() -> str:
     """"remote" only in a program with Palace, with a machine connected and openEMS chosen there."""
     from . import product
-    if not product.FULL_WAVE or not pr.config():
+    if not product.FULL_WAVE or not product.SERVERS or not pr.config():
         return "pc"
     return "remote" if oel.load_settings().get(WHERE) == "remote" else "pc"
 

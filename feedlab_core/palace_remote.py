@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 
 from . import openems_local as oel
+from . import product
 
 REMOTE_ROOT = ".local/share/FeedLab-Palace/palace"      # relative to the user's home over there
 REMOTE_JOBS = "FeedLab-Palace/jobs"
@@ -606,7 +607,7 @@ def kick(c, home: str) -> None:
     try:
         with sf.open(posixpath.join(base, "queue.sh"), "w") as fh:
             from .notify import NOTIFY_SH
-            fh.write(QUEUE_SCRIPT.replace("@@JOBS@@", REMOTE_JOBS).replace("@@NOTIFY@@", NOTIFY_SH.strip()))
+            fh.write(QUEUE_SCRIPT.replace("@@JOBS@@", REMOTE_JOBS).replace("@@NOTIFY@@", NOTIFY_SH.strip()).replace("@@APP@@", product.NAME))
     finally:
         sf.close()
     # -w 30: a queue just ending lets this one start; a queue busy with a long job keeps the lock and finds the new

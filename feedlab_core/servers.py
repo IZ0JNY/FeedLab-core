@@ -22,6 +22,7 @@ import threading
 import time
 
 from . import openems_local as oel
+from . import product
 
 SETTING = "servers"
 OLD_SETTING = "palace_remote"                       # one machine, builds before 0.9
@@ -40,6 +41,8 @@ def _norm(s: dict) -> dict:
 
 def all_servers() -> list[dict]:
     """The servers in their order (Server 1 first). The machine of older builds becomes Server 1."""
+    if not product.SERVERS:                        # a program that computes on this PC only
+        return []
     st = oel.load_settings()
     lst = st.get(SETTING)
     if lst is None:
@@ -537,7 +540,7 @@ def install_script(p: dict, what: list[str] | None = None) -> str:
     what = what or [w for w in ("palace", "openems") if not p.get(w)]
     did, ver = p.get("distro", ""), p.get("version", "")
     lines = ["#!/bin/sh",
-             "# mm-FeedLab: installs %s on %s %s (generated %s)" % (" + ".join(what) or "nothing",
+             "# %s: installs %s on %s %s (generated %s)" % (product.NAME, " + ".join(what) or "nothing",
                                                                     did or "linux", ver, time.strftime("%Y-%m-%d")),
              "# Run it as the user FeedLab logs in with (it uses sudo for the packages), or as root.",
              "set -e"]
@@ -562,7 +565,7 @@ def install_script(p: dict, what: list[str] | None = None) -> str:
                   "cat > \"$HOME/%s/build.sh\" <<'FEEDLAB_EOF'" % d, script.rstrip("\n"), "FEEDLAB_EOF",
                   'echo "=== %s ==="' % w,
                   'sh "$HOME/{d}/build.sh" 2>&1 | tee "$HOME/{d}/build.log"'.format(d=d)]
-    lines += ['echo "FeedLab: fatto. In mm-FeedLab premi «Controlla server»."', ""]
+    lines += ['echo "FeedLab: fatto. In %s premi «Controlla server»."' % product.NAME, ""]
     return "\n".join(lines)
 
 

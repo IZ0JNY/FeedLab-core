@@ -646,14 +646,19 @@ def where_line(solver: str = "openems", key: str = "oems_where_pick") -> tuple:
     cur = "pc" if openems_remote.where() != "remote" else servers.chosen(solver)
     if cur not in ids:
         cur = ids[1] if len(ids) > 1 and openems_remote.where() == "remote" else "pc"
-    v = st.radio("Dove", ids, index=ids.index(cur), format_func=lambda k: names[k], horizontal=True,
-                 key=key,
+
+    def _changed():
+        new = _st.session_state[key]
+        openems_remote.set_where("pc" if new == "pc" else "remote")
+        if new != "pc":
+            servers.choose(solver, new)
+
+    # the choice is saved when the user changes it; before every drawing the dots follow the saved one, so that two of
+    # these lines on the same page (new analysis, septum, queue) never overwrite each other with an old value
+    _st.session_state[key] = cur
+    v = st.radio("Dove", ids, format_func=lambda k: names[k], horizontal=True, key=key, on_change=_changed,
                  help="Su un server la simulazione va nella sua coda e gira anche con il PC spento; i risultati "
                       "arrivano quando riapri mm-FeedLab.")
-    if v != cur:
-        openems_remote.set_where("pc" if v == "pc" else "remote")
-        if v != "pc":
-            servers.choose(solver, v)
     if v == "pc":
         return "pc", None
     return "remote", (servers.get(v) if v else (ok[0] if ok else None))

@@ -12,6 +12,7 @@ import secrets
 import string
 
 from . import openems_local as oel
+from . import product
 
 SETTING = "ntfy_topic"
 SERVER = "https://ntfy.sh"
@@ -49,7 +50,7 @@ def app_url(t: str | None = None) -> str:
     """The link that opens the ntfy app already subscribed (Android: ntfy://host/topic, docs.ntfy.sh/subscribe/phone):
     the QR code holds this, not the web page (Ivan 10/12/2026: «apre pagina web sul cell»)."""
     host = SERVER.split("://", 1)[-1].rstrip("/")
-    return "ntfy://%s/%s?display=FeedLab%%20PRO" % (host, t or topic())
+    return "ntfy://%s/%s?display=%s" % (host, t or topic(), product.NAME)
 
 
 def job_note(meta: dict, server_name: str) -> dict:
@@ -143,11 +144,11 @@ if dmax is not None and math.isfinite(float(dmax)):
 print(out)
 PY
 )
-  [ -n "$M" ] || M="mm-FeedLab: simulazione ($1)"
+  [ -n "$M" ] || M="@@APP@@: simulazione ($1)"
   if command -v curl >/dev/null 2>&1; then
-    curl -s -m 30 -H "Title: mm-FeedLab" --data-binary "$M" "@@SERVER@@/$T" > /dev/null 2>&1
+    curl -s -m 30 -H "Title: @@APP@@" --data-binary "$M" "@@SERVER@@/$T" > /dev/null 2>&1
   else
-    python3 -c "import sys,urllib.request as u; u.urlopen(u.Request(sys.argv[1], sys.argv[2].encode(), {'Title': 'mm-FeedLab'}), timeout=30)" "@@SERVER@@/$T" "$M" > /dev/null 2>&1
+    python3 -c "import sys,urllib.request as u; u.urlopen(u.Request(sys.argv[1], sys.argv[2].encode(), {'Title': '@@APP@@'}), timeout=30)" "@@SERVER@@/$T" "$M" > /dev/null 2>&1
   fi
   k=$?
   # what was sent, to which channel and how it went (Ivan 10/12/2026: an end notification never arrived)
@@ -200,13 +201,13 @@ def test_from_servers(t: str | None = None) -> list[tuple[str, bool, str]]:
         if not s["enabled"]:
             continue
         nm = servers.name(s).split(" · ")[0]
-        msg = "🔔 Prova da %s: le notifiche di mm-FeedLab arrivano" % nm
+        msg = "🔔 Prova da %s: le notifiche di %s arrivano" % (nm, product.NAME)
         try:
             c = connect(s, timeout=10)
             try:
                 push_topic(c, t)
-                rc, o = run(c, "curl -s -m 30 -H 'Title: mm-FeedLab' --data-binary %s %s" % (
-                    shlex.quote(msg), shlex.quote(subscribe_url(t))), timeout=45)
+                rc, o = run(c, "curl -s -m 30 -H 'Title: %s' --data-binary %s %s" % (
+                    product.NAME,                     shlex.quote(msg), shlex.quote(subscribe_url(t))), timeout=45)
             finally:
                 c.close()
             ok = rc == 0 and '"id"' in o

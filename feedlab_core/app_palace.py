@@ -13,9 +13,10 @@ import json
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import streamlit as _st
 
-from . import i18n, palace_local, palace_remote, palace_sim, project
+from . import i18n, palace_local, palace_remote, palace_sim, product, project
 from . import openems_local as oel
 
 st = i18n.wrap(_st)
@@ -31,6 +32,9 @@ QUALITY = {  # mesh: wavelength divided by ... (air, metal of the feed)
 }
 # what each mesh means in numbers (Ivan 9/12/2026): tetrahedron size in air and on the metal, element order, and
 # the size of the problem compared with «Buona» (unknowns ~ (div_metal)^2 near the metal, which dominates)
+# STEP model (feed + dish): wavelength divided by ... (air, feed, dish)
+STEP_QUALITY = {"Prova veloce": (5.0, 12.0, 6.0), "Buona": (6.0, 20.0, 8.0),
+                "Fine (verifica di convergenza)": (6.0, 30.0, 10.0)}
 QUALITY_HELP = {
     "Prova veloce": "tetraedri di λ/5 in aria e λ/10 sul metallo, elementi di ordine 2: circa 1/3 delle incognite "
                     "di «Buona». Solo per vedere che tutto funziona; S11 indicativo",
@@ -239,6 +243,8 @@ def _explain(installed: bool) -> bool:
 
 def _install(S) -> bool:
     """Where Palace runs (another Linux machine over SSH, recommended; or this PC), then its guided installation."""
+    if not product.SERVERS:
+        return _install_pc(S)
     cur = palace_local.where()
     keys = list(_WHERE_LABEL)
     w = st.radio("Dove gira Palace", keys, index=keys.index(cur), format_func=lambda k: i18n.tr(_WHERE_LABEL[k]),
@@ -262,7 +268,6 @@ def _check_rows(rows: list) -> None:
 def _install_remote(S) -> bool:
     """Another Linux machine over SSH. mm-FeedLab, build 0.9: the servers (one or more) are set up in the «🗄️ Server» tab;
     here one line for each."""
-    from . import product
     if product.FULL_WAVE:
         from . import app_servers
         return app_servers.summary(S, "palace")
@@ -502,23 +507,78 @@ def _job_box(S) -> None:
     _box()
 
 
-def render_new(S, geo) -> None:
-    """② Nuova analisi with Palace: the project's feed, mesh quality, optional band; runs in the background."""
+def _mesh_args(coax: dict | None, da: float, dm: float) -> dict:
+    """The mesh of the feed: circular input guide (TE11 port) or, with coax (cm-FeedLab), its coaxial probe(s)."""
+    return dict(div_air=da, div_metal=dm, **({"fn": "mesh_coax", "coax": coax} if coax else {}))
+
+
+def _portable(geo, coax: dict | None = None, payload: dict | None = None):
+    """The feed as the mesh process can read it: a program with its own geometry module gives plain numbers."""
+    own = not type(geo).__module__.startswith("feedlab_core")
+    return palace_sim.plain_feed(geo, payload) if coax or payload or own else geo
+
+
+def _step_source(S) -> dict | None:
+    """«Un modello STEP»: file, frequency and what to keep of it; None until a file is given."""
+    st.caption(i18n.tr("Modello esportato da CST o da un CAD, in millimetri: i nomi dei solidi finiscono con PEC (metallo) "
+                       "o Air (l'interno dei coassiali). Ogni coassiale diventa una porta d'onda TEM. Con la parabola "
+                       "serve molta memoria: circa 13 GB in maglia leggera a 23 cm con 1,9 m."))
+    c = st.columns([2, 1, 1.2], vertical_alignment="bottom")
+    up = c[0].file_uploader("File STEP", type=["stp", "step"], key="pal_step")
+    f_mhz = c[1].number_input("Frequenza (MHz)", 100.0, 400000.0, round(1000 * float(S.get("f_ghz") or 1.296), 1), 0.1,
+                              key="pal_step_f")
+    feed_only = c[2].checkbox("Solo il feed (senza parabola)", key="pal_step_feed")
+    return {"up": up, "f0": f_mhz / 1000.0, "feed_only": bool(feed_only)} if up is not None else None
+
+
+def _step_mesh(src: dict, d, q: str) -> dict:
+    da, df, dd = STEP_QUALITY[q]
+    p = Path(d) / ("model" + Path(src["up"].name).suffix.lower())
+    p.write_bytes(src["up"].getvalue())
+    return palace_sim.mesh_isolated(str(p), d, fn="mesh_from_step", f0_ghz=src["f0"], div_air=da, div_feed=df,
+                                    div_dish=dd, feed_only=src["feed_only"])
+
+
+def render_new(S, geo, coax: dict | None = None, payload: dict | None = None, step: bool = False) -> None:
+    """② Nuova analisi with Palace: the project's feed, mesh quality, optional band; runs in the background.
+    coax: coaxial input of the feed (palace_sim.mesh_coax), None = circular guide; payload: the geometry kept in
+    results.json; step: offer also a STEP model (feed, or feed + dish)."""
     _job_box(S)
     ready = _find()["ok"]
-    if geo is None:
+    src = None
+    if step and st.radio("Cosa simulare", ["feed", "step"], horizontal=True, key="pal_src", format_func=lambda k: i18n.tr(
+            {"feed": "Il feed del progetto", "step": "Un modello STEP (feed, o feed + parabola)"}[k])) == "step":
+        src = _step_source(S)
+        if src is None:
+            return
+    elif geo is None:
         st.info("Progetta prima un feed: Palace simula il feed del progetto.")
         return
-    f0 = float(geo.f_ghz)
-    from .geometry import feed_name as _fn
-    st.caption(i18n.tr("Feed {k} a {f:.3f} GHz, alimentato dalla sua guida circolare (modo TE11).").format(
-        k=i18n.tr(_fn(geo.kind)), f=f0))
+    f0 = src["f0"] if src else float(geo.f_ghz)
+    from .geometry import RECT_KINDS, feed_name as _fn
+    ports = 2 if src else len((coax or {}).get("probe_z") or [0])
+    if src:
+        st.caption(src["up"].name)
+    elif geo.kind in RECT_KINDS:
+        st.info(_ADVICE["rect"][i18n.get_lang()])
+        return
+    elif coax:
+        st.caption(i18n.tr("Feed {k} a {f:.3f} GHz, alimentato dalla sua sonda {c} (porta da 50 Ω alla parete), come in "
+                           "openEMS.").format(k=i18n.tr(_fn(geo.kind)), f=f0, c=coax.get("connector") or ""))
+    else:
+        st.caption(i18n.tr("Feed {k} a {f:.3f} GHz, alimentato dalla sua guida circolare (modo TE11).").format(
+            k=i18n.tr(_fn(geo.kind)), f=f0))
     c = st.columns(2)
     q = c[0].selectbox("Maglia", list(QUALITY), index=1, key="pal_q",
                        help="«Buona» per i risultati; «Fine» per controllare che non cambino più")
-    c[0].caption(i18n.tr(QUALITY_HELP[q]))
+    if not src:
+        c[0].caption(i18n.tr(QUALITY_HELP[q]))
     band_on = c[1].checkbox("Banda (sweep veloce)", value=False, key="pal_band",
                             help="S11 su tutta la banda con poche soluzioni vere; il diagramma resta a f0")
+    exc = 1
+    if ports > 1:
+        exc = int(c[1].radio("Porta alimentata", [1, 2], horizontal=True, key="pal_exc",
+                             help="L'altra porta è chiusa su 50 Ω: dà S21 (isolamento). Una simulazione per porta."))
     da, dm = QUALITY[q]
     band = None
     if band_on:
@@ -527,7 +587,6 @@ def render_new(S, geo) -> None:
         hi = c3[1].number_input("A (GHz)", 0.1, 400.0, round(1.05 * f0, 3), format="%.3f", key="pal_hi")
         n = c3[2].number_input("Punti", 5, 401, 41, key="pal_n")
         band = (float(lo), float(hi), int(n))
-    from . import product
     if product.FULL_WAVE and palace_local.where() == "remote":   # mm-FeedLab, build 0.9: which server it goes to
         from . import app_servers
         app_servers.target_line("palace")
@@ -537,9 +596,16 @@ def render_new(S, geo) -> None:
         return
     try:
         with st.spinner(i18n.tr("Maglia di tetraedri (Gmsh)...")):
-            from .geometry import feed_name
-            jd = palace_local.create_job(i18n.tr(feed_name(geo.kind)), lambda d: palace_sim.mesh_isolated(
-                geo, d, div_air=da, div_metal=dm), f0, band=band, kind=geo.kind, quality=q, project=_project(S))
+            if src:
+                name = Path(src["up"].name).stem
+                jd = palace_local.create_job(name + (f" · {i18n.tr('porta')} {exc}" if exc > 1 else ""),
+                                             lambda d: _step_mesh(src, d, q), f0, band=band, kind="step", quality=q,
+                                             excite=exc)
+            else:
+                feed = _portable(geo, coax, payload)
+                jd = palace_local.create_job(i18n.tr(_fn(geo.kind)) + (f" · {i18n.tr('porta')} {exc}" if exc > 1 else ""),
+                                             lambda d: palace_sim.mesh_isolated(feed, d, **_mesh_args(coax, da, dm)), f0,
+                                             band=band, kind=geo.kind, quality=q, project=_project(S), excite=exc)
         m = json.loads((jd / "job.json").read_text(encoding="utf-8"))["mesh"]
         if palace_local.where() == "remote":
             palace_remote.reap()
@@ -603,16 +669,17 @@ def advice(geo) -> tuple[str, str]:
     kind = getattr(geo, "kind", "")
     if kind in RECT_KINDS:
         return "openems", "rect"
-    if kind in CHOKE_KINDS or kind in CORRUGATED_KINDS:
+    if kind in CHOKE_KINDS or kind in CORRUGATED_KINDS or kind == "kb2sa":
         return "openems", "grooves"
     return "openems", "plain"
 
 
 @_st.cache_data(show_spinner=False, max_entries=8)
-def _palace_estimate(key: tuple, _geo, div_air: float, div_metal: float) -> dict:
+def _palace_estimate(key: tuple, _geo, div_air: float, div_metal: float, _coax: dict | None = None) -> dict:
     """Mesh the feed once (Gmsh, seconds) to know tetrahedra, unknowns and memory."""
     d = Path(tempfile.mkdtemp(prefix="pal_est_"))
-    info = palace_sim.mesh_isolated(_geo, d, div_air=div_air, div_metal=div_metal)
+    info = palace_sim.mesh_isolated(_portable(_geo, _coax), d,
+                                   **_mesh_args(_coax, div_air, div_metal))
     import shutil
     shutil.rmtree(d, ignore_errors=True)
     # time: measured 2026-12 on 4 cores, ~0.45 M unknowns in 140-180 s (one frequency, order 2)
@@ -624,9 +691,10 @@ def _fmt_min(m: float) -> str:
     return f"{m:.0f} min" if m < 90 else f"{m / 60:.1f} h"
 
 
-def choose_solver(S, geo) -> str:
+def choose_solver(S, geo, coax: dict | None = None, estimate=None) -> str:
     """Solver choice at the top of the full-wave tab (programs with Palace): T-Solver openEMS or F-Solver Palace, with the
-    explanation, the advice for the open feed and the size of the run. Returns 'openems' or 'palace'."""
+    explanation, the advice for the open feed and the size of the run. Returns 'openems' or 'palace'.
+    coax: see render_new; estimate(geo): the program's own openEMS estimate (default: the core's)."""
     from . import openems_sim
     try:                                           # Palace runs left alone over there: follow them again
         for name in palace_local.resume_interrupted():
@@ -642,11 +710,15 @@ def choose_solver(S, geo) -> str:
     if geo is not None:
         _st.caption("💡 " + _ADVICE[why][lg])
     with _st.expander(i18n.tr("❓ T-Solver o F-Solver: a cosa servono e quale scegliere")):
-        _st.markdown(_WHY[lg])
+        text = _WHY[lg]
+        if not product.SERVERS:                    # only on this PC
+            text = text.replace("Linux: un PC Linux in rete, un server online o WSL su Windows", "Linux, e Windows con WSL2") \
+                     .replace("Linux: a Linux PC on the network, an online server or WSL on Windows", "Linux, and Windows with WSL2")
+        _st.markdown(text)
         if geo is not None:
             c = _st.columns(2)
             try:
-                e = openems_sim.mesh_estimate(geo, openems_sim.DeepConfig())
+                e = estimate(geo) if estimate else openems_sim.mesh_estimate(geo, openems_sim.DeepConfig())
                 c[0].metric(i18n.tr("openEMS: memoria / tempo"),
                             f"{e['ram_mb'] / 1024:.1f} GB · ~{_fmt_min(e['time_min'])}")
             except Exception:                      # noqa: BLE001
@@ -658,9 +730,9 @@ def choose_solver(S, geo) -> str:
                     try:
                         da, dm = QUALITY["Buona"]
                         k = (geo.kind, float(geo.f_ghz), json.dumps(getattr(geo, "params", {}), sort_keys=True,
-                                                                   default=str))
+                                                                   default=str), json.dumps(coax or {}, sort_keys=True))
                         with _st.spinner(i18n.tr("Maglia di tetraedri (Gmsh)...")):
-                            pe = _palace_estimate(k, geo, da, dm)
+                            pe = _palace_estimate(k, geo, da, dm, coax)
                         c[1].metric(i18n.tr("Palace: memoria / tempo"),
                                     f"{pe['ram_gb_est']:.1f} GB · ~{_fmt_min(pe['time_min'])}")
                     except Exception as ex:            # noqa: BLE001
@@ -734,3 +806,46 @@ def render_solver_diff(results: list, rows: list) -> None:
         st.warning(i18n.tr("Differenza sensibile (direttività {d:.2f} dB, efficienza {e:.1f} %): prova una maglia più "
                            "fine in tutti e due, poi confronta di nuovo.").format(d=dD, e=deta))
     # the E/H patterns of every compared run are drawn by the comparison view, in boxes (mm-FeedLab, build 0.9.9)
+
+
+# ------------------------------------------------------------------ a whole antenna (STEP with its dish)
+def is_whole_antenna(r) -> bool:
+    """A Palace run of a STEP with the dish: its far field is the antenna's, not the feed's (no η over a dish)."""
+    return bool((r.config or {}).get("whole_antenna"))
+
+
+def _beam_cut(r, ph: float) -> tuple:
+    """(angle from the beam in degrees, dBi) of the plane phi = ph, for a beam along +z or -z."""
+    ff = r.ff_at(r.f0)
+    i = int(np.argmin(np.abs(np.asarray(ff.phis) - ph)))
+    d = 10 * np.log10(np.abs(ff.Et[:, i]) ** 2 + np.abs(ff.Ep[:, i]) ** 2 + 1e-12)   # |E|^2 = directivity (post)
+    t = np.asarray(ff.theta, float)
+    if d[t > 90].max() > d[t <= 90].max():
+        t, d = 180.0 - t[::-1], d[::-1]
+    return t, d
+
+
+def render_whole_antenna(results: list) -> None:
+    """S11, directivity and pattern of the antennas simulated from a STEP; results = [(label, DeepResult)]."""
+    import plotly.graph_objects as go
+    st.caption(i18n.tr("Modello STEP con la parabola: direttività e lobo sono dell'antenna intera."))
+    rows, s11, pat = [], go.Figure(), go.Figure()
+    for lab, r in results:
+        i0 = int(np.argmin(np.abs(np.asarray(r.freq_ghz) - r.f0)))
+        row = {i18n.tr("Simulazione"): lab, "S11 f0 (dB)": round(float(r.s11_db[i0]), 1)}
+        hp = []
+        for ph, nm, dash in ((0.0, "E", "solid"), (90.0, "H", "dash")):
+            t, d = _beam_cut(r, ph)
+            low = np.where(d < d[0] - 3.0103)[0]
+            k = int(low[0]) if low.size and low[0] > 0 else 0
+            hp.append(2 * float(np.interp(-3.0103, [d[k] - d[0], d[k - 1] - d[0]], [t[k], t[k - 1]])) if k else float("nan"))
+            pat.add_trace(go.Scatter(x=t, y=d, name=f"{lab} · {nm}", line=dict(dash=dash)))
+        row.update({"D (dBi)": round(float(r.ff_at(r.f0).Dmax_nf2ff_dbi), 2), "HPBW E/H (°)": f"{hp[0]:.1f} / {hp[1]:.1f}"})
+        rows.append(row)
+        s11.add_trace(go.Scatter(x=r.freq_ghz, y=r.s11_db, name=lab, mode="lines" if len(r.freq_ghz) > 1 else "markers"))
+    st.dataframe(rows, hide_index=True, width="stretch")
+    s11.update_layout(title="S11", xaxis_title="GHz", yaxis_title="dB", height=320)
+    pat.update_layout(title=i18n.tr("Lobo dell'antenna intera (direttività)"), xaxis_title=i18n.tr("angolo dal fascio (°)"),
+                      yaxis_title="dBi", height=420)
+    st.plotly_chart(pat, width="stretch", key="pal_whole_pat")
+    st.plotly_chart(s11, width="stretch", key="pal_whole_s11")
