@@ -3591,4 +3591,7 @@ ENTRIES = [
     ('Feed {k} a {f:.3f} GHz, alimentato dalla sua sonda {c} (porta da 50 Ω alla parete), come in openEMS.', '{k} feed at {f:.3f} GHz, driven by its {c} probe (50 Ω port at the wall), as in openEMS.'),
     ('STEP: nessun solido PEC (i nomi dei solidi devono finire con PEC / Air, come da CST)', 'STEP: no PEC solid (the names of the solids must end with PEC / Air, as from CST)'),
     ('STEP: nessuna porta coassiale trovata (serve un solido Air lungo ogni coassiale, con il pin PEC dentro)', 'STEP: no coaxial port found (each coaxial line needs an Air solid along it, with the PEC pin inside)'),
+    ("Modello STEP con la parabola: direttività e lobo sono dell'antenna intera.", 'STEP model with the dish: directivity and pattern are those of the whole antenna.'),
+    ("Lobo dell'antenna intera (direttività)", 'Pattern of the whole antenna (directivity)'),
+    ('angolo dal fascio (°)', 'angle from the beam (°)'),
 ]

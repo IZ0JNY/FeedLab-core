@@ -13,6 +13,7 @@ import json
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import streamlit as _st
 
 from . import i18n, palace_local, palace_remote, palace_sim, project
@@ -510,12 +511,18 @@ def _mesh_args(coax: dict | None, da: float, dm: float) -> dict:
     return dict(div_air=da, div_metal=dm, **({"fn": "mesh_coax", "coax": coax} if coax else {}))
 
 
+def _portable(geo, coax: dict | None = None, payload: dict | None = None):
+    """The feed as the mesh process can read it: a program with its own geometry module gives plain numbers."""
+    own = not type(geo).__module__.startswith("feedlab_core")
+    return palace_sim.plain_feed(geo, payload) if coax or payload or own else geo
+
+
 def _step_source(S) -> dict | None:
     """«Un modello STEP»: file, frequency and what to keep of it; None until a file is given."""
     st.caption(i18n.tr("Modello esportato da CST o da un CAD, in millimetri: i nomi dei solidi finiscono con PEC (metallo) "
                        "o Air (l'interno dei coassiali). Ogni coassiale diventa una porta d'onda TEM. Con la parabola "
                        "servono molta memoria e un server: circa 13 GB in maglia leggera a 23 cm con 1,9 m."))
-    c = st.columns([2, 1, 1], vertical_alignment="bottom")
+    c = st.columns([2, 1, 1.2], vertical_alignment="bottom")
     up = c[0].file_uploader("File STEP", type=["stp", "step"], key="pal_step")
     f_mhz = c[1].number_input("Frequenza (MHz)", 100.0, 400000.0, round(1000 * float(S.get("f_ghz") or 1.296), 1), 0.1,
                               key="pal_step_f")
@@ -595,7 +602,7 @@ def render_new(S, geo, coax: dict | None = None, payload: dict | None = None, st
                                              lambda d: _step_mesh(src, d, q), f0, band=band, kind="step", quality=q,
                                              excite=exc)
             else:
-                feed = palace_sim.plain_feed(geo, payload) if coax else geo
+                feed = _portable(geo, coax, payload)
                 jd = palace_local.create_job(i18n.tr(_fn(geo.kind)) + (f" · {i18n.tr('porta')} {exc}" if exc > 1 else ""),
                                              lambda d: palace_sim.mesh_isolated(feed, d, **_mesh_args(coax, da, dm)), f0,
                                              band=band, kind=geo.kind, quality=q, project=_project(S), excite=exc)
@@ -671,7 +678,7 @@ def advice(geo) -> tuple[str, str]:
 def _palace_estimate(key: tuple, _geo, div_air: float, div_metal: float, _coax: dict | None = None) -> dict:
     """Mesh the feed once (Gmsh, seconds) to know tetrahedra, unknowns and memory."""
     d = Path(tempfile.mkdtemp(prefix="pal_est_"))
-    info = palace_sim.mesh_isolated(palace_sim.plain_feed(_geo) if _coax else _geo, d,
+    info = palace_sim.mesh_isolated(_portable(_geo, _coax), d,
                                    **_mesh_args(_coax, div_air, div_metal))
     import shutil
     shutil.rmtree(d, ignore_errors=True)
@@ -795,3 +802,46 @@ def render_solver_diff(results: list, rows: list) -> None:
         st.warning(i18n.tr("Differenza sensibile (direttività {d:.2f} dB, efficienza {e:.1f} %): prova una maglia più "
                            "fine in tutti e due, poi confronta di nuovo.").format(d=dD, e=deta))
     # the E/H patterns of every compared run are drawn by the comparison view, in boxes (FeedLab PRO 0.9.9)
+
+
+# ------------------------------------------------------------------ a whole antenna (STEP with its dish)
+def is_whole_antenna(r) -> bool:
+    """A Palace run of a STEP with the dish: its far field is the antenna's, not the feed's (no η over a dish)."""
+    return bool((r.config or {}).get("whole_antenna"))
+
+
+def _beam_cut(r, ph: float) -> tuple:
+    """(angle from the beam in degrees, dBi) of the plane phi = ph, for a beam along +z or -z."""
+    ff = r.ff_at(r.f0)
+    i = int(np.argmin(np.abs(np.asarray(ff.phis) - ph)))
+    d = 10 * np.log10(np.abs(ff.Et[:, i]) ** 2 + np.abs(ff.Ep[:, i]) ** 2 + 1e-12)   # |E|^2 = directivity (post)
+    t = np.asarray(ff.theta, float)
+    if d[t > 90].max() > d[t <= 90].max():
+        t, d = 180.0 - t[::-1], d[::-1]
+    return t, d
+
+
+def render_whole_antenna(results: list) -> None:
+    """S11, directivity and pattern of the antennas simulated from a STEP; results = [(label, DeepResult)]."""
+    import plotly.graph_objects as go
+    st.caption(i18n.tr("Modello STEP con la parabola: direttività e lobo sono dell'antenna intera."))
+    rows, s11, pat = [], go.Figure(), go.Figure()
+    for lab, r in results:
+        i0 = int(np.argmin(np.abs(np.asarray(r.freq_ghz) - r.f0)))
+        row = {i18n.tr("Simulazione"): lab, "S11 f0 (dB)": round(float(r.s11_db[i0]), 1)}
+        hp = []
+        for ph, nm, dash in ((0.0, "E", "solid"), (90.0, "H", "dash")):
+            t, d = _beam_cut(r, ph)
+            low = np.where(d < d[0] - 3.0103)[0]
+            k = int(low[0]) if low.size and low[0] > 0 else 0
+            hp.append(2 * float(np.interp(-3.0103, [d[k] - d[0], d[k - 1] - d[0]], [t[k], t[k - 1]])) if k else float("nan"))
+            pat.add_trace(go.Scatter(x=t, y=d, name=f"{lab} · {nm}", line=dict(dash=dash)))
+        row.update({"D (dBi)": round(float(r.ff_at(r.f0).Dmax_nf2ff_dbi), 2), "HPBW E/H (°)": f"{hp[0]:.1f} / {hp[1]:.1f}"})
+        rows.append(row)
+        s11.add_trace(go.Scatter(x=r.freq_ghz, y=r.s11_db, name=lab, mode="lines" if len(r.freq_ghz) > 1 else "markers"))
+    st.dataframe(rows, hide_index=True, width="stretch")
+    s11.update_layout(title="S11", xaxis_title="GHz", yaxis_title="dB", height=320)
+    pat.update_layout(title=i18n.tr("Lobo dell'antenna intera (direttività)"), xaxis_title=i18n.tr("angolo dal fascio (°)"),
+                      yaxis_title="dBi", height=420)
+    st.plotly_chart(pat, width="stretch", key="pal_whole_pat")
+    st.plotly_chart(s11, width="stretch", key="pal_whole_s11")

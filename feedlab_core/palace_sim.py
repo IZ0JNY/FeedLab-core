@@ -388,7 +388,7 @@ def mesh_from_step(step: str | Path, out: str | Path, f0_ghz: float, div_air: fl
     _size_fields(gmsh, lam, div_air, [(feed_s, lam / div_feed, 0.3 * lam), (dish_s, lam / div_dish, 0.3 * lam),
                                       ([s for g in port_s for s in g], 1.5, 0.3 * lam)], threads=threads)
     info = {"source": "step", "kind": Path(step).stem, "f0_ghz": f0_ghz, "lam_mm": lam, "R": R, "za": za, "zb": zb,
-            "z_ref": 0.0, "ports": ports, "feed_only": feed_only, "div_air": div_air, "div_feed": div_feed,
+            "z_ref": 0.0, "ports": ports, "feed_only": feed_only, "whole_antenna": bool(big) and not feed_only, "div_air": div_air, "div_feed": div_feed,
             "div_dish": div_dish}
     return _finish(gmsh, out, info)
 
@@ -560,7 +560,8 @@ def post(jd: str | Path) -> dict:
     out = dict(format="feedlab-openems-results", version=2, solver="palace",
                meta=dict(kind=info.get("kind", ""), f0_ghz=f0, params={}, label=info.get("label", "")),
                mesh=dict(n_tets=info.get("n_tets"), unknowns_est=info.get("unknowns_est"), order=info.get("order")),
-               timing=dict(stats, total_s=stats.get("palace_s")), config=dict(solver="palace", order=info.get("order")),
+               timing=dict(stats, total_s=stats.get("palace_s")), config=dict(solver="palace", order=info.get("order"),
+                                                                   **({"whole_antenna": True} if info.get("whole_antenna") else {})),
                freq_ghz=_l(freq), s11_re=_l(s11.real), s11_im=_l(s11.imag),
                **({"s21_re": _l(s21.real), "s21_im": _l(s21.imag)} if s21 is not None else {}),
                ff=[cut0], sphere=None, phase_ref="z = %.1f mm" % float(info.get("z_ref", 0.0)),
