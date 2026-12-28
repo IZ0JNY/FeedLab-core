@@ -42,7 +42,8 @@ OTHER_FEED_NAMES = {"eme_profiled": "Feed a profilo libero"}
 
 def feed_name(kind: str) -> str:
     """Italian name of a feed type (i18n key), the imported and the retired ones too."""
-    return FEED_TYPES.get(kind) or IMPORTED_FEED_TYPES.get(kind) or RETIRED_FEED_TYPES.get(kind) \
+    from . import product
+    return product.FEED_NAMES.get(kind) or FEED_TYPES.get(kind) or IMPORTED_FEED_TYPES.get(kind) or RETIRED_FEED_TYPES.get(kind) \
         or OTHER_FEED_NAMES.get(kind) or str(kind)
 
 

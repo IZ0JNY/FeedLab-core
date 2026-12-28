@@ -9,6 +9,8 @@ frequency (adaptive fast sweep for a band). The results are written in the same 
 Pieces:
   * mesh_from_geometry(geo, ...)   feed of revolution (FeedGeometry) fed by its circular input guide: TE11 wave port
                                    at the end of a short piece of guide, air sphere with an absorbing boundary
+  * mesh_coax(geo, ...)            feed of revolution fed by coaxial probe(s) (cm-FeedLab), 50 ohm lumped ports
+  * mesh_from_step(step, ...)      a CST-style STEP (solids named ...PEC / ...Air), TEM wave ports on the coaxials
   * write_config(job_dir, ...)     palace.json (absorbing boundary of order 2, far field on the same boundary)
   * run_job(job_dir)               the job script: runs Palace (feedlab_core.palace_local), then post-processing
   * post(job_dir)                  S11, far field -> results.json + status.json
@@ -182,25 +184,239 @@ def mesh_from_geometry(geo, out: str | Path, f0_ghz: float | None = None, div_ai
             "z_ref": float(geo.z_aperture), "ports": ports, "div_air": div_air, "div_metal": div_metal}
     try:                     # the feed's profile, for FeedLab's mode-matching curve in the results (Ivan 10/12)
         from .openems_sim import geometry_payload
-        info["geometry"] = geometry_payload(geo)
+        info["geometry"] = getattr(geo, "payload", None) or geometry_payload(geo)
     except Exception:        # noqa: BLE001
         pass
     return _finish(gmsh, out, info)
 
+
+# ------------------------------------------------------------------ mesh: feed of revolution, coaxial probe input
+def mesh_coax(geo, out: str | Path, coax: dict, f0_ghz: float | None = None, div_air: float = 6.0,
+              div_metal: float = 20.0, port_h: float | None = None, air_lambda: float = 0.75, threads: int = 1) -> dict:
+    """Feed of revolution (geo.polygons, r-z) with a coaxial input (cm-FeedLab, 23-6 cm), inside a sphere of air with
+    an absorbing boundary. coax = the program's openEMS payload: backshort_t, probe_z[], angles[] (deg), probe_len,
+    rod_diam, gap, z0_ohm (mm): backshort disc, probe(s) and 50 ohm lumped port(s) at the wall, the same model as
+    openEMS, so the two S11 can be compared. port_h: element size on the port (default: a third of its gap or of the
+    probe's diameter, whichever is smaller; S11 depends on it)."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    cx = coax
+    f0 = float(f0_ghz or geo.f_ghz)
+    lam = C0_MM_GHZ / f0
+    gmsh = _gmsh()
+    gmsh.clear()
+    occ = gmsh.model.occ
+    metal = []
+    for poly in geo.polygons:
+        p = [tuple(map(float, q)) for q in np.asarray(poly)]
+        if p[0] == p[-1]:
+            p = p[:-1]
+        pts = [occ.addPoint(r, 0, z) for r, z in p]
+        ln = [occ.addLine(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
+        sf = occ.addPlaneSurface([occ.addCurveLoop(ln)])
+        metal += [d for d in occ.revolve([(2, sf)], 0, 0, 0, 0, 0, 1, 2 * math.pi) if d[0] == 3]
+    R_IN = float(geo.r_input)
+    BS_T, LP, RW, GAP = cx["backshort_t"], cx["probe_len"], 0.5 * cx["rod_diam"], cx["gap"]
+    port_h = float(port_h or min(GAP, 2 * RW) / 3.0)
+    metal.append((3, occ.addCylinder(0, 0, 0, 0, 0, max(BS_T, 0.5), R_IN + 0.01)))      # backshort disc
+    rects = []
+    for z, ang in zip(cx["probe_z"], cx["angles"]):
+        ux, uy = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        metal.append((3, occ.addCylinder(ux * (R_IN - LP), uy * (R_IN - LP), z, ux * (LP - GAP), uy * (LP - GAP), 0, RW)))
+        r = occ.addRectangle(R_IN - GAP, -RW, z, GAP + 0.3, 2 * RW)           # on +x, then rotated to the probe
+        if abs(ang) > 1e-9:
+            occ.rotate([(2, r)], 0, 0, 0, 0, 0, 1, math.radians(ang))
+        rects.append(r)
+    zmax = max(float(np.max(np.asarray(p)[:, 1])) for p in geo.polygons)
+    rmax = float(geo.outer_radius)
+    zc = 0.5 * zmax
+    Rs = math.hypot(rmax, 0.5 * zmax) + air_lambda * lam
+    sph = occ.addSphere(0, 0, zc, Rs)
+    occ.synchronize()
+    mf = occ.fuse([metal[0]], metal[1:])[0] if len(metal) > 1 else metal
+    air, _ = occ.cut([(3, sph)], mf)
+    frag, fmap = occ.fragment(air, [(2, r) for r in rects])
+    occ.synchronize()
+    port_groups = []
+    for k in range(len(rects)):
+        keep = []
+        for dd in fmap[len(air) + k]:
+            if dd[0] != 2:
+                continue
+            c = occ.getCenterOfMass(2, dd[1])
+            if math.hypot(c[0], c[1]) > R_IN:
+                occ.remove([dd], recursive=True)
+            else:
+                keep.append(dd[1])
+        port_groups.append(keep)
+    occ.synchronize()
+    vols = [t for _, t in gmsh.model.getEntities(3)]
+    bnd = gmsh.model.getBoundary([(3, t) for t in vols], oriented=False)
+    allport = [s for g in port_groups for s in g]
+    sph_s = [abs(s) for _, s in bnd if gmsh.model.getType(2, abs(s)) == "Sphere"]
+    pec_s = [abs(s) for _, s in bnd if abs(s) not in sph_s and abs(s) not in allport]
+    gmsh.model.addPhysicalGroup(3, vols, AIR, "air")
+    gmsh.model.addPhysicalGroup(2, pec_s, PEC, "pec")
+    gmsh.model.addPhysicalGroup(2, sph_s, ABC, "abc")
+    ports = []
+    for k, (g, ang) in enumerate(zip(port_groups, cx["angles"])):
+        gmsh.model.addPhysicalGroup(2, g, PORT0 + 1 + k, f"port{k + 1}")
+        ports.append({"index": k + 1, "attr": PORT0 + 1 + k, "type": "lumped", "R": float(cx.get("z0_ohm", 50.0)),
+                      "direction": "+X" if abs(math.cos(math.radians(ang))) > 0.5 else "+Y"})
+    _size_fields(gmsh, lam, div_air, [(pec_s, lam / div_metal, 0.5 * lam), (allport, port_h, 0.4 * lam)],
+                 threads=threads)
+    info = {"source": "geometry", "kind": geo.kind, "f0_ghz": f0, "lam_mm": lam, "Rs": Rs, "zc": zc,
+            "z_ref": float(geo.z_aperture), "ports": ports, "div_air": div_air, "div_metal": div_metal}
+    if getattr(geo, "payload", None):
+        info["geometry"] = geo.payload
+    return _finish(gmsh, out, info)
+
+
+# ------------------------------------------------------------------ mesh: STEP (CST style)
+def mesh_from_step(step: str | Path, out: str | Path, f0_ghz: float, div_air: float = 6.0, div_feed: float = 30.0,
+                   div_dish: float = 10.0, air_lambda: float = 0.5, feed_only: bool = False,
+                   feed_radius_mm: float = 300.0, threads: int = 1) -> dict:
+    """STEP from CST: solids whose name ends with PEC are metal, with Air the coaxial dielectric (air). Inner
+    conductors are the thin PEC solids inside an Air solid. Each coaxial line gets a TEM wave port at its end far
+    from the axis. Domain: a cylinder around everything, absorbing boundary at air_lambda wavelengths."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    lam = C0_MM_GHZ / f0_ghz
+    gmsh = _gmsh()
+    gmsh.clear()
+    occ = gmsh.model.occ
+    ents = occ.importShapes(str(step))
+    occ.synchronize()
+    name = {t: gmsh.model.getEntityName(3, t) for _, t in ents}
+    bb = {t: gmsh.model.getBoundingBox(3, t) for t in name}
+    air_s = [t for t, n in name.items() if n.lower().endswith("air")]
+    pec = [t for t, n in name.items() if n.upper().endswith("PEC")]
+    if not pec:
+        raise ValueError("STEP: nessun solido PEC (i nomi dei solidi devono finire con PEC / Air, come da CST)")
+
+    def inside(a, b, tol=1e-3):
+        A, B = bb[a], bb[b]
+        return all(A[i] >= B[i] - tol for i in range(3)) and all(A[i + 3] <= B[i + 3] + tol for i in range(3))
+
+    def ext(t):
+        return [bb[t][i + 3] - bb[t][i] for i in range(3)]
+
+    big = [t for t in pec if max(ext(t)) > 4 * feed_radius_mm]
+    if feed_only:
+        occ.remove([(3, t) for t in big], recursive=True)
+        pec = [t for t in pec if t not in big]
+    # inner conductors: PEC solids inside (or along) a coaxial Air solid, thinner than it
+    coax = []
+    for a in air_s:
+        ax = int(np.argmax(ext(a)))
+        far = 1 if abs(bb[a][ax + 3]) >= abs(bb[a][ax]) else 0          # end far from the axis
+        x_end = bb[a][ax + 3] if far else bb[a][ax]
+        r_out = 0.5 * max(e for i, e in enumerate(ext(a)) if i != ax)
+        cen = [0.5 * (bb[a][i] + bb[a][i + 3]) for i in range(3)]
+        coax.append(dict(air=a, axis=ax, sign=1 if far else -1, x_end=x_end, r_out=r_out, centre=cen))
+    pins = [t for t in pec if any(inside(t, c["air"]) and max(e for i, e in enumerate(ext(t)) if i != c["axis"])
+                                  < 2 * c["r_out"] for c in coax)]
+    # probe parts beyond the coaxial line, on the same axis and as thin as the pin
+    for c in coax:
+        for t in pec:
+            if t in pins:
+                continue
+            e = ext(t)
+            if max(v for i, v in enumerate(e) if i != c["axis"]) < c["r_out"] and \
+               all(abs(0.5 * (bb[t][i] + bb[t][i + 3]) - c["centre"][i]) < 0.5 for i in range(3) if i != c["axis"]):
+                pins.append(t)
+    outer = [t for t in pec if t not in pins]
+    M = occ.fuse([(3, outer[0])], [(3, t) for t in outer[1:]])[0] if len(outer) > 1 else [(3, outer[0])]
+    if air_s:
+        M = occ.cut(M, [(3, t) for t in air_s], removeTool=False)[0]
+    if pins:
+        M = occ.fuse(M, [(3, t) for t in pins])[0]
+    caps = []
+    for c in coax:                                   # cap beyond each port: the annulus becomes an outer boundary
+        d = [0.0, 0.0, 0.0]
+        d[c["axis"]] = 2.0 * c["sign"]
+        p = list(c["centre"])
+        p[c["axis"]] = c["x_end"]
+        caps.append(occ.addCylinder(p[0], p[1], p[2], d[0], d[1], d[2], c["r_out"] * 1.25))
+    occ.synchronize()
+    keep = [t for t in name if t in pec or t in air_s]
+    x0 = min(bb[t][0] for t in keep); x1 = max(bb[t][3] for t in keep)
+    y0 = min(bb[t][1] for t in keep); y1 = max(bb[t][4] for t in keep)
+    z0 = min(bb[t][2] for t in keep); z1 = max(bb[t][5] for t in keep)
+    R = max(abs(x0), abs(x1), abs(y0), abs(y1)) + air_lambda * lam
+    za, zb = z0 - air_lambda * lam, z1 + air_lambda * lam
+    box = occ.addCylinder(0, 0, za, 0, 0, zb - za, R)
+    occ.cut([(3, box)], M + [(3, c) for c in caps])
+    if air_s:
+        occ.remove([(3, t) for t in air_s], recursive=True)
+    occ.synchronize()
+    vols = [t for _, t in gmsh.model.getEntities(3)]
+    bnd = gmsh.model.getBoundary([(3, t) for t in vols], oriented=False, combined=True)
+    abc, pec_s, port_s = [], [], [[] for _ in coax]
+    for _, s in bnd:
+        s = abs(s)
+        b = gmsh.model.getBoundingBox(2, s)
+        if (abs(b[2] - za) < 1e-3 and abs(b[5] - za) < 1e-3) or (abs(b[2] - zb) < 1e-3 and abs(b[5] - zb) < 1e-3) \
+           or (b[3] - b[0] > 2 * R - 1 and b[5] - b[2] > zb - za - 1):
+            abc.append(s)
+            continue
+        for k, c in enumerate(coax):
+            ax = c["axis"]
+            if abs(b[ax] - c["x_end"]) < 1e-3 and abs(b[ax + 3] - c["x_end"]) < 1e-3 and \
+               max(b[i + 3] - b[i] for i in range(3) if i != ax) < 2.1 * c["r_out"]:
+                port_s[k].append(s)
+                break
+        else:
+            pec_s.append(s)
+    if not any(port_s):
+        raise ValueError("STEP: nessuna porta coassiale trovata (serve un solido Air lungo ogni coassiale, con il pin PEC dentro)")
+    gmsh.model.addPhysicalGroup(3, vols, AIR, "air")
+    gmsh.model.addPhysicalGroup(2, pec_s, PEC, "pec")
+    gmsh.model.addPhysicalGroup(2, abc, ABC, "abc")
+    ports = []
+    for k, g in enumerate(port_s):
+        if g:
+            gmsh.model.addPhysicalGroup(2, g, PORT0 + 1 + k, f"port{k + 1}")
+            ports.append({"index": k + 1, "attr": PORT0 + 1 + k, "type": "wave"})
+
+    def small(s):
+        b = gmsh.model.getBoundingBox(2, s)
+        return max(abs(b[0]), abs(b[1]), abs(b[3]), abs(b[4])) < feed_radius_mm
+
+    feed_s = [s for s in pec_s if small(s)]
+    dish_s = [s for s in pec_s if not small(s)]
+    _size_fields(gmsh, lam, div_air, [(feed_s, lam / div_feed, 0.3 * lam), (dish_s, lam / div_dish, 0.3 * lam),
+                                      ([s for g in port_s for s in g], 1.5, 0.3 * lam)], threads=threads)
+    info = {"source": "step", "kind": Path(step).stem, "f0_ghz": f0_ghz, "lam_mm": lam, "R": R, "za": za, "zb": zb,
+            "z_ref": 0.0, "ports": ports, "feed_only": feed_only, "div_air": div_air, "div_feed": div_feed,
+            "div_dish": div_dish}
+    return _finish(gmsh, out, info)
+
+
 # ------------------------------------------------------------------ mesh in a separate process
+def plain_feed(geo, payload: dict | None = None):
+    """What the meshes need of a feed, without the program's own classes (cm-FeedLab has its own geometry module, that
+    the mesh process may not find). payload: the geometry written in results.json, for the program's comparisons."""
+    from types import SimpleNamespace
+    return SimpleNamespace(kind=geo.kind, f_ghz=float(geo.f_ghz), params=dict(getattr(geo, "params", {}) or {}),
+                           polygons=[np.asarray(p, float) for p in geo.polygons], r_input=float(geo.r_input),
+                           r_aperture=float(geo.r_aperture), z_aperture=float(geo.z_aperture),
+                           outer_radius=float(geo.outer_radius), payload=payload)
+
+
 _MESH_CHILD = """import sys, json, pickle
 sys.path.insert(0, sys.argv[4])
 from feedlab_core import palace_sim
-geo = pickle.load(open(sys.argv[1], "rb"))
-info = palace_sim.mesh_from_geometry(geo, sys.argv[2], **json.loads(sys.argv[3]))
+src = pickle.load(open(sys.argv[1], "rb"))
+info = getattr(palace_sim, sys.argv[5])(src, sys.argv[2], **json.loads(sys.argv[3]))
 print("MESH_OK", info["n_tets"])
 """
 # tried in order: a crash or a refusal of Gmsh on one is retried with the next
 MESH_ATTEMPTS = ({"overlap": 0.0}, {"overlap": 1e-3}, {"overlap": 0.3})
 
 
-def mesh_isolated(geo, out: str | Path, timeout: float = 1200, **kw) -> dict:
-    """mesh_from_geometry in a separate Python process: if Gmsh crashes (it can, with a segmentation fault) the
+def mesh_isolated(geo, out: str | Path, timeout: float = 1200, fn: str = "mesh_from_geometry", **kw) -> dict:
+    """mesh_from_geometry (or fn: mesh_coax, mesh_from_step with the STEP's path as geo) in a separate Python process: if Gmsh crashes (it can, with a segmentation fault) the
     program stays up and the error is shown; on a failure the next of MESH_ATTEMPTS is tried."""
     import pickle
     import subprocess
@@ -215,10 +431,10 @@ def mesh_isolated(geo, out: str | Path, timeout: float = 1200, **kw) -> dict:
         alt = Path(py).with_name("python.exe")
         py = str(alt) if alt.exists() else py
     errs = []
-    for a in MESH_ATTEMPTS:
+    for a in MESH_ATTEMPTS if fn == "mesh_from_geometry" else ({},):
         args = {**kw, **a}
         try:
-            r = subprocess.run([py, "-c", _MESH_CHILD, str(pk), str(out), json.dumps(args), app], capture_output=True,
+            r = subprocess.run([py, "-c", _MESH_CHILD, str(pk), str(out), json.dumps(args), app, fn], capture_output=True,
                                text=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired:
             errs.append("tempo scaduto")
