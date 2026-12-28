@@ -3581,7 +3581,7 @@ ENTRIES = [
     ('Cosa simulare', 'What to simulate'),
     ('Il feed del progetto', "The project's feed"),
     ('Un modello STEP (feed, o feed + parabola)', 'A STEP model (feed, or feed + dish)'),
-    ("Modello esportato da CST o da un CAD, in millimetri: i nomi dei solidi finiscono con PEC (metallo) o Air (l'interno dei coassiali). Ogni coassiale diventa una porta d'onda TEM. Con la parabola servono molta memoria e un server: circa 13 GB in maglia leggera a 23 cm con 1,9 m.", 'Model exported from CST or from a CAD program, in millimetres: the names of the solids end with PEC (metal) or Air (the inside of the coaxial lines). Each coaxial line becomes a TEM wave port. With the dish it takes a lot of memory and a server: about 13 GB with a light mesh at 23 cm and 1.9 m.'),
+    ("Modello esportato da CST o da un CAD, in millimetri: i nomi dei solidi finiscono con PEC (metallo) o Air (l'interno dei coassiali). Ogni coassiale diventa una porta d'onda TEM. Con la parabola serve molta memoria: circa 13 GB in maglia leggera a 23 cm con 1,9 m.", 'Model exported from CST or from a CAD program, in millimetres: the names of the solids end with PEC (metal) or Air (the inside of the coaxial lines). Each coaxial line becomes a TEM wave port. With the dish it takes a lot of memory: about 13 GB with a light mesh at 23 cm and 1.9 m.'),
     ('File STEP', 'STEP file'),
     ('Frequenza (MHz)', 'Frequency (MHz)'),
     ('Solo il feed (senza parabola)', 'Feed only (no dish)'),

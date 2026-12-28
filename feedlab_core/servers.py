@@ -41,6 +41,8 @@ def _norm(s: dict) -> dict:
 
 def all_servers() -> list[dict]:
     """The servers in their order (Server 1 first). The machine of older builds becomes Server 1."""
+    if not product.SERVERS:                        # a program that computes on this PC only
+        return []
     st = oel.load_settings()
     lst = st.get(SETTING)
     if lst is None:

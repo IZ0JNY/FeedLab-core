@@ -65,3 +65,16 @@ def test_mesh_from_a_thread(tmp_path):
     t.start()
     t.join()
     assert out.get("n", 0) > 1000, out
+
+
+def test_a_program_without_servers_computes_on_this_pc(monkeypatch, tmp_path):
+    """cm-FeedLab (Ivan 28/12/2026: only Palace, no servers): settings left by another build change nothing."""
+    from feedlab_core import openems_local, openems_remote, openems_why, palace_local, product, servers
+    monkeypatch.setenv("FEEDLAB_CONFIG", str(tmp_path))
+    monkeypatch.setattr(product, "FULL_WAVE", True)
+    servers.add("192.0.2.10", "ivan")
+    openems_local.save_settings(palace_where="remote", openems_where="remote")
+    assert palace_local.where() == "remote" and servers.all_servers()
+    monkeypatch.setattr(product, "SERVERS", False)
+    assert palace_local.where() == "pc" and openems_remote.where() == "pc" and servers.all_servers() == []
+    assert "server" not in openems_why.text("body", "it") and "server" not in openems_why.text("body", "en")

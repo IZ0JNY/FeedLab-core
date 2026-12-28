@@ -223,7 +223,10 @@ def _lang(lang: str | None) -> str:
 def text(part: str = "body", lang: str | None = None) -> str:
     """'title', 'short' or 'body' in Italian or English (default: the current interface language)."""
     from . import product
-    return (TEXTS_FW if product.FULL_WAVE else TEXTS)[part][_lang(lang)]
+    t = (TEXTS_FW if product.FULL_WAVE else TEXTS)[part][_lang(lang)]
+    if not product.SERVERS:                        # a program that computes on this PC only
+        t = t.replace("sul PC o sui server, e i", "sul PC, e i").replace("on the PC or on the servers, and", "on the PC, and")
+    return t
 
 
 def _raw(st):

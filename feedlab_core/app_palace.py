@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import streamlit as _st
 
-from . import i18n, palace_local, palace_remote, palace_sim, project
+from . import i18n, palace_local, palace_remote, palace_sim, product, project
 from . import openems_local as oel
 
 st = i18n.wrap(_st)
@@ -243,6 +243,8 @@ def _explain(installed: bool) -> bool:
 
 def _install(S) -> bool:
     """Where Palace runs (another Linux machine over SSH, recommended; or this PC), then its guided installation."""
+    if not product.SERVERS:
+        return _install_pc(S)
     cur = palace_local.where()
     keys = list(_WHERE_LABEL)
     w = st.radio("Dove gira Palace", keys, index=keys.index(cur), format_func=lambda k: i18n.tr(_WHERE_LABEL[k]),
@@ -266,7 +268,6 @@ def _check_rows(rows: list) -> None:
 def _install_remote(S) -> bool:
     """Another Linux machine over SSH. mm-FeedLab, build 0.9: the servers (one or more) are set up in the «🗄️ Server» tab;
     here one line for each."""
-    from . import product
     if product.FULL_WAVE:
         from . import app_servers
         return app_servers.summary(S, "palace")
@@ -521,7 +522,7 @@ def _step_source(S) -> dict | None:
     """«Un modello STEP»: file, frequency and what to keep of it; None until a file is given."""
     st.caption(i18n.tr("Modello esportato da CST o da un CAD, in millimetri: i nomi dei solidi finiscono con PEC (metallo) "
                        "o Air (l'interno dei coassiali). Ogni coassiale diventa una porta d'onda TEM. Con la parabola "
-                       "servono molta memoria e un server: circa 13 GB in maglia leggera a 23 cm con 1,9 m."))
+                       "serve molta memoria: circa 13 GB in maglia leggera a 23 cm con 1,9 m."))
     c = st.columns([2, 1, 1.2], vertical_alignment="bottom")
     up = c[0].file_uploader("File STEP", type=["stp", "step"], key="pal_step")
     f_mhz = c[1].number_input("Frequenza (MHz)", 100.0, 400000.0, round(1000 * float(S.get("f_ghz") or 1.296), 1), 0.1,
@@ -586,7 +587,6 @@ def render_new(S, geo, coax: dict | None = None, payload: dict | None = None, st
         hi = c3[1].number_input("A (GHz)", 0.1, 400.0, round(1.05 * f0, 3), format="%.3f", key="pal_hi")
         n = c3[2].number_input("Punti", 5, 401, 41, key="pal_n")
         band = (float(lo), float(hi), int(n))
-    from . import product
     if product.FULL_WAVE and palace_local.where() == "remote":   # mm-FeedLab, build 0.9: which server it goes to
         from . import app_servers
         app_servers.target_line("palace")
@@ -710,7 +710,11 @@ def choose_solver(S, geo, coax: dict | None = None, estimate=None) -> str:
     if geo is not None:
         _st.caption("💡 " + _ADVICE[why][lg])
     with _st.expander(i18n.tr("❓ T-Solver o F-Solver: a cosa servono e quale scegliere")):
-        _st.markdown(_WHY[lg])
+        text = _WHY[lg]
+        if not product.SERVERS:                    # only on this PC
+            text = text.replace("Linux: un PC Linux in rete, un server online o WSL su Windows", "Linux, e Windows con WSL2") \
+                     .replace("Linux: a Linux PC on the network, an online server or WSL on Windows", "Linux, and Windows with WSL2")
+        _st.markdown(text)
         if geo is not None:
             c = _st.columns(2)
             try:
