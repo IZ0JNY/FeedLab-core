@@ -438,11 +438,21 @@ def build(sim_path):
                   keep=(0.0,) + ((0.5 * WA, 0.5 * WB) if PL else (R_IN,)))
     full = sorted(set([-v for v in half] + list(half)))       # mirror of the half mesh: identical cells either way
     mesh.SetLines("x", half if SYM else full)
-    mesh.SetLines("y", half if SYM_Y else full)
+    if SYM_Y:
+        # openEMS applies the PMC half a cell inside the first mesh line: with the first line on y = 0 the symmetry
+        # plane falls at +h/2 and the whole feed is one cell narrower in the H plane (WR-90, 1.14 mm cells: 21.73 mm
+        # instead of 22.86). First cell across the plane, from -h/2 to +h/2: the wall is exactly on y = 0
+        h2 = 0.5 * min(res, float(half[1] - half[0]))
+        yq = graded([v for v in xy if v > 1.5 * h2] + [h2], h2, R_F + m_f, (h2, R_MAX + pad),
+                    keep=(h2,) + ((0.5 * WA, 0.5 * WB) if PL else (R_IN,)))
+        mesh.SetLines("y", [-h2] + [float(v) for v in yq])
+    else:
+        mesh.SetLines("y", full)
     zg = sorted(set([float(z) for p in POLYS for z in p[1]] + z_pl))
     zl = graded(zg + [z_back, Z_AP + pad], min(zg) - m_f, Z_AP + m_f, (z_back, Z_AP + pad), keep=(z_back,))
     mesh.SetLines("z", zl)
     x_lines, y_lines, z_lines = mesh.GetLines("x"), mesh.GetLines("y"), mesh.GetLines("z")
+    Y0 = float(y_lines[1]) if SYM_Y else 0.0            # quarter model: first line with a field, +h/2
 
     metal = CSX.AddMetal("feed")
     if PL:
@@ -485,14 +495,14 @@ def build(sim_path):
         # WR port: openEMS puts the port's 'a' along x and 'b' along y, so the WR TE10 polarised along x (broad
         # wall WA along y) is the port's TE01 with a = WB, b = WA. The mode is referred to the corner of the whole
         # guide, also when the half/quarter model only meshes part of it
-        start = [0.0 if SYM else -0.5 * WB, 0.0 if SYM_Y else -0.5 * WA, z_lines[10]]
+        start = [0.0 if SYM else -0.5 * WB, Y0 if SYM_Y else -0.5 * WA, z_lines[10]]
         stop = [0.5 * WB, 0.5 * WA, z_lines[10] + 0.25 * lam0]
         if stop[2] > -T_PL - FL_T - 0.05 * lam0:
             raise RuntimeError("WR guide too short for the port (z %.2f > %.2f mm)" % (stop[2], -T_PL))
         port = FDTD.AddRectWaveGuidePort(0, start, stop, "z", WB * unit, WA * unit, "TE01", 1,
                                          local_origin=[-0.5 * WB, -0.5 * WA, start[2]])
     else:
-        start = [0.0 if SYM else -R_IN, 0.0 if SYM_Y else -R_IN, z_lines[10]]
+        start = [0.0 if SYM else -R_IN, Y0 if SYM_Y else -R_IN, z_lines[10]]
         stop = [R_IN, R_IN, z_lines[10] + 0.25 * lam0]
         # quarter model: the port box is the x, y >= 0 quarter, so the TE11 profile must be referred to the axis
         # (default origin is the box centre, which would put the mode off-axis)
@@ -504,13 +514,15 @@ def build(sim_path):
     if SYM:
         nf2ff = FDTD.CreateNF2FFBox("nf2ff", nf_start, nf_stop, directions=[0, 1, 0 if SYM_Y else 1, 1, 0, 1],
                                     mirror=[1, 0, 2 if SYM_Y else 0, 0, 0, 0])
+        if SYM_Y:                                        # the box starts on the first mesh line, the image is about y = 0
+            nf2ff.start = [nf_start[0], 0.0, nf_start[2]]
     else:
         nf2ff = FDTD.CreateNF2FFBox("nf2ff", nf_start, nf_stop, directions=[1, 1, 1, 1, 0, 1])
 
     if C.get("dump_fields"):
         try:
             dump = CSX.AddDump("Ef_xz", dump_type=10, file_type=0, frequency=[f0])
-            dump.AddBox([x_lines[0], 0, z_lines[0]], [x_lines[-1], 0, z_lines[-1]])
+            dump.AddBox([x_lines[0], Y0, z_lines[0]], [x_lines[-1], Y0, z_lines[-1]])
         except Exception as e:                           # optional
             print("field dump not available:", e, flush=True)
 
